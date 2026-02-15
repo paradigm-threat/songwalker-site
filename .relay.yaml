@@ -1,0 +1,19 @@
+name: "SongWalker"
+version: "1.0.0"
+description: "SongWalker static site on Relay park (moved off Vercel Hobby CDN)."
+canonical: "https://songwalker.net/"
+client:
+  hooks:
+    get:
+      path: hooks/client/get.jsx
+server:
+  hooks:
+    get:
+      path: hooks/server/get.cs
+  tls:
+    plugin: park
+git:
+  branchRules:
+    default:
+      requireSigned: false
+      allowUnsigned: true
