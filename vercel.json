@@ -1,0 +1,20 @@
+{
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [{ "type": "host", "value": "www.songwalker.net" }],
+      "destination": "https://songwalker.net/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/index.html",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/vsti",
+      "destination": "/vsti.html",
+      "permanent": true
+    }
+  ]
+}

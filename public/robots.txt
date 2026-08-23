@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://songwalker.net/sitemap.xml
