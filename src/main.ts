@@ -1,4 +1,5 @@
-import { initWasm, compile_song, core_version, SongPlayer, PresetLoader, PresetBrowser, setupFullscreen, get_instrument_at_cursor } from 'songwalker-js';
+import { initWasm, compile_song, core_version, SongPlayer, PresetLoader, PresetBrowser, setupFullscreen } from 'songwalker-js';
+import * as songwalkerJs from 'songwalker-js';
 import {
     LANGUAGE_ID,
     languageConfig,
@@ -279,7 +280,10 @@ function setupPiano(editor: monaco.editor.IStandaloneCodeEditor, player: SongPla
         const offset = editor.getModel()?.getOffsetAt(editor.getPosition()!) || 0;
 
         try {
-            const ctx = get_instrument_at_cursor(source, offset) as any;
+            const getInstrumentAtCursor = (songwalkerJs as {
+                get_instrument_at_cursor?: (source: string, offset: number) => unknown
+            }).get_instrument_at_cursor;
+            const ctx = getInstrumentAtCursor?.(source, offset) as any;
             if (ctx && ctx.instrument) {
                 const pitchName = getPitchName(note);
                 const instrumentJson = JSON.stringify(ctx.instrument);
@@ -527,15 +531,6 @@ class Visualiser {
 
         ctx.lineTo(w, h / 2);
         ctx.stroke();
-    }
-            el.className = pct > 95 ? 'peak-bar clip' : pct > 70 ? 'peak-bar hot' : 'peak-bar';
-};
-setBarClass(this.peakBarL, rmsPct);
-setBarClass(this.peakBarR, peakPct);
-
-// dB display
-const db = peak > 0 ? 20 * Math.log10(peak) : -Infinity;
-this.peakValueEl.textContent = isFinite(db) ? `${db.toFixed(1)} dB` : '-∞ dB';
     }
 
     private drawSpectrum(freqData: Uint8Array): void {
