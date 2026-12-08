@@ -1,31 +1,57 @@
-import { markdownHtmlFromGetContext } from '@relay/md';
-import { ssrClientHookFromGetContext } from '@relay/ssr';
-// Opt-in: commit-pinned embed + shared mesh chat hosts (assets/chat/*).
 import { pinnedPrefix } from '@relay/web-assets';
 
-// server.hooks.get — Clevertree app shell: SSR client hook for browser HTML / ?embed=1 / `/`.
-// CleverScript throws on missing object properties — guard flag reads.
-// CleverScript has no `undefined` and no quoted object keys.
-function wantsSiteShell(ctx) {
+// Static tip park: serve built HTML at clean URLs (Vite / marketing dist).
+// Do not wrap apex in CleverScript SSR shell — the tip HTML is the prerender.
+function relPathOf(ctx) {
   try {
-    if (ctx.embedMarkdownRequest === true) return true;
+    var rel = ctx.relPath;
+    if (typeof rel === 'string') return rel;
   } catch (e) {}
   try {
-    if (ctx.siteShellRequest === true) return true;
+    var p = ctx.path;
+    if (typeof p === 'string') return p;
   } catch (e) {}
-  return false;
+  return '';
+}
+
+function normalizeRel(rel) {
+  if (typeof rel !== 'string') return '';
+  if (rel.length === 0) return '';
+  if (rel.charAt(0) === '/') rel = rel.slice(1);
+  if (rel.length > 1 && rel.charAt(rel.length - 1) === '/') {
+    rel = rel.slice(0, rel.length - 1);
+  }
+  return rel;
+}
+
+function htmlRepoPath(rel) {
+  rel = normalizeRel(rel);
+  if (rel === '' || rel === 'index.html') return 'index.html';
+  if (rel === 'forest' || rel === 'forest/index.html') return 'forest/index.html';
+  if (rel === 'extension' || rel === 'extension/index.html') return 'extension/index.html';
+  if (rel === 'dev' || rel === 'dev/index.html') return 'dev/index.html';
+  if (rel === 'chat' || rel === 'try' || rel === 'w' || rel === 'trees') {
+    if (rel === 'trees') return 'forest/index.html';
+    return 'index.html';
+  }
+  return null;
 }
 
 export default function run(ctx, next) {
-  if (wantsSiteShell(ctx)) {
-    var ssr = ssrClientHookFromGetContext(ctx, {
-      clientHookPath: "hooks/client/get.jsx"
-    });
-    if (ssr !== null) { return ssr; }
-  }
+  try {
+    if (typeof pinnedPrefix === 'function') {
+      pinnedPrefix();
+    }
+  } catch (e) {}
 
-  var html = markdownHtmlFromGetContext(ctx);
-  if (html !== null) { return html; }
+  var mapped = htmlRepoPath(relPathOf(ctx));
+  if (mapped !== null) {
+    return {
+      status: 200,
+      contentType: 'text/html; charset=utf-8',
+      repoPath: mapped,
+    };
+  }
 
   return next();
 }
