@@ -1,25 +1,25 @@
 /**
- * Fallback CleverScript shell (embeds / rare SSR paths).
- * Apex HTML is served by hooks/server/get.cs via tip repoPath.
+ * Fallback CleverScript shell for rare SSR/embed paths.
+ * Apex HTML is served by hooks/server/get.cs (tip readFile).
  */
-import React, { useEffect } from 'react'
+import React, { useEffect } from "react"
 
 function targetForPath(path) {
-  if (path === '/' || path === '' || path === '/chat' || path === '/try' || path === '/w') {
-    return '/index.html'
+  if (path === "/" || path === "" || path === "/chat" || path === "/try" || path === "/w") {
+    return "/index.html"
   }
-  if (path === '/forest' || path === '/trees') return '/forest/index.html'
-  if (path === '/extension') return '/extension/index.html'
-  if (path === '/dev') return '/dev/index.html'
+  if (path === "/forest" || path === "/trees") return "/forest/index.html"
+  if (path === "/extension") return "/extension/index.html"
+  if (path === "/dev") return "/dev/index.html"
   return null
 }
 
 export default function Get() {
   useEffect(function () {
     try {
-      if (typeof location === 'undefined') return
+      if (typeof location === "undefined") return
       var path = location.pathname
-      if (path.length > 1 && path.charAt(path.length - 1) === '/') {
+      if (path.length > 1 && path.charAt(path.length - 1) === "/") {
         path = path.slice(0, path.length - 1)
       }
       var target = targetForPath(path)
@@ -37,3 +37,4 @@ export default function Get() {
     </main>
   )
 }
+
