@@ -546,10 +546,10 @@
             }
         }
     </style>
-  <script type="module" crossorigin src="/assets/main-DeqO_py_.js"></script>
+  <script type="module" crossorigin src="/assets/main-DZTMqjzX.js"></script>
   <link rel="modulepreload" crossorigin href="/assets/monaco-editor-CcpE_66E.js">
   <link rel="stylesheet" crossorigin href="/assets/monaco-editor-lE0XZrts.css">
-  <link rel="stylesheet" crossorigin href="/assets/main-CvUxjWgm.css">
+  <link rel="stylesheet" crossorigin href="/assets/main-Br8aoCp4.css">
 </head>
 
 <body>
@@ -610,10 +610,10 @@
             </div>
         </details>
     <details class="song-library" id="song-library">
-        <summary>Saved songs</summary>
+        <summary>My Songs</summary>
         <div class="roll-tools">
             <label>Song name <input id="song-project-name" maxlength="80" placeholder="Untitled song"></label>
-            <button id="song-project-save" type="button">Save song on this device</button>
+            <button id="song-project-save" type="button">Save to My Songs</button>
             <label>Saved song <select id="song-projects"></select></label>
             <button id="song-project-open" type="button" disabled>Open saved song</button>
             <p id="song-project-status" role="status"></p>
@@ -709,6 +709,27 @@
                             <p id="song-preset-detail-status" role="status"></p>
                             <pre id="song-preset-graph"></pre>
                         </details>
+                    </fieldset>
+                    <fieldset class="roll-tools note-edit-tools song-sample-controls">
+                        <legend>Sample instruments</legend>
+                        <button id="song-sample-import" type="button">Import sample as instrument</button>
+                        <input id="song-sample-file" type="file" accept="audio/*,.wav,.mp3,.aif,.aiff" aria-label="Audio file for new sample instrument" hidden>
+                        <label>Project instrument <select id="song-sample-instruments"><option value="">Choose a sample instrument</option></select></label>
+                        <button id="song-sample-preview" type="button" disabled>Preview sample</button>
+                        <button id="song-sample-assign" type="button" disabled>Use on selected track</button>
+                        <div id="song-sample-drop" class="song-sample-drop" hidden>
+                            <p>Drop an audio file or a project sample here to add it to the selected sampler.</p>
+                            <button id="song-sample-kit-import" type="button">Choose file for selected sampler</button>
+                            <button id="song-sample-append" type="button" disabled>Add selected sample</button>
+                            <button id="song-sample-drag" type="button" draggable="true">Drag selected sample</button>
+                            <input id="song-sample-kit-file" type="file" accept="audio/*,.wav,.mp3,.aif,.aiff" aria-label="Audio file for selected sampler" hidden>
+                        </div>
+                        <div id="song-sample-staged" hidden>
+                            <p id="song-sample-mapping"></p>
+                            <button id="song-sample-confirm" type="button" aria-describedby="song-sample-mapping">Apply sample mapping</button>
+                            <button id="song-sample-cancel" type="button">Cancel sample mapping</button>
+                        </div>
+                        <p id="song-sample-status" role="status"></p>
                     </fieldset>
                     <fieldset id="song-effect-fields" class="roll-tools note-edit-tools">
                         <legend>Song effects</legend>
