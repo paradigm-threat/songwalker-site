@@ -87,6 +87,16 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/' });
     await until(() => evalJs('window.musicPlayAttached && document.querySelector(".monaco-editor")'), 'Songwalker editor did not load');
+    assert.equal(await evalJs('document.querySelector("#song-select option[value=\'432hz-meditation\']").textContent.trim()'), '432 Hz Meditation');
+    assert.equal(await evalJs('document.querySelector(".preset-browser").hidden'), true);
+    await evalJs(`(() => {
+        const trigger = document.querySelector('#preset-btn');
+        trigger.closest('details').open = true;
+        trigger.click();
+    })()`);
+    assert.equal(await evalJs('!document.querySelector(".preset-browser").hidden && document.activeElement.classList.contains("pb-search")'), true);
+    await evalJs('document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key:"Escape", bubbles:true }))');
+    assert.equal(await evalJs('document.querySelector(".preset-browser").hidden && document.activeElement.id === "preset-btn"'), true);
     await evalJs('document.querySelector("#play-btn").click()');
     await until(() => evalJs('window.audioChunks?.length >= 5 || document.querySelector("#status-errors").textContent'), 'The browser did not generate audio blocks');
     assert.equal(await evalJs('document.querySelector("#status-errors").textContent.trim()'), '');
