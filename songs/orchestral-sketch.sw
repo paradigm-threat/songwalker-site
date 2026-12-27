@@ -10,7 +10,7 @@ timpani_part(timpani)
 
 track strings_part(inst) {
     track.instrument = inst
-    track.duration = 1/2
+    track.noteLength = 1/2
 
     // Majestic opening
     [C3, G3, E4] /1
@@ -27,7 +27,7 @@ track strings_part(inst) {
 
 track brass_part(inst) {
     track.instrument = inst
-    track.duration = 1/4
+    track.noteLength = 1/4
 
     // Fanfare enters after 2 bars
     1/2
@@ -43,7 +43,7 @@ track brass_part(inst) {
 
 track timpani_part(inst) {
     track.instrument = inst
-    track.duration = 1/4
+    track.noteLength = 1/4
 
     C2 *77 /1
     1/1

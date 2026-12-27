@@ -1,7 +1,7 @@
 // Composite Demo — One instrument layers a sampler and an oscillator.
 library("Evening", "./songwalker-samples/index.json", "bedf707cc39ac7672c10bfa4bd922fe31e96d01267f60a32615b01b9dd2f7007");
 const layered = loadPreset("Evening/Soft Choir");
-const sine = Oscillator({type: 'sine', attack: 0.12, release: 0.4, mixer: 0.12});
+const sine = Oscillator({type: 'sine', attack: 0.12, release: 0.4, gain: 0.12});
 
 track.beatsPerMinute = 90
 
@@ -10,7 +10,7 @@ counter(sine)
 
 track main(inst) {
     track.instrument = inst
-    track.duration = 1/2
+    track.noteLength = 1/2
 
     // Layered sampled choir and oscillator
     C4 /1
@@ -26,7 +26,7 @@ track main(inst) {
 
 track counter(inst) {
     track.instrument = inst
-    track.duration = 1/4
+    track.noteLength = 1/4
 
     // Oscillator countermelody
     1/2
