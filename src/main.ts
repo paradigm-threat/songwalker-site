@@ -8,6 +8,10 @@ import {
     completionItems,
 } from 'songwalker-js/monaco';
 import * as monaco from 'monaco-editor';
+import { DEFAULT_SONG, noteBoundary } from './song-edit';
+import { mountSongWorkspace } from './song-workspace';
+import { enableRemoteNavigation } from './tv-navigation';
+import { mountLocalLibrary } from './local-library';
 
 interface NoteEvent {
     time: number;
@@ -88,11 +92,11 @@ track riff(inst) {
 const STORAGE_KEY = 'songwalker_source';
 
 function loadSource(): string {
-    return localStorage.getItem(STORAGE_KEY) || EXAMPLE_SONG;
+    try { return localStorage.getItem(STORAGE_KEY) ?? EXAMPLE_SONG; } catch { return EXAMPLE_SONG; }
 }
 
 function saveSource(source: string): void {
-    localStorage.setItem(STORAGE_KEY, source);
+    try { localStorage.setItem(STORAGE_KEY, source); } catch { /* File save is still available. */ }
 }
 
 // ── File API helpers ─────────────────────────────────────
@@ -216,7 +220,7 @@ function registerLanguage() {
 
 // ── Piano MIDI Keyboard ──────────────────────────────────
 
-function setupPiano(editor: monaco.editor.IStandaloneCodeEditor, player: SongPlayer, presetBrowser: PresetBrowser) {
+function setupPiano(editor: monaco.editor.IStandaloneCodeEditor, player: SongPlayer) {
     const pianoEl = document.getElementById('piano-keys')!;
     const keys: HTMLElement[] = [];
     const activeNotes = new Set<number>();
@@ -285,13 +289,12 @@ function setupPiano(editor: monaco.editor.IStandaloneCodeEditor, player: SongPla
             const getInstrumentAtCursor = (songwalkerJs as {
                 get_instrument_at_cursor?: (source: string, offset: number) => unknown
             }).get_instrument_at_cursor;
-            const ctx = getInstrumentAtCursor?.(source, offset) as any;
+            const ctx = getInstrumentAtCursor?.(source, noteBoundary(source, offset)) as any;
             if (ctx && ctx.instrument) {
                 const pitchName = getPitchName(note);
                 const instrumentJson = JSON.stringify(ctx.instrument);
-                const presetsJson = JSON.stringify(presetBrowser.getLoadedPresets());
                 console.log(`[Piano] NoteOn: note=${note} pitch=${pitchName} instrument=${ctx.instrument.type || 'unknown'}`);
-                player.playNote(pitchName, 100, instrumentJson, presetsJson);
+                await player.playNote(pitchName, 100, instrumentJson);
             } else {
                 console.log(`[Piano] NoteOn: note=${note} (no instrument at cursor)`);
             }
@@ -315,29 +318,17 @@ function setupPiano(editor: monaco.editor.IStandaloneCodeEditor, player: SongPla
     if (navigator.requestMIDIAccess) {
         navigator.requestMIDIAccess().then((access) => {
             console.log(`[MIDI] Access granted. Found ${access.inputs.size} inputs.`);
-            for (const input of access.inputs.values()) {
-                console.log(`[MIDI] Listening to input: ${input.name} [id=${input.id}]`);
-                input.onmidimessage = (e) => {
-                    const [status, note, velocity] = e.data;
-                    const type = status & 0xf0;
-                    // Note on (144) or Note off (128)
-                    if (type === 144 && velocity > 0) {
-                        handleNoteOn(note);
-                    } else if (type === 128 || (type === 144 && velocity === 0)) {
-                        handleNoteOff(note);
-                    }
-                };
+            function handleMidi(event: MIDIMessageEvent) {
+                if (!event.data || event.data.length < 3) return;
+                const [status, note, velocity] = event.data;
+                const type = status & 0xf0;
+                if (type === 144 && velocity > 0) void handleNoteOn(note);
+                else if (type === 128 || (type === 144 && velocity === 0)) handleNoteOff(note);
             }
-            // Listen for new devices
-            access.onstatechange = (e) => {
-                if (e.port.type === 'input' && e.port.state === 'connected') {
-                    console.log(`[MIDI] New device connected: ${e.port.name}`);
-                    (e.port as any).onmidimessage = (ev: any) => {
-                        const [status, note, velocity] = ev.data;
-                        const type = status & 0xf0;
-                        if (type === 144 && velocity > 0) handleNoteOn(note);
-                        else if (type === 128 || (type === 144 && velocity === 0)) handleNoteOff(note);
-                    };
+            for (const input of access.inputs.values()) input.onmidimessage = handleMidi;
+            access.onstatechange = ({ port }) => {
+                if (port?.type === 'input' && port.state === 'connected') {
+                    (port as MIDIInput).onmidimessage = handleMidi;
                 }
             };
         }).catch(() => console.warn('MIDI access denied or not supported by browser.'));
@@ -354,8 +345,8 @@ class Visualiser {
     private waveformCtx: CanvasRenderingContext2D;
     private rafId: number | null = null;
     private player: SongPlayer;
-    private freqData: Uint8Array | null = null;
-    private timeData: Uint8Array | null = null;
+    private freqData: Uint8Array<ArrayBuffer> | null = null;
+    private timeData: Uint8Array<ArrayBuffer> | null = null;
 
     constructor(player: SongPlayer) {
         this.player = player;
@@ -732,6 +723,7 @@ async function main() {
 
     // Create Monaco editor
     const editorContainer = document.getElementById('editor-container')!;
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const editor = monaco.editor.create(editorContainer, {
         value: loadSource(),
         language: LANGUAGE_ID,
@@ -746,9 +738,9 @@ async function main() {
         insertSpaces: true,
         wordWrap: 'off',
         renderWhitespace: 'none',
-        cursorBlinking: 'smooth',
-        cursorSmoothCaretAnimation: 'on',
-        smoothScrolling: true,
+        cursorBlinking: reduceMotion ? 'solid' : 'blink',
+        cursorSmoothCaretAnimation: 'off',
+        smoothScrolling: !reduceMotion,
         padding: { top: 16, bottom: 16 },
         bracketPairColorization: { enabled: true },
         suggest: {
@@ -756,6 +748,9 @@ async function main() {
             showSnippets: true,
         },
     });
+
+    const workspace = mountSongWorkspace(editor);
+    enableRemoteNavigation();
 
     // Auto-save on change
     editor.onDidChangeModelContent(() => {
@@ -769,12 +764,14 @@ async function main() {
 
     // Create visualiser and highlighter
     const visualiser = new Visualiser(player);
-    setupPiano(editor, player, presetBrowser);
+    setupPiano(editor, player);
     const highlighter = new NoteHighlighter(editor, player);
 
     // UI elements
     const playBtn = document.getElementById('play-btn')!;
     const stopBtn = document.getElementById('stop-btn')!;
+    const seek = document.getElementById('song-seek') as HTMLInputElement;
+    const pauseBtn = document.getElementById('pause-btn') as HTMLButtonElement;
     const openBtn = document.getElementById('open-btn')!;
     const saveBtn = document.getElementById('save-btn')!;
     const exportBtn = document.getElementById('export-btn')!;
@@ -803,17 +800,6 @@ async function main() {
     /** Show a warning in the status bar (bottom left). */
     function showStatusWarning(msg: string) {
         statusWarningsEl.textContent = msg;
-    }
-
-    /** Extract preset ref names from a compiled event list. */
-    function extractPresetRefs(eventList: any): string[] {
-        const events = eventList?.events ?? [];
-        const refs: string[] = [];
-        for (const evt of events) {
-            const name = evt.kind?.PresetRef?.name ?? evt.kind?.Note?.instrument?.preset_ref;
-            if (name && !refs.includes(name)) refs.push(name);
-        }
-        return refs;
     }
 
     /** Convert a preset name to a camelCase variable name. */
@@ -926,17 +912,14 @@ track preview(inst) {
 
     // Invalidate a pending preset fetch when playback is replaced or stopped.
     let playbackRequest = 0;
+    let paused = false;
+    let playingSource = '';
     async function compileAndPlay() {
         const request = ++playbackRequest;
         clearStatusErrors();
         try {
-            const source = editor.getValue();
-            // Compile to get event list (for highlighting)
-            const eventList = compile_song(source);
-            highlighter.setEvents(eventList);
-
-            // Check for preset references that need loading
-            const presetRefs = extractPresetRefs(eventList);
+            const snapshot = workspace.playbackSnapshot();
+            const presetRefs = snapshot.song.required_presets;
             let presetsJson: string | undefined;
 
             if (presetRefs.length > 0) {
@@ -1009,9 +992,15 @@ track preview(inst) {
                 }
             }
 
-            // Render and play via Rust DSP
             if (request !== playbackRequest) return;
-            player.playSource(source, presetsJson).then(() => {
+            if (!workspace.isCurrent(snapshot)) {
+                showStatusWarning('The song changed while loading. Press Play to hear the current version.');
+                return;
+            }
+            paused = false;
+            playingSource = snapshot.source;
+            highlighter.setEvents(snapshot.song.score);
+            player.playDocument(snapshot.document, presetsJson).then(() => {
                 if (request !== playbackRequest) return;
                 visualiser.drawWaveformOverview();
                 visualiser.start();
@@ -1029,11 +1018,10 @@ track preview(inst) {
     async function loadExampleSong(slug: string) {
         try {
             statusEl.textContent = `Loading ${slug}…`;
-            const resp = await fetch(`/songs/${slug}.sw`);
+            const resp = await fetch(new URL(`songs/${slug}.sw`, document.baseURI));
             if (!resp.ok) throw new Error(`Failed to load ${slug}: ${resp.status}`);
             const source = await resp.text();
-            editor.setValue(source);
-            saveSource(source);
+            replaceSource(source);
             statusEl.textContent = 'Ready';
             clearStatusErrors();
         } catch (e: any) {
@@ -1043,6 +1031,10 @@ track preview(inst) {
     }
 
     // Song selector
+    const linkedExample = new URLSearchParams(location.search).get('example');
+    if (linkedExample && [...songSelect.options].some(option => option.value === linkedExample)) {
+        void loadExampleSong(linkedExample);
+    }
     songSelect.addEventListener('change', () => {
         const slug = songSelect.value;
         if (slug) {
@@ -1064,19 +1056,44 @@ track preview(inst) {
         }
     }
 
-    playBtn.addEventListener('click', compileAndPlay);
-    stopBtn.addEventListener('click', () => {
+    function stop() {
         playbackRequest++;
+        paused = false;
+        playingSource = '';
         player.stop();
         visualiser.stop();
         highlighter.stop();
+    }
+
+    function replaceSource(source: string) {
+        stop();
+        const model = editor.getModel()!;
+        editor.pushUndoStop();
+        editor.executeEdits('songwalker-open', [{ range: model.getFullModelRange(), text: source }]);
+        editor.pushUndoStop();
+    }
+
+    mountLocalLibrary(() => editor.getValue(), replaceSource);
+
+    playBtn.addEventListener('click', () => {
+        if (paused && editor.getValue() === playingSource) {
+            paused = false;
+            player.resume().then(() => {
+                visualiser.start();
+                highlighter.start();
+            }).catch(error => showStatusError(String(error)));
+        } else {
+            void compileAndPlay();
+        }
     });
+    pauseBtn.addEventListener('click', () => { paused = true; player.pause(); });
+    document.getElementById('new-btn')!.addEventListener('click', () => replaceSource(DEFAULT_SONG));
+    stopBtn.addEventListener('click', stop);
 
     openBtn.addEventListener('click', async () => {
         const text = await openFile();
         if (text !== null) {
-            editor.setValue(text);
-            saveSource(text);
+            replaceSource(text);
         }
     });
 
@@ -1097,7 +1114,15 @@ track preview(inst) {
     });
 
     // Display playback state + stop visualisers when done
+    let bpmForSeek = 120;
+    seek.addEventListener('change', () => player.seekToSeconds(seek.valueAsNumber * 60 / bpmForSeek));
     player.onState((state) => {
+        pauseBtn.disabled = !state.playing;
+        bpmForSeek = state.bpm;
+        seek.disabled = state.totalBeats <= 0;
+        seek.max = String(Math.max(.25, state.totalBeats));
+        if (document.activeElement !== seek) seek.value = String(Math.max(0, state.currentBeat));
+        workspace.setPlayhead(editor.getValue() === playingSource && (state.playing || paused) ? state.currentBeat : -1);
         if (state.playing) {
             statusEl.textContent = `▶ ${state.currentBeat.toFixed(1)} / ${state.totalBeats.toFixed(1)}  @${state.bpm} BPM`;
         } else {
@@ -1109,8 +1134,11 @@ track preview(inst) {
         }
     });
 
-    // Focus the editor
-    editor.focus();
+
 }
 
 main().catch(console.error);
+if (import.meta.env.PROD && location.protocol === 'https:' && 'serviceWorker' in navigator &&
+    !new URLSearchParams(location.search).has('tv')) {
+    navigator.serviceWorker.register(new URL('songwalker-sw.js', document.baseURI)).catch(() => {});
+}

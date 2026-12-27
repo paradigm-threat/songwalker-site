@@ -7,7 +7,10 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "indexnow": "node scripts/submit-indexnow.mjs"
+    "indexnow": "node scripts/submit-indexnow.mjs",
+    "build:webos": "node scripts/package-webos.mjs",
+    "test:source": "node --test tests/source-edit.test.mjs",
+    "test:browser": "node tests/stream-smoke.mjs"
   },
   "devDependencies": {
     "typescript": "^5.7.0",

@@ -7,7 +7,7 @@ import { extname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-const root = resolve('dist');
+const root = resolve(process.env.SONGWALKER_BUNDLE || 'dist');
 const types = { '.html':'text/html', '.css':'text/css', '.js':'text/javascript', '.wasm':'application/wasm' };
 const server = createServer(async (req, res) => {
     try {
@@ -84,7 +84,8 @@ try {
             return start.apply(this, args);
           };`,
     });
-    await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+    await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/' });
     await until(() => evalJs('window.musicPlayAttached && document.querySelector(".monaco-editor")'), 'Songwalker editor did not load');
     await evalJs('document.querySelector("#play-btn").click()');
     await until(() => evalJs('window.audioChunks?.length >= 5 || document.querySelector("#status-errors").textContent'), 'The browser did not generate audio blocks');
@@ -94,7 +95,59 @@ try {
     const count = await evalJs('window.audioChunks.length');
     await sleep(330);
     assert.equal(await evalJs('window.audioChunks.length'), count);
-    console.log('Chrome played bounded live Songwalker blocks from the production bundle and Stop cancelled scheduling.');
+    await until(() => evalJs('document.querySelectorAll("#song-grid button").length > 0'), 'Piano Roll stayed empty');
+    assert.equal(await evalJs('!document.querySelector("#song-code").hidden && !document.querySelector("#song-visual").hidden'), true);
+    await evalJs(`(() => {
+        const editor = document.querySelector('#song-grid');
+        editor.querySelector('button').click();
+        const pitch = document.querySelector('#song-pitch');
+        pitch.value = Number(pitch.value) + 1;
+        document.querySelector('#song-note-apply').click();
+    })()`);
+    const changed = await evalJs('localStorage.getItem("songwalker_source")');
+    assert.notEqual(changed, source, 'A note edit should write into the Monaco source');
+    assert.match(changed, /\[A3, D4/);
+    await evalJs('document.querySelector("#song-undo").click()');
+    await until(() => evalJs('localStorage.getItem("songwalker_source") === ' + JSON.stringify(source)), 'Undo did not restore the code');
+    await evalJs(`(() => {
+        const view = document.querySelector('#song-view');
+        view.value = 'tracker';
+        view.dispatchEvent(new Event('change'));
+    })()`);
+    assert.equal(await evalJs('document.querySelectorAll("#song-tracker tbody tr").length'), 2);
+    await evalJs(`(() => {
+        const view = document.querySelector('#song-view');
+        view.value = 'arrange';
+        view.dispatchEvent(new Event('change'));
+        document.querySelector('#song-arrange li button').click();
+    })()`);
+    await until(() => evalJs('!document.querySelector("#song-unique").disabled'), 'Make Unique did not become available');
+    await evalJs('document.querySelector("#song-unique").click()');
+    assert.match(await evalJs('localStorage.getItem("songwalker_source")'), /tone_copy\(/);
+    await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
+    await until(() => evalJs('document.querySelector("#song-code").hidden'), 'Narrow mode did not hide Code');
+    await evalJs('document.querySelector("#song-code-toggle").click()');
+    assert.equal(await evalJs('!document.querySelector("#song-code").hidden && document.querySelector("#song-visual").hidden'), true);
+    await evalJs('document.querySelector("#song-code-toggle").click()');
+    await evalJs('document.querySelector("#new-btn").click()');
+    await until(() => evalJs('document.querySelector("#song-track option[value=melody]") && !document.querySelector("#song-add").disabled'), 'New Song did not show an editable phrase');
+    await evalJs('document.querySelector("#song-add").click()');
+    assert.match(await evalJs('localStorage.getItem("songwalker_source")'), /C4@0.5/);
+    assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth + 1'), true, 'Workspace must reflow without page-wide horizontal scrolling');
+    await evalJs(`(() => {
+        document.querySelector('#song-library').open = true;
+        document.querySelector('#song-project-save').click();
+        document.querySelector('#new-btn').click();
+        document.querySelector('#song-project-open').click();
+    })()`);
+    assert.match(await evalJs('localStorage.getItem("songwalker_source")'), /C4@0.5/, 'Saved song should reopen');
+    await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?tv' });
+    await until(() => evalJs('document.documentElement.classList.contains("tv-controls")'), 'TV mode did not initialize');
+    assert.equal(await evalJs('document.querySelector("#song-code").hidden'), true);
+    await evalJs('document.querySelector("#play-btn").focus()');
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    assert.notEqual(await evalJs('document.activeElement.id'), 'play-btn', 'A TV remote arrow must move focus');
+    console.log('Chrome passed live audio, shared source edits and undo, Tracker, Make Unique, D-pad focus, and narrow-screen editing.');
 } finally {
     socket?.close();
     chrome.kill();

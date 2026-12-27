@@ -4,10 +4,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SongWalker — Music Programming Language</title>
+    <title>Songwalker — Song Editor</title>
     <meta name="description"
         content="SongWalker is a music programming language. Write songs using minimalist notation with JavaScript-style control flow. Runs entirely in your browser.">
-    <meta name="theme-color" content="#1e1e2e">
+    <meta name="theme-color" content="#17151e">
+    <link rel="stylesheet" href="./src/workspace.css">
     <meta property="og:title" content="SongWalker — Music Programming Language">
     <meta property="og:description"
         content="Write music as code. A minimalist notation language with a built-in synthesizer, running entirely in your browser via Rust + WASM.">
@@ -15,6 +16,8 @@
     <meta property="og:type" content="website">
     <link rel="canonical" href="https://songwalker.net/">
     <link rel="icon" type="image/x-icon" href="/icon.ico">
+    <link rel="manifest" href="/songwalker.webmanifest">
+    <link rel="apple-touch-icon" href="/app-icon-192.png">
     <style>
         :root {
             --bg: #1e1e2e;
@@ -548,52 +551,145 @@
 </head>
 
 <body>
-    <header>
-        <a href="/" style="display:flex;align-items:center;text-decoration:none;"><img src="/logo-text.png"
-                alt="SongWalker" style="height:2rem;"></a>
-        <span class="spacer"></span>
-        <a href="/" class="nav-link active">Editor</a>
-        <a href="/about.html" class="nav-link">About</a>
-        <a href="/vsti.html" class="nav-link">VSTi</a>
-        <a href="/keyboard.html" class="nav-link">Keyboard</a>
-        <a href="https://github.com/clevertree/songwalker-core" target="_blank" rel="noopener"
-            class="nav-link">GitHub</a>
-        <a href="https://www.patreon.com/c/ahsctimeline" target="_blank" rel="noopener" class="heart-link">♥ Patreon</a>
+    <a class="skip-editor" href="#song-editor">Skip to editor</a>
+    <header class="site-header">
+        <h1><a href="/">Songwalker</a></h1>
+        <nav aria-label="Songwalker">
+            <a href="/" class="nav-link active" aria-current="page">Editor</a>
+            <a href="/about.html" class="nav-link">Learn</a>
+            <a href="/keyboard.html" class="nav-link">Keyboard</a>
+            <a href="/vsti.html" class="nav-link">Downloads</a>
+        </nav>
     </header>
 
+    <main id="song-editor">
     <div class="toolbar">
-        <button id="play-btn" class="primary" title="Play (Ctrl+Enter)">&#9654; Play</button>
-        <button id="stop-btn" class="danger" title="Stop">&#9632; Stop</button>
-        <span class="separator"></span>
-        <select id="song-select" title="Load an example song">
+        <button id="play-btn" class="primary" title="Play (Ctrl+Enter)">Play</button>
+        <button id="pause-btn" type="button" disabled>Pause</button>
+        <button id="stop-btn" type="button">Stop</button>
+        <button id="new-btn" type="button">New Song</button>
+        <select id="song-select" aria-label="Load an example song">
             <option value="">— Examples —</option>
-            <option value="synth-waves">🎹 Synth Waves</option>
-            <option value="chiptune-march">🕹️ Chiptune March</option>
-            <option value="piano-ballad">🎵 Piano Ballad</option>
-            <option value="rock-beat">🎸 Rock Beat</option>
-            <option value="jazz-cafe">☕ Jazz Café</option>
-            <option value="funk-slap">🎶 Funk Slap</option>
-            <option value="latin-groove">💃 Latin Groove</option>
-            <option value="orchestral-sketch">🎻 Orchestral Sketch</option>
-            <option value="harp-and-strings">🎼 Harp &amp; Strings</option>
-            <option value="ambient-drift">🌊 Ambient Drift</option>
-            <option value="432hz-meditation">🧘 432 Hz Meditation</option>
-            <option value="composite-demo">🔀 Composite Demo</option>
+            <option value="synth-waves">Synth Waves</option>
+            <option value="chiptune-march">Chiptune March</option>
+            <option value="piano-ballad">Piano Ballad</option>
+            <option value="rock-beat">Rock Beat</option>
+            <option value="jazz-cafe">Jazz Café</option>
+            <option value="funk-slap">Funk Slap</option>
+            <option value="latin-groove">Latin Groove</option>
+            <option value="orchestral-sketch">Orchestral Sketch</option>
+            <option value="harp-and-strings">Harp &amp; Strings</option>
+            <option value="ambient-drift">Ambient Drift</option>
+            <option value="432hz-meditation">Hz Meditation</option>
+            <option value="composite-demo">Composite Demo</option>
         </select>
-        <span class="separator"></span>
+        <button id="song-code-toggle" type="button" hidden aria-controls="song-code song-visual">Show Code</button>
+        <label class="song-seek-label">Position <input id="song-seek" type="range" min="0" max="1" value="0" step="0.25" disabled></label>
         <span id="status">Ready</span>
-        <span class="spacer"></span>
-        <button id="open-btn" title="Open .sw file">Open</button>
-        <button id="save-btn" title="Save .sw file">Save</button>
-        <button id="export-btn" title="Export as WAV audio">&#x1F4E5; WAV</button>
-        <span class="separator"></span>
-        <button id="preset-btn" title="Browse preset library">&#x1F3B9; Presets</button>
-        <button id="fullscreen-btn" title="Toggle fullscreen editor">&#x26F6; Fullscreen</button>
     </div>
-
+    <div class="workspace-drawers">
+        <details class="song-library song-tools">
+            <summary>More tools</summary>
+            <div class="roll-tools">
+                <button id="open-btn" type="button">Open .sw</button>
+                <button id="save-btn" type="button">Export .sw</button>
+                <button id="export-btn" type="button">Export WAV</button>
+                <button id="preset-btn" type="button">Presets</button>
+                <button id="fullscreen-btn" type="button">Fullscreen</button>
+            </div>
+        </details>
+    <details class="song-library" id="song-library">
+        <summary>Saved songs</summary>
+        <div class="roll-tools">
+            <label>Song name <input id="song-project-name" maxlength="80" placeholder="Untitled song"></label>
+            <button id="song-project-save" type="button">Save song on this device</button>
+            <label>Saved song <select id="song-projects"></select></label>
+            <button id="song-project-open" type="button" disabled>Open saved song</button>
+            <p id="song-project-status" role="status"></p>
+        </div>
+    </details>
+    </div>
     <div class="editor-wrapper">
-        <div class="editor-main">
-            <div id="editor-container"></div>
+        <div id="song-workspace" class="song-workspace">
+            <section id="song-visual" aria-labelledby="song-visual-title">
+                <div class="workspace-heading">
+                    <h2 id="song-visual-title">Song</h2>
+                    <label>View
+                        <select id="song-view">
+                            <option value="piano">Piano Roll</option>
+                            <option value="arrange">Arrange</option>
+                            <option value="tracker">Tracker</option>
+                        </select>
+                    </label>
+                    <label>Phrase <select id="song-track"><option value="*">All phrases</option></select></label>
+                    <button id="song-new-phrase" type="button">Add phrase</button>
+                </div>
+                <div class="roll-tools">
+                    <button id="song-prev" type="button" aria-label="Previous eight beats">←</button>
+                    <span id="song-page-label">Beats 1–8</span>
+                    <button id="song-next" type="button" aria-label="Next eight beats">→</button>
+                    <button id="song-lower" type="button" aria-label="Lower octave">Octave −</button>
+                    <button id="song-higher" type="button" aria-label="Higher octave">Octave +</button>
+                </div>
+                <div id="song-grid-scroll" class="song-grid-scroll" role="region" aria-label="Piano Roll" tabindex="0">
+                    <div id="song-ruler" class="song-ruler" aria-hidden="true"></div>
+                    <div id="song-grid" class="song-grid"></div>
+                </div>
+                <div id="song-tracker" class="song-tracker" hidden>
+                    <table>
+                        <caption>Notes in the visible beat range</caption>
+                        <thead><tr><th scope="col">Beat</th><th scope="col">Note</th><th scope="col">Length</th><th scope="col">Velocity</th><th scope="col">Phrase</th></tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <div id="song-arrange" hidden>
+                    <ol class="song-arrange" aria-label="Placed phrases"></ol>
+                    <div class="roll-tools">
+                        <button id="song-clip-earlier" type="button" disabled>Move phrase earlier</button>
+                        <button id="song-clip-later" type="button" disabled>Move phrase later</button>
+                    </div>
+                </div>
+                <div class="roll-tools">
+                    <button id="song-add" type="button">Add note</button>
+                    <label>Instrument
+                        <select id="song-instrument">
+                            <option>sine</option><option selected>triangle</option><option>sawtooth</option><option>square</option>
+                        </select>
+                    </label>
+                    <button id="song-unique" type="button" disabled>Make Unique</button>
+                    <button id="song-undo" type="button">Undo</button>
+                    <button id="song-redo" type="button">Redo</button>
+                </div>
+                <div class="roll-tools">
+                    <span id="song-selection" tabindex="-1">Select a note</span>
+                    <button id="song-note-source" type="button" disabled>Go to source</button>
+                </div>
+                <fieldset id="song-note-tools" class="roll-tools note-edit-tools" disabled>
+                    <legend>Edit note</legend>
+                    <label>Pitch (MIDI) <input id="song-pitch" type="number" min="0" max="127" step="1" value="60" required></label>
+                    <label>Beat <input id="song-beat" type="number" min="1" step="any" value="1" required></label>
+                    <label>Length <input id="song-gate" type="number" min="0.01" step="any" value="0.5" required></label>
+                    <label>Velocity <input id="song-velocity" type="number" min="0" max="127" step="any" value="100" required></label>
+                    <button id="song-note-apply" type="button">Apply note edit</button>
+                    <button id="song-note-delete" type="button">Delete note</button>
+                </fieldset>
+                <details class="capture-tools">
+                    <summary>Capture a passage</summary>
+                    <div class="roll-tools">
+                        <label>From beat <input id="song-capture-start" type="number" min="1" step="any" value="1" required></label>
+                        <label>To beat <input id="song-capture-end" type="number" min="1" step="any" value="9" required></label>
+                        <button id="song-capture" type="button">Make Editable Copy</button>
+                    </div>
+                </details>
+                <p id="song-edit-status" role="status"></p>
+            </section>
+            <section id="song-code" aria-labelledby="song-code-title">
+                <div class="workspace-heading"><h2 id="song-code-title">Code</h2></div>
+                <div id="editor-container"></div>
+            </section>
+        </div>
+        <details class="output-panel">
+            <summary>Keyboard and audio meters</summary>
             <div class="viz-panel">
                 <div class="viz-section">
                     <div class="viz-label">Peak</div>
@@ -618,7 +714,6 @@
                     </div>
                 </div>
             </div>
-        </div>
         <!-- Piano Keyboard -->
         <div id="piano" class="piano-container">
             <div id="piano-keys" class="piano-keys">
@@ -626,6 +721,7 @@
             </div>
         </div>
 
+        </details>
         <div class="editor-statusbar">
             <div class="status-left">
                 <span id="status-errors" class="status-errors"></span>
@@ -638,43 +734,7 @@
         </div>
     </div>
 
-    <div class="about">
-        <h2>About SongWalker</h2>
-        <p>
-            SongWalker is a music programming language designed for writing songs with minimalist notation
-            and JavaScript-style control flow. It compiles and synthesizes audio entirely in your browser
-            using a Rust-powered engine compiled to WebAssembly.
-        </p>
-
-        <div class="features">
-            <div class="feature">
-                <h3>Minimalist Notation</h3>
-                <p>Write notes like <code>C4 /4</code>, chords, rests, and durations with a clean, readable syntax.</p>
-            </div>
-            <div class="feature">
-                <h3>Tracks &amp; Loops</h3>
-                <p>Define reusable tracks with <code>track</code> blocks. Use <code>for</code> loops for repetition.</p>
-            </div>
-            <div class="feature">
-                <h3>Rust + WASM</h3>
-                <p>The compiler and synthesizer run in Rust via WebAssembly for deterministic, cross-platform audio.</p>
-            </div>
-            <div class="feature">
-                <h3>Offline Export</h3>
-                <p>Export your songs as WAV files. Same engine, same sound — in the browser or from the command line.
-                </p>
-            </div>
-        </div>
-
-        <p>
-            Press <code>Ctrl+Enter</code> to play. Your code is auto-saved to your browser.
-            Use <strong>Open</strong>/<strong>Save</strong> for <code>.sw</code> files on disk,
-            or <strong>WAV</strong> to export audio.
-        </p>
-        <p>
-            <a href="https://github.com/user/song-walker" target="_blank" rel="noopener">GitHub</a>
-        </p>
-    </div>
+    </main>
 
     <div class="footer">
         <a href="https://songwalker.net">songwalker.net</a> &middot;
@@ -685,23 +745,5 @@
 
     <script type="module" src="./src/main.ts"></script>
 
-    <!-- Clevertree Chat: fullscreen FAB (#songwalker); extension side panel preferred when installed -->
-    <link rel="stylesheet" href="https://api.clevertree.chat/fronts/room/tokens.css">
-    <link rel="stylesheet" href="https://api.clevertree.chat/fronts/room/themes/index.css">
-    <link rel="stylesheet" href="https://api.clevertree.chat/fronts/room/clevertree-room.css?v=chatif2">
-    <script src="https://api.clevertree.chat/fronts/room/context-tags.js"></script>
-    <script src="https://api.clevertree.chat/fronts/room/channel-route.js"></script>
-    <script src="https://api.clevertree.chat/fronts/room/clevertree-room.js?v=chatif2"></script>
-    <script src="https://api.clevertree.chat/fronts/room/chat-launcher.js?v=chatif2"></script>
-    <script>
-      ClevertreeChatLauncher.mountButton(null, {
-        channel: "#songwalker",
-        title: "SongWalker",
-        apiBase: "https://api.clevertree.chat",
-        dock: "fullscreen"
-      });
-    </script>
-
 </body>
-
 </html>
