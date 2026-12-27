@@ -9,6 +9,12 @@ export default defineConfig({
             process.env.VITE_LIBRARY_URL || 'https://clevertree.github.io/songwalker-library'
         ),
     },
+    resolve: {
+        alias: process.env.SONGWALKER_JS_DIST ? [
+            { find: 'songwalker-js/monaco', replacement: resolve(process.env.SONGWALKER_JS_DIST, 'monaco.js') },
+            { find: 'songwalker-js', replacement: resolve(process.env.SONGWALKER_JS_DIST, 'index.js') },
+        ] : [],
+    },
     optimizeDeps: {
         // Don't pre-bundle songwalker-js — esbuild breaks the WASM import.meta.url resolution
         exclude: ['songwalker-js'],

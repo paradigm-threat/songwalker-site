@@ -1,0 +1,28 @@
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+const [site = 'https://songwalker.net/', output = 'webos-dist', preview] = process.argv.slice(2);
+const url = new URL(site);
+if (url.username || url.password || (url.protocol !== 'https:' && !(preview === '--preview' && url.protocol === 'http:'))) {
+    throw new Error('Use an HTTPS website URL. For local Developer Mode testing, pass --preview with the LAN URL.');
+}
+const app = preview === '--preview' ? 'net.clevertree.app.songwalker.preview' : 'net.clevertree.app.songwalker';
+url.searchParams.set('tv', '1');
+const destination = resolve(output);
+mkdirSync(destination, { recursive: true });
+const staging = mkdtempSync(join(destination, 'songwalker-app-'));
+try {
+    const config = {
+        id: app, version: '0.1.0', vendor: 'Clevertree', type: 'web',
+        main: 'index.html', requiredACG: [], title: preview === '--preview' ? 'Songwalker Preview' : 'Songwalker', icon: 'icon.png',
+    };
+    writeFileSync(join(staging, 'appinfo.json'), JSON.stringify(config, null, 2) + '\n');
+    copyFileSync(new URL('../public/icon.png', import.meta.url), join(staging, 'icon.png'));
+    const address = JSON.stringify(url.href).replaceAll('<', '\\u003c');
+    writeFileSync(join(staging, 'index.html'), '<!doctype html><html lang="en"><meta charset="utf-8">' +
+        '<title>Songwalker</title><p>Opening Songwalker…</p><script>location.replace(' + address + ');</script></html>');
+    execFileSync('ares-package', ['--no-minify', '-o', destination, staging], { stdio: 'inherit' });
+} finally {
+    rmSync(staging, { recursive: true, force: true });
+}
