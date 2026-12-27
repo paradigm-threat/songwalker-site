@@ -25,13 +25,13 @@ track shimmer(inst) {
     track.duration = 1
 
     // Gentle movement over pads
-    rest /2
+    1/2
     E4 /2
     A4 /4
-    rest /2
+    1/2
     F#4 /2
     E4 /4
-    rest /2
+    1/2
     A4 /2
 }
 
@@ -40,8 +40,8 @@ track voices(inst) {
     track.duration = 1
 
     // Sparse choir accents
-    rest /4
+    1/4
     A4 /4
-    rest /4
+    1/4
     E4 /4
 }

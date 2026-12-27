@@ -56,7 +56,7 @@ track bassline(sound) {
 
 track melody(sound) {
     track.instrument = sound;
-    rest 0.5
+    0.5
     F4*72@0.64 0.75 A4*67@0.56 0.75
     C5*73@0.85 1.25 G4*62@0.63 0.75
     D5*74@1.1 1.5 A4*65@0.55 0.75

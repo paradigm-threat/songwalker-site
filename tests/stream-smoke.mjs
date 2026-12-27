@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { gzipSync } from 'node:zlib';
 import { homepageChoir, homepageExamples } from '../scripts/homepage-choir.mjs';
 
 const root = resolve(process.env.SONGWALKER_BUNDLE || 'dist');
@@ -16,6 +18,23 @@ let suppressChoirSample = false;
 const choirRequests = [];
 const drumRequests = [];
 const archiveRequests = [];
+
+function legacyArchive() {
+    const sources = {
+        'main.sw': 'include("part.sw");\nfixture();',
+        'part.sw': 'track fixture() { track.instrument = "sine"; rest 1/2; A4@0.5 1 }',
+    };
+    const members = Object.entries(sources).map(([path, source]) => {
+        const data = Buffer.from(source);
+        const packed = gzipSync(data);
+        return { packed, file: { path, size: data.length, sha256: createHash('sha256').update(data).digest('hex'),
+            storage: { embedded: { packed_bytes: packed.length } } } };
+    });
+    const manifest = Buffer.from(JSON.stringify({ entry: 'main.sw', files: members.map(member => member.file) }));
+    const header = Buffer.from([83, 87, 65, 1, 0, 0, 0, 0]);
+    header.writeUInt32LE(manifest.length, 4);
+    return [...Buffer.concat([header, manifest, ...members.map(member => member.packed)])];
+}
 const server = createServer(async (req, res) => {
     try {
         const name = new URL(req.url, 'http://127.0.0.1').pathname;
@@ -283,7 +302,7 @@ try {
         await sleep(32);
     }
     const rendered = await evalJs('document.querySelector("#song-code-preview pre").textContent');
-    assert.match(rendered, /rest 1\s+A#4@0\.4 0/, 'The visible preview must snap at the legal beat');
+    assert.match(rendered, /\n\s+1\n\s+A#4@0\.4 0/, 'The visible preview must snap at the legal beat');
     assert.equal(await evalJs('document.querySelector("#song-code-preview").hidden'), false);
     assert.equal(await saved(), denseSong);
     assert.ok(await evalJs('window.audioChunks.length') > audioBefore, 'Playback should keep queueing audio during a drag');
@@ -310,7 +329,7 @@ try {
     assert.equal(await evalJs('document.activeElement.id'), 'song-note-apply');
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
-    assert.match((await saved()).slice(-180), /rest 0\.5\s+A4@0\.4 0\.5/,
+    assert.match((await saved()).slice(-180), /\n\s+0\.5\n\s+A4@0\.4 0\.5/,
         await evalJs('document.querySelector("#song-edit-status").textContent'));
     assert.equal(await evalJs('document.activeElement.id'), 'song-note-apply');
     await evalJs('document.querySelector("#song-undo").click()');
@@ -527,6 +546,41 @@ try {
     assert.equal(await evalJs('document.querySelector("#status-warnings").textContent'), '');
     console.log('Chrome verified sample import, preview, mapping by file drop and keyboard, undo and redo, and saving and reopening the offline archive.');
 
+    const legacySource = 'fixture();\ntrack fixture() { track.instrument = "sine"; rest /4; A4@0.5 1 }';
+    await evalJs(`document.querySelector('#song-tools').open = true;
+        window.migrationInput = new File([${JSON.stringify(legacySource)}], 'older.sw');
+        window.showOpenFilePicker = async () => [{ getFile: async () => window.migrationInput }];
+        window.showSaveFilePicker = async options => ({
+            createWritable: async () => ({
+                write: async data => { window.migrationResult = { name: options.suggestedName, data } },
+                close: async () => {}
+            })
+        });
+        document.querySelector('#song-migrate-file').focus();`);
+    assert.equal(await evalJs('document.activeElement.id'), 'song-migrate-file');
+    await send('Input.dispatchKeyEvent', { type:'keyDown', key:' ', code:'Space', windowsVirtualKeyCode:32, text:' ' });
+    await send('Input.dispatchKeyEvent', { type:'keyUp', key:' ', code:'Space', windowsVirtualKeyCode:32 });
+    await until(() => evalJs('!document.querySelector("#song-migrate-download").hidden'), 'Keyboard conversion did not produce a copy');
+    assert.equal(await evalJs('document.querySelector("#save-btn").textContent'), 'Download .swa',
+        'Converting an older song must leave the current project open until the copy is selected');
+    await evalJs('document.querySelector("#song-migrate-download").click()');
+    await until(() => evalJs('window.migrationResult?.name === "older-converted.sw"'), 'Source conversion did not download a copy');
+    assert.equal(await evalJs('window.migrationResult.data'), legacySource.replace('rest /4', '1/4'));
+    await evalJs('document.querySelector("#song-migrate-open").click()');
+    await until(() => evalJs('document.querySelector("#save-btn").textContent === "Export .sw"'), 'The converted source did not open');
+    await evalJs(`window.migrationInput = new File([new Uint8Array(${JSON.stringify(legacyArchive())})], 'nested.swa');
+        document.querySelector(${JSON.stringify(process.env.SONGWALKER_LEGACY_RESTS === '1' ? '#song-migrate-file' : '#open-btn')}).click();`);
+    await until(() => evalJs('document.querySelector("#song-migrate-status").textContent.startsWith("Converted copy ready")'),
+        'Opening an archive did not offer conversion for an older included phrase');
+    await evalJs('document.querySelector("#song-migrate-download").click()');
+    await until(() => evalJs('window.migrationResult?.name === "nested-converted.swa"'), 'Archive conversion did not download a copy');
+    await evalJs(`window.migrationInput = new File([window.migrationResult.data], window.migrationResult.name);
+        document.querySelector('#open-btn').click();`);
+    await until(() => evalJs('document.querySelector("#save-btn").textContent === "Download .swa"'), 'The converted archive did not reopen');
+    const chunksBefore = await evalJs('window.audioChunks.length');
+    await evalJs('document.querySelector("#play-btn").click()');
+    await until(() => evalJs(`window.audioChunks.length > ${chunksBefore}`), 'The converted archive did not play offline');
+    console.log('Chrome verified keyboard conversion and offline reopening and playback for legacy source and archive copies.');
 
 } finally {
     socket?.close();

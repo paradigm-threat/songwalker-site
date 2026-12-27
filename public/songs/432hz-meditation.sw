@@ -24,11 +24,11 @@ track texture(inst) {
     track.duration = 1
 
     // Gentle melodic movement
-    rest /2
+    1/2
     A4 /2
     E4 /2  F#4 /2
     A4 /4
-    rest /2
+    1/2
     D4 /2  E4 /2
     A4 /4
 }

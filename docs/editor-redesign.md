@@ -96,3 +96,17 @@ The lead and bass use oscillators.
 Browser-decoded audio is stored as mono PCM WAV for playback across Songwalker
 readers. Imported samples stay in the current project until it is saved or
 downloaded. GitLab builds still publish the original demonstration kit.
+
+### Convert older songs
+
+Choose **Tools and settings → Convert legacy song** to select a `.sw` or `.swa`.
+The editor also offers conversion when an opened song uses the old `rest`
+spelling. Choose **Open converted copy** to load it in the editor or
+**Download converted copy** to keep a separate file. If the song was in
+**My Songs**, use **Save to My Songs** to keep the converted version there.
+Conversion runs in the browser, including for an archive with linked assets.
+
+The current syntax is a standalone duration such as `0.5`, `1/4`, or `.`.
+After a note, chord, or call, start a new line or add a semicolon before the
+rest duration. For example, `A4@0.25 1; 1/4 C5` leaves a quarter-beat rest
+after A4's one-beat step.

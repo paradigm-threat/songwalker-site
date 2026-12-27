@@ -14,11 +14,11 @@ track synth_lead(inst) {
 
     // Arpeggiated pattern
     C4 D4 Eb4 F4 G4 F4 Eb4 D4
-    C4 Eb4 G4 Bb4 G4 Eb4 C4 rest
+    C4 Eb4 G4 Bb4 G4 Eb4 C4; .
 
     // Second phrase
     F4 G4 Ab4 Bb4 C5 Bb4 Ab4 G4
-    F4 Ab4 C5 Eb5 C5 Ab4 F4 rest
+    F4 Ab4 C5 Eb5 C5 Ab4 F4; .
 }
 
 track synth_pad(inst) {
@@ -36,8 +36,8 @@ track sub_bass(inst) {
     track.instrument = inst
     track.duration = 1/2
 
-    C2 /2  rest /2
-    F2 /2  rest /2
-    G2 /2  rest /2
-    C2 /2  rest /2
+    C2 /2; 1/2
+    F2 /2; 1/2
+    G2 /2; 1/2
+    C2 /2; 1/2
 }

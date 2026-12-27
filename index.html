@@ -589,11 +589,12 @@
         <span id="status">Ready</span>
     </div>
     <div class="workspace-drawers">
-        <details class="song-library song-tools">
+        <details class="song-library song-tools" id="song-tools">
             <summary>Tools and settings</summary>
             <div class="roll-tools">
                 <button id="open-btn" type="button">Open .sw or .swa</button>
                 <button id="save-btn" type="button">Export .sw</button>
+                <button id="song-migrate-file" type="button" aria-describedby="song-migrate-status">Convert legacy song</button>
                 <button id="export-btn" type="button">Export WAV</button>
                 <button id="preset-btn" type="button">Presets</button>
                 <button id="fullscreen-btn" type="button">Fullscreen</button>
@@ -604,6 +605,9 @@
                         <option value="require-sample">Require the original sample</option>
                     </select>
                 </label>
+                <button id="song-migrate-open" type="button" hidden>Open converted copy</button>
+                <button id="song-migrate-download" type="button" hidden>Download converted copy</button>
+                <span id="song-migrate-status" role="status"></span>
             </div>
         </details>
     <details class="song-library" id="song-library">

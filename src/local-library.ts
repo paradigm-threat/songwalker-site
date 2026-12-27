@@ -44,7 +44,7 @@ async function readSongs() {
     }
 }
 
-export function mountLocalLibrary(readContent: () => SongContent, openContent: (content: SongContent) => void) {
+export function mountLocalLibrary(readContent: () => SongContent, openContent: (content: SavedSong) => boolean) {
     const library = document.querySelector<HTMLDetailsElement>('#song-library')!;
     const name = library.querySelector<HTMLInputElement>('#song-project-name')!;
     const picker = library.querySelector<HTMLSelectElement>('#song-projects')!;
@@ -96,8 +96,9 @@ export function mountLocalLibrary(readContent: () => SongContent, openContent: (
         try {
             const song = songs.find(entry => entry.id === picker.value);
             if (!song) return;
-            openContent(song);
-            status.textContent = 'Opened ' + song.name + '.';
+            status.textContent = openContent(song)
+                ? 'Opened ' + song.name + '.'
+                : 'A converted copy is ready in Tools and settings.';
         } catch (error) {
             status.textContent = 'Could not open song. ' + String(error);
         }

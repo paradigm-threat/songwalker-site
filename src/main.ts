@@ -1,6 +1,6 @@
 import { mountArchiveSampleControls } from './archive-sample-controls';
 import { sourcePins, type SampleArchiveChange } from './archive-samples';
-import { initWasm, core_version, SongPlayer, PresetLoader, PresetBrowser, setupFullscreen, SongPresetPreparation, openSongArchive, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback } from 'songwalker-js';
+import { initWasm, core_version, SongPlayer, PresetLoader, PresetBrowser, setupFullscreen, SongPresetPreparation, openSongArchive, migrate_song_archive, migrate_song_source, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback } from 'songwalker-js';
 import * as songwalkerJs from 'songwalker-js';
 import {
     LANGUAGE_ID,
@@ -922,7 +922,40 @@ track previewNotes() {
         }
     }
 
-    function openArchive(buffer: ArrayBuffer | Uint8Array) {
+    const migrationTools = document.querySelector<HTMLDetailsElement>('#song-tools')!;
+    const migrationStatus = document.getElementById('song-migrate-status')!;
+    const migrationOpen = document.querySelector<HTMLButtonElement>('#song-migrate-open')!;
+    const migrationDownload = document.querySelector<HTMLButtonElement>('#song-migrate-download')!;
+    let convertedCopy: { contents: string | ArrayBuffer; name: string } | undefined;
+
+    function stageMigration(contents: string | ArrayBuffer, filename: string) {
+        const archive = typeof contents !== 'string';
+        convertedCopy = {
+            contents,
+            name: filename.replace(/\.(?:swa?|txt)$/i, '') + (archive ? '-converted.swa' : '-converted.sw'),
+        };
+        migrationOpen.hidden = false;
+        migrationDownload.hidden = false;
+        migrationTools.open = true;
+        migrationStatus.textContent = 'Converted copy ready. Open it in the editor or download it.';
+    }
+
+    function convertSource(source: string, name: string): boolean {
+        if (!/\brest\b/.test(source)) return false;
+        let migrated: string;
+        try { migrated = migrate_song_source(source); } catch { return false; }
+        if (migrated === source) return false;
+        stageMigration(migrated, name);
+        return true;
+    }
+
+    function openSource(source: string, name: string): boolean {
+        if (convertSource(source, name)) return false;
+        replaceSource(source);
+        return true;
+    }
+
+    function openArchive(buffer: ArrayBuffer | Uint8Array, name?: string): boolean {
         if (buffer.byteLength >= SONG_ARCHIVE_LIMIT) throw new Error('This archive exceeds the 5 MB download limit.');
         const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
         const archive = openSongArchive(bytes);
@@ -930,10 +963,24 @@ track previewNotes() {
             const source = archive.source();
             archive.playbackSource();
             replaceSource(source, archive, bytes);
+            return true;
         } catch (error) {
             archive.free();
+            if (name && String(error).includes('Ident("rest")')) {
+                stageMigration(migrate_song_archive(bytes).slice().buffer, name);
+                return false;
+            }
             throw error;
         }
+    }
+
+    async function readSongFile(file: File): Promise<string | ArrayBuffer> {
+        if (file.name.toLowerCase().endsWith('.swa')) {
+            if (file.size >= SONG_ARCHIVE_LIMIT) throw new Error('This archive exceeds the 5 MB download limit.');
+            return file.arrayBuffer();
+        }
+        if (file.size > 256 * 1024) throw new Error('This Songwalker source exceeds 256 KiB.');
+        return file.text();
     }
 
     // Packaged examples carry the samples used by the song.
@@ -1066,7 +1113,7 @@ track previewNotes() {
 
     mountLocalLibrary(
         () => openedArchive ? { archive: openedArchive.save(editor.getValue()) } : { source: editor.getValue() },
-        saved => { if ('archive' in saved) openArchive(saved.archive); else replaceSource(saved.source); },
+        saved => 'archive' in saved ? openArchive(saved.archive, saved.name) : openSource(saved.source, saved.name),
     );
 
     playBtn.addEventListener('click', () => {
@@ -1090,17 +1137,45 @@ track previewNotes() {
         try {
             const file = await openFile();
             if (!file) return;
-            if (file.name.toLowerCase().endsWith('.swa')) {
-                if (file.size >= SONG_ARCHIVE_LIMIT) throw new Error('This archive exceeds the 5 MB download limit.');
-                openArchive(await file.arrayBuffer());
-            } else {
-                if (file.size > 256 * 1024) throw new Error('This Songwalker source exceeds 256 KiB.');
-                replaceSource(await file.text());
-            }
+            const contents = await readSongFile(file);
+            if (typeof contents === 'string') openSource(contents, file.name);
+            else openArchive(contents, file.name);
         } catch (error) {
             showStatusError(String(error));
         }
     });
+
+    document.getElementById('song-migrate-file')!.addEventListener('click', async () => {
+        try {
+            const file = await openFile();
+            if (!file) return;
+            const contents = await readSongFile(file);
+            const migrated = typeof contents === 'string'
+                ? migrate_song_source(contents)
+                : migrate_song_archive(new Uint8Array(contents)).slice().buffer;
+            stageMigration(migrated, file.name);
+        } catch (error) {
+            migrationStatus.textContent = 'Could not convert this song. ' + String(error);
+        }
+    });
+    migrationOpen.addEventListener('click', () => {
+        if (!convertedCopy) return;
+        ++exampleRequest;
+        try {
+            const { contents } = convertedCopy;
+            if (typeof contents === 'string') replaceSource(contents);
+            else openArchive(contents);
+            migrationStatus.textContent = 'Opened the converted copy.';
+        } catch (error) {
+            migrationStatus.textContent = 'Could not open the converted copy. ' + String(error);
+        }
+    });
+    migrationDownload.addEventListener('click', async () => {
+        if (!convertedCopy) return;
+        try { await saveFile(convertedCopy.contents, convertedCopy.name); }
+        catch (error) { migrationStatus.textContent = 'Could not download the converted copy. ' + String(error); }
+    });
+    if (draft) convertSource(draft, 'draft');
 
     saveBtn.addEventListener('click', async () => {
         try {

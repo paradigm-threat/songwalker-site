@@ -153,7 +153,7 @@ track phrase() { track.instrument = 'sine'; G4@0.4 1 A♯4*57@0.6 0.75 B4@0.4 1 
         assert.equal(after.beat, note.time + .75);
         assert.equal(after.delta, .75);
         const changed = applyEdits(source, after.edits);
-        assert.match(changed, /rest 0\.75\s+B4\*57@0\.6 0/);
+        assert.match(changed, /\n\s+0\.75\n\s+B4\*57@0\.6 0/);
         assert.equal(changed.slice(after.sourceOffset, after.sourceOffset + 2), 'B4');
         assert.equal(plottedNotes(inspect_song(changed)).filter(item => item.pitch === 'B4' && item.velocity === 57).length, 2);
         const before = move.preview(-10, 69);
@@ -210,6 +210,14 @@ test('a phrase’s first note can move back through its leading rest', () => {
     source = applyEdits(source, withMove(source, first().index, move => move.preview(-0.5, 69).edits));
     assert.equal(first().time, 0);
     assert.equal(plottedNotes(inspect_song(source))[1].time, 1);
+});
+
+test('an inline standalone fraction is available for moving the next note earlier', () => {
+    const source = "part(); track part() { track.instrument = 'sine'; C4@0.5 1; 1/2 A4@0.4 1 B4 }";
+    const note = plottedNotes(inspect_song(source)).find(note => note.pitch === 'A4');
+    const moved = applyEdits(source, withMove(source, note.index, move => move.preview(-0.25, 69).edits));
+    assert.deepEqual(plottedNotes(inspect_song(moved)).map(note => [note.pitch, note.time]),
+        [['C4', 0], ['A4', 1.25], ['B4', 2.5]]);
 });
 
 test('First Groove uses explicit nested sibling parts and preserves each part on the second placement', () => {
