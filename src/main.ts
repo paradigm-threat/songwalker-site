@@ -959,19 +959,24 @@ track previewNotes() {
         if (buffer.byteLength >= SONG_ARCHIVE_LIMIT) throw new Error('This archive exceeds the 5 MB download limit.');
         const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
         const archive = openSongArchive(bytes);
+        let source: string;
         try {
-            const source = archive.source();
+            source = archive.source();
             archive.playbackSource();
-            replaceSource(source, archive, bytes);
-            return true;
         } catch (error) {
             archive.free();
-            if (name && String(error).includes('Ident("rest")')) {
-                stageMigration(migrate_song_archive(bytes).slice().buffer, name);
-                return false;
+            if (name) {
+                try {
+                    stageMigration(migrate_song_archive(bytes).slice().buffer, name);
+                    return false;
+                } catch {
+                    // Preserve the original open error when the legacy parser cannot convert it.
+                }
             }
             throw error;
         }
+        replaceSource(source, archive, bytes);
+        return true;
     }
 
     async function readSongFile(file: File): Promise<string | ArrayBuffer> {

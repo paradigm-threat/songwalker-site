@@ -22,7 +22,7 @@ const archiveRequests = [];
 function legacyArchive() {
     const sources = {
         'main.sw': 'include("part.sw");\nfixture();',
-        'part.sw': 'track fixture() { track.instrument = "sine"; rest 1/2; A4@0.5 1 }',
+        'part.sw': 'track fixture() { track.instrument = "sine"; rest . A4@0.5 1 }',
     };
     const members = Object.entries(sources).map(([path, source]) => {
         const data = Buffer.from(source);
