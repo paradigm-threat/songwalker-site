@@ -1152,7 +1152,7 @@ track previewNotes() {
 }
 
 main().catch(console.error);
-if (import.meta.env.PROD && location.protocol === 'https:' && 'serviceWorker' in navigator &&
+if (import.meta.env.PROD && window.isSecureContext && 'serviceWorker' in navigator &&
     !new URLSearchParams(location.search).has('tv')) {
     navigator.serviceWorker.register(new URL('songwalker-sw.js', document.baseURI)).catch(() => {});
 }
