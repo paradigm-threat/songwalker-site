@@ -30,8 +30,8 @@ track brass_part(inst) {
     track.duration = 1/4
 
     // Fanfare enters after 2 bars
-    . /2
-    . /2
+    rest /2
+    rest /2
     G4 /2  A4 /4  B4 /4
     C5 /1
 
@@ -45,13 +45,13 @@ track timpani_part(inst) {
     track.instrument = inst
     track.duration = 1/4
 
-    C2 *0.8 /1
-    . /1
-    . /1
-    C2 *0.6 /2  G2 *0.6 /2
+    C2 *77 /1
+    rest /1
+    rest /1
+    C2 *58 /2  G2 *58 /2
 
-    C2 *0.8 /1
-    . /1
-    C2 *0.5 /4  C2 *0.5 /4  C2 *0.7 /4  G2 *0.7 /4
-    C2 *0.9 /2
+    C2 *77 /1
+    rest /1
+    C2 *48 /4  C2 *48 /4  C2 *67 /4  G2 *67 /4
+    C2 *86 /2
 }
