@@ -1,4 +1,4 @@
-import { initWasm, compile_song, core_version, SongPlayer, PresetLoader, PresetBrowser, setupFullscreen } from 'songwalker-js';
+import { initWasm, core_version, SongPlayer, PresetLoader, PresetBrowser, setupFullscreen, SongPresetPreparation, type PreparePresetOptions, type PresetLoadFallback } from 'songwalker-js';
 import * as songwalkerJs from 'songwalker-js';
 import {
     LANGUAGE_ID,
@@ -29,31 +29,7 @@ interface NoteEvent {
 // ── Monaco worker setup ──────────────────────────────────
 
 self.MonacoEnvironment = {
-    getWorker(_moduleId: string, label: string) {
-        if (label === 'json') {
-            return new Worker(
-                new URL('monaco-editor/esm/vs/language/json/json.worker.js', import.meta.url),
-                { type: 'module' },
-            );
-        }
-        if (label === 'css' || label === 'scss' || label === 'less') {
-            return new Worker(
-                new URL('monaco-editor/esm/vs/language/css/css.worker.js', import.meta.url),
-                { type: 'module' },
-            );
-        }
-        if (label === 'html' || label === 'handlebars' || label === 'razor') {
-            return new Worker(
-                new URL('monaco-editor/esm/vs/language/html/html.worker.js', import.meta.url),
-                { type: 'module' },
-            );
-        }
-        if (label === 'typescript' || label === 'javascript') {
-            return new Worker(
-                new URL('monaco-editor/esm/vs/language/typescript/ts.worker.js', import.meta.url),
-                { type: 'module' },
-            );
-        }
+    getWorker() {
         return new Worker(
             new URL('monaco-editor/esm/vs/editor/editor.worker.js', import.meta.url),
             { type: 'module' },
@@ -63,33 +39,11 @@ self.MonacoEnvironment = {
 
 // ── Example song ─────────────────────────────────────────
 
-const EXAMPLE_SONG = `// SongWalker Example — songwalker.net
-const synth = Oscillator({type: 'triangle'});
-track.beatsPerMinute = 140;
-
-riff(synth);
-
-track riff(inst) {
-    track.instrument = inst;
-    track.noteLength = 1/4;
-
-    C4 /4
-    E4 /4
-    G4 /4
-    C5 /2
-
-    B4 /4
-    G4 /4
-    E4 /4
-    C4 /2
-
-    4
-}
-`;
+const EXAMPLE_SONG = __SW_DEFAULT_EXAMPLE__;
 
 // ── LocalStorage persistence ─────────────────────────────
 
-const STORAGE_KEY = 'songwalker_source';
+const STORAGE_KEY = import.meta.env.VITE_SONG_STORAGE_KEY;
 
 function loadSource(): string {
     try { return localStorage.getItem(STORAGE_KEY) ?? EXAMPLE_SONG; } catch { return EXAMPLE_SONG; }
@@ -749,18 +703,30 @@ async function main() {
         },
     });
 
-    const workspace = mountSongWorkspace(editor);
+    const presetLoader = new PresetLoader(import.meta.env.VITE_LIBRARY_URL);
+    const preparation = new SongPresetPreparation(presetLoader);
+    const editorWrapper = document.querySelector('.editor-wrapper') as HTMLElement;
+    const presetBrowser = new PresetBrowser(editorWrapper, presetLoader, document.getElementById('preset-btn') ?? undefined);
+    let choosingTrackPreset = false;
+    const workspace = mountSongWorkspace(editor, {
+        startInArrange: editor.getValue() === EXAMPLE_SONG && !new URLSearchParams(location.search).has('example'),
+        choosePreset: () => {
+            choosingTrackPreset = true;
+            presetBrowser.open();
+        },
+        describePreset: (name, libraries) => preparation.describePreset(name, { libraries, baseUrl: document.baseURI }),
+    });
+    const foldingProvider = monaco.languages.registerFoldingRangeProvider(LANGUAGE_ID, {
+        provideFoldingRanges: model => model === editor.getModel() ? workspace.configurationFolds() : [],
+    });
+    editor.onDidDispose(() => foldingProvider.dispose());
+    workspace.restoreFolding();
     enableRemoteNavigation();
 
     // Auto-save on change
     editor.onDidChangeModelContent(() => {
         saveSource(editor.getValue());
     });
-
-    // Preset browser
-    const presetLoader = new PresetLoader(import.meta.env.VITE_LIBRARY_URL);
-    const editorWrapper = document.querySelector('.editor-wrapper') as HTMLElement;
-    const presetBrowser = new PresetBrowser(editorWrapper, presetLoader, document.getElementById('preset-btn') ?? undefined);
 
     // Create visualiser and highlighter
     const visualiser = new Visualiser(player);
@@ -780,6 +746,17 @@ async function main() {
     const statusEl = document.getElementById('status')!;
     const statusErrorsEl = document.getElementById('status-errors')!;
     const statusWarningsEl = document.getElementById('status-warnings')!;
+    const fallbackSelect = document.getElementById('sample-fallback') as HTMLSelectElement;
+    const fallbackStorageKey = 'songwalker_sample_fallback';
+    try {
+        const savedFallback = localStorage.getItem(fallbackStorageKey);
+        if (savedFallback && Array.from(fallbackSelect.options).some(option => option.value === savedFallback)) {
+            fallbackSelect.value = savedFallback;
+        }
+    } catch { /* The setting still works for the current session. */ }
+    fallbackSelect.addEventListener('change', () => {
+        try { localStorage.setItem(fallbackStorageKey, fallbackSelect.value); } catch { /* Session only. */ }
+    });
 
     // Fullscreen toggle (shared component)
     setupFullscreen(editor);
@@ -824,6 +801,12 @@ async function main() {
         // Insert loadPreset code at the top of the file
         const varName = toVariableName(entry.name);
         const presetRef = getPresetRefString(entry);
+        if (choosingTrackPreset) {
+            choosingTrackPreset = false;
+            workspace.assignTrackPreset(presetRef);
+            document.getElementById('song-instrument-preset')?.focus();
+            return;
+        }
         const code = `const ${varName} = loadPreset("${presetRef}");\n`;
 
         const model = editor.getModel();
@@ -838,179 +821,80 @@ async function main() {
         }
     });
 
-    // Preview preset playback
-    presetBrowser.onPresetPlay(async (entry) => {
+    let paused = false;
+    let playingSource = '';
+    let pendingPreparation: AbortController | undefined;
+
+    function beginPreparation(): AbortController {
+        pendingPreparation?.abort();
+        pendingPreparation = new AbortController();
+        clearStatusErrors();
+        return pendingPreparation;
+    }
+
+    async function preparePresets(names: string[], request: AbortController, libraries?: PreparePresetOptions['libraries']) {
+        if (!names.length) return '[]';
+        showStatusWarning(`Preparing ${names.length} instrument${names.length === 1 ? '' : 's'}…`);
+        if (!presetLoader.getAudioContext()) {
+            presetLoader.setAudioContext(new AudioContext({ sampleRate: player.sampleRate }));
+        }
+        const result = await preparation.prepare(names, {
+            libraries,
+            baseUrl: document.baseURI,
+            fallback: fallbackSelect.value as PresetLoadFallback,
+            signal: request.signal,
+        });
+        if (request.signal.aborted) return result.json;
+        const instruments = result.substitutions.map(item => item.name);
+        showStatusWarning(instruments.length ? `Using fallback for ${instruments.join(', ')}.` : '');
+        return result.json;
+    }
+
+    presetBrowser.onPresetPlay(async entry => {
+        const request = beginPreparation();
         try {
-            showStatusWarning(`Loading ${entry.name}…`);
-
-            // Ensure the preset loader has an AudioContext for decoding
-            if (!presetLoader.getAudioContext()) {
-                const ctx = new AudioContext({ sampleRate: 44100 });
-                presetLoader.setAudioContext(ctx);
-            }
-
-            // Load and build preset data
-            const presetRef = getPresetRefString(entry);
-            const preset = await presetLoader.loadPreset(presetRef);
-            let presetsJson: string | undefined;
-
-            if (preset.node?.type === 'sampler' && preset.node.config) {
-                const samplerConfig = preset.node.config;
-                const libraryName = presetLoader.findLibraryForEntry(entry);
-                const presetUrl = presetLoader.resolvePresetUrl(entry.path, libraryName, entry);
-
-                // Decode all zones
-                const decodedZones = await presetLoader.decodeSamplerZones(
-                    samplerConfig,
-                    presetUrl,
-                );
-
-                const zones: any[] = [];
-                for (const zone of samplerConfig.zones) {
-                    const audioBuffer = decodedZones.get(zone);
-                    if (!audioBuffer) continue;
-
-                    const channelData = audioBuffer.getChannelData(0);
-                    const loop = zone.loopPoints ?? zone.loop;
-                    zones.push({
-                        keyRangeLow: zone.keyRange?.low ?? 0,
-                        keyRangeHigh: zone.keyRange?.high ?? 127,
-                        rootNote: zone.pitch.rootNote,
-                        fineTuneCents: zone.pitch.fineTuneCents,
-                        sampleRate: zone.sampleRate,
-                        loopStart: loop?.start ?? null,
-                        loopEnd: loop?.end ?? null,
-                        samples: Array.from(channelData),
-                    });
-                }
-
-                presetsJson = JSON.stringify([{
-                    name: presetRef,
-                    isDrumKit: samplerConfig.oneShot ?? false,
-                    zones,
-                }]);
-            }
-
-            // Play a simple preview melody
+            await player.unlock();
+            if (request.signal.aborted) return;
+            const reference = getPresetRefString(entry);
+            const json = await preparePresets([reference], request);
+            if (request.signal.aborted) return;
+            paused = false;
+            playingSource = '';
             const previewSource = `
-const inst = loadPreset("${presetRef}");
-track.beatsPerMinute = 120;
-preview(inst);
-track preview(inst) {
-    track.instrument = inst;
-    track.noteLength = 1/4;
-    C4 E4 G4 C5 /2
-}
-`;
-            showStatusWarning(`Playing preview…`);
-            await player.playSource(previewSource.trim(), presetsJson);
-            visualiser.start();
-        } catch (err) {
-            showStatusError(`Preview failed: ${err}`);
+const preview = loadPreset(${JSON.stringify(reference)});
+previewNotes();
+track previewNotes() {
+    track.instrument = preview;
+    C4 E4 G4 C5
+}`;
+            await player.playSource(previewSource, json);
+            if (!request.signal.aborted) visualiser.start();
+        } catch (error) {
+            if (!request.signal.aborted) showStatusError(String(error));
         }
     });
 
-    // Invalidate a pending preset fetch when playback is replaced or stopped.
-    let playbackRequest = 0;
-    let paused = false;
-    let playingSource = '';
     async function compileAndPlay() {
-        const request = ++playbackRequest;
-        clearStatusErrors();
+        const request = beginPreparation();
         try {
             const snapshot = workspace.playbackSnapshot();
-            const presetRefs = snapshot.song.required_presets;
-            let presetsJson: string | undefined;
-
-            if (presetRefs.length > 0) {
-                try {
-                    showStatusWarning(`Loading ${presetRefs.length} preset(s)…`);
-
-                    // Ensure the preset loader has an AudioContext for decoding
-                    if (!presetLoader.getAudioContext()) {
-                        const ctx = new AudioContext({ sampleRate: 44100 });
-                        presetLoader.setAudioContext(ctx);
-                    }
-
-                    // Preload all referenced presets (fetches + decodes audio)
-                    await presetLoader.preloadAll(presetRefs);
-                    if (request !== playbackRequest) return;
-
-                    // Build WASM-compatible preset data array
-                    const wasmPresets: any[] = [];
-                    for (const refName of presetRefs) {
-                        try {
-                            const { preset, presetUrl } = await presetLoader.loadPresetWithContext(refName);
-                            if (preset.node?.type === 'sampler' && preset.node.config) {
-                                const samplerConfig = preset.node.config;
-
-                                // Decode all zones and extract mono f32 PCM
-                                const decodedZones = await presetLoader.decodeSamplerZones(
-                                    samplerConfig,
-                                    presetUrl,
-                                );
-
-                                const zones: any[] = [];
-                                for (const zone of samplerConfig.zones) {
-                                    const audioBuffer = decodedZones.get(zone);
-                                    if (!audioBuffer) continue;
-
-                                    // Extract mono f32 channel data
-                                    const channelData = audioBuffer.getChannelData(0);
-                                    const loop = zone.loopPoints ?? zone.loop;
-                                    zones.push({
-                                        keyRangeLow: zone.keyRange?.low ?? 0,
-                                        keyRangeHigh: zone.keyRange?.high ?? 127,
-                                        rootNote: zone.pitch.rootNote,
-                                        fineTuneCents: zone.pitch.fineTuneCents,
-                                        sampleRate: zone.sampleRate,
-                                        loopStart: loop?.start ?? null,
-                                        loopEnd: loop?.end ?? null,
-                                        samples: Array.from(channelData),
-                                    });
-                                }
-
-                                wasmPresets.push({
-                                    name: refName,
-                                    isDrumKit: samplerConfig.oneShot ?? false,
-                                    zones,
-                                });
-                            }
-                        } catch (err) {
-                            console.warn(`[Player] Failed to load preset "${refName}":`, err);
-                        }
-                    }
-
-                    if (wasmPresets.length > 0) {
-                        presetsJson = JSON.stringify(wasmPresets);
-                        showStatusWarning(`Loaded ${wasmPresets.length} preset(s)`);
-                    } else {
-                        showStatusWarning('');
-                    }
-                } catch (err) {
-                    throw new Error(`Preset loading failed: ${err}`);
-                }
-            }
-
-            if (request !== playbackRequest) return;
+            await player.unlock();
+            if (request.signal.aborted) return;
+            const presetsJson = await preparePresets(snapshot.song.required_presets, request, snapshot.song.libraries);
+            if (request.signal.aborted) return;
             if (!workspace.isCurrent(snapshot)) {
                 showStatusWarning('The song changed while loading. Press Play to hear the current version.');
                 return;
             }
             paused = false;
             playingSource = snapshot.source;
-            highlighter.setEvents(snapshot.song.score);
-            player.playDocument(snapshot.document, presetsJson).then(() => {
-                if (request !== playbackRequest) return;
-                visualiser.drawWaveformOverview();
+            await player.playDocument(snapshot.document, presetsJson);
+            if (!request.signal.aborted) {
                 visualiser.start();
                 highlighter.start();
-            }).catch((err: any) => {
-                if (request === playbackRequest) showStatusError(String(err));
-            });
-        } catch (e: any) {
-            const msg = String(e);
-            if (request === playbackRequest) showStatusError(msg);
+            }
+        } catch (error) {
+            if (!request.signal.aborted) showStatusError(String(error));
         }
     }
 
@@ -1044,20 +928,20 @@ track preview(inst) {
     });
 
     // Export as WAV
-    function exportWav() {
-        clearStatusErrors();
+    async function exportWav() {
+        const request = beginPreparation();
         try {
-            const source = editor.getValue();
-            compile_song(source); // validate first
-            player.exportWav(source);
-        } catch (e: any) {
-            const msg = String(e);
-            showStatusError(msg);
+            const snapshot = workspace.playbackSnapshot();
+            const presetsJson = await preparePresets(snapshot.song.required_presets, request, snapshot.song.libraries);
+            if (!request.signal.aborted) player.exportWav(snapshot.source, 'song.wav', presetsJson);
+        } catch (error) {
+            if (!request.signal.aborted) showStatusError(String(error));
         }
     }
 
     function stop() {
-        playbackRequest++;
+        pendingPreparation?.abort();
+        clearStatusErrors();
         paused = false;
         playingSource = '';
         player.stop();
@@ -1102,6 +986,7 @@ track preview(inst) {
     exportBtn.addEventListener('click', exportWav);
 
     presetBtn.addEventListener('click', () => {
+        choosingTrackPreset = false;
         presetBrowser.toggle();
     });
 

@@ -93,13 +93,91 @@
 .song-workspace button.piano-roll-note.generated { border-style: dashed; background: #483462; }
 .song-workspace button.piano-roll-note[aria-pressed="true"] { background: #d7bdff; color: #271937; z-index: 2; }
 .song-workspace button.piano-roll-note:focus-visible { z-index: 3; outline-offset: -2px; }
+.piano-roll-note-ghost {
+    position: absolute;
+    inset: 0 auto auto 0;
+    block-size: 24px;
+    min-inline-size: 24px;
+    padding: 0 .3rem;
+    border: 1px solid #e7d5ff;
+    border-radius: 4px;
+    background: #d7bdff;
+    color: #271937;
+    line-height: 22px;
+    white-space: nowrap;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 5;
+    will-change: transform;
+}
+.piano-roll-note.drag-original { opacity: .5; }
+.song-code-surface { position: relative; }
+.song-code-preview {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    padding: .7rem 1rem;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    overflow: hidden;
+    pointer-events: none;
+}
+.song-code-preview span { color: var(--subtext); font-size: .85rem; }
+.song-code-preview pre {
+    margin-block-start: .55rem;
+    color: var(--text);
+    font: 14px/1.55 var(--font-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
 .editor-playhead {
     position: absolute; pointer-events: none; block-size: 100%; inline-size: 2px; inset-block-start: 0; background: #ffd978; z-index: 4;
 }
 .note-edit-tools { margin: .35rem .75rem; border: 1px solid var(--border); border-radius: .35rem; }
 .note-edit-tools legend { padding-inline: .35rem; font-size: .85rem; }
-.song-arrange { padding: .6rem .8rem .6rem 2rem; }
-.song-arrange li + li { margin-block-start: .4rem; }
+.song-arrange { max-block-size: 24rem; }
+.arrange-lanes { padding: 0; margin: 0; list-style: none; }
+.arrange-row { display: grid; grid-template-columns: 9rem var(--arrange-width, 480px); width: max-content; }
+.arrange-ruler { position: sticky; top: 0; z-index: 3; background: var(--surface); }
+.arrange-label {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    min-inline-size: 0;
+    padding: .25rem .4rem .25rem calc(.4rem + var(--arrange-depth, 0) * .7rem);
+    background: var(--surface);
+    border-block-end: 1px solid var(--border);
+    overflow-wrap: anywhere;
+}
+.arrange-disclosure { inline-size: 100%; text-align: start; }
+.arrange-disclosure::before { content: "▸ "; }
+.arrange-disclosure[aria-expanded="true"]::before { content: "▾ "; }
+.arrange-rail {
+    position: relative;
+    min-block-size: 2.4rem;
+    border-block-end: 1px solid var(--border);
+    background: var(--overlay);
+}
+.arrange-tick { position: absolute; inset-block-start: .45rem; font: .75rem var(--font-mono); }
+.arrange-clip {
+    position: absolute;
+    inset-block-start: .2rem;
+    min-inline-size: 24px;
+    max-inline-size: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-align: start;
+}
+.arrange-clip.arrange-group { border-style: dashed; }
+.song-sound-panel fieldset { display: block; }
+.song-sound-panel p { margin: .45rem .25rem; }
+.sound-controls, .sound-actions { display: flex; flex-wrap: wrap; gap: .45rem .8rem; margin: .4rem .25rem; }
+.song-sound-panel #song-preset-graph { max-block-size: 13rem; overflow: auto; white-space: pre-wrap; }
+
 .song-tracker table { inline-size: 100%; border-collapse: collapse; text-align: start; }
 .song-tracker caption, .song-tracker :is(th, td) { padding: .35rem .5rem; text-align: start; border-block-end: 1px solid var(--border); }
 .song-tracker caption { color: var(--subtext); }
@@ -130,4 +208,10 @@
     .site-header .nav-link { padding-inline: .4rem; }
     .song-grid-scroll { max-block-size: min(20rem, 48vh); }
     .toolbar label { font-size: .8rem; }
+}
+
+@media (forced-colors: active) {
+    .arrange-clip, .arrange-label, .song-sound-panel fieldset { border: 1px solid CanvasText; }
+    .arrange-clip[aria-pressed="true"] { color: HighlightText; background: Highlight; }
+    .arrange-disclosure:focus-visible, .arrange-clip:focus-visible { outline: 2px solid Highlight; }
 }

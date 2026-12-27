@@ -37,3 +37,38 @@ npm run build:webos -- http://LAN_ADDRESS:4173/ /path/to/output --preview
 The production domain is a static Relay site on the catalog's `park` branch. Build this source with its matching Songwalker SDK. Publish the generated site at the root of a release based on the current park tip. Preserve the existing Relay routing hooks and keep the previous hashed assets available during the fleet rollout. The hooks serve the static HTML. The browser runs the editor and audio as native web code.
 
 Verify the public homepage and a hashed asset on Relay after the park reference advances, then mirror the same release to GitLab.
+
+## Note drag preview
+
+The visual editor holds a Rust/WASM move plan tied to the current source revision. The plan resolves source ranges, legal timing, and shared-phrase rules once. Pointer moves update a ghost per animation frame. Only a changed legal pitch or beat produces a new patch and a read-only excerpt in the Code panel. On narrow screens the ghost shows the same snap while the Code panel is hidden.
+
+Dropping uses the final position and commits the displayed edit as a single Monaco transaction. Escape, lost pointer capture, a source edit, or leaving the browser window cancels the preview. The preview leaves autosave, Undo, and audio on the current committed revision. The labeled Beat and Pitch inputs use the same Rust helper for moving a note without dragging.
+
+On the dense browser fixture with 360 placed phrases (1,440 notes), keep the note and source feedback within the next couple of frames. Measure pointer-to-preview and drop-to-commit separately. The existing synchronous compile on drop is adequate on the checked Mac fixture. Profile slower devices before moving validation to a worker.
+
+The source suite exercises UTF-16 offsets, both snap boundaries, repeated phrases, chords, generated notes, and subsequent drags through a rest. The Chrome smoke test exercises mouse, keyboard, touch cancellation, single-step Undo and Redo, and sample playback while dragging.
+
+## Arrangement and sound editing
+
+First Groove uses a parent section that calls percussion, bassline, and melody on the same beat. The next section starts eight beats later. The demo includes a small, original Workshop Kit with pinned assets. The older Evening Choir demo is still selectable.
+
+Arrange groups the compiler’s placement tree into collapsible track lanes. A clip is one invocation of a track definition. Open notes shows only the events for that invocation in the Piano Roll, and the same scope carries to Tracker. Go to track call reveals the precise source line. Make Unique on a nested clip clones its parent call path, with its instruments still shared.
+
+The Instrument and effects inspector applies normal source edits through the editor’s existing Undo transaction. A named instrument edit updates its declaration, and its references keep sharing the sound. Duplicate for this track creates another declaration and changes the selected call-site binding. If that call sits in a repeated definition, all invocations of that call site use the new binding. To isolate a single nested placement, use Make Unique before duplicating the sound. Preset graphs can be inspected without editing their pinned source.
+
+The Code pane can fold multiline oscillator options and the contiguous Song Effects section. Folding changes the editor view and has no effect on the text, score, or export. See the [versioned kit](../design/kits/songwalker/README.md) for the arrangement, inspector, and responsive layouts.
+
+### Shared Songwalker and SNESology releases
+
+Build the Songwalker site with `npm run build`. Build the SNESology editor with
+`VITE_SITE_VARIANT=snesology npm run build`. Both builds use the SDK revision
+pinned in the lockfile. SNESology keeps its original draft storage key, preset
+catalog, keyboard page, branding assets and chat channel. The SNESology Relay
+release overlays the built editor, its hashed assets, example songs and their
+sample directories, and the editor service worker on the existing park tree.
+
+Run `npm run test:source` and `npm run test:browser` against the production bundle
+before publishing. For SNESology set `VITE_SITE_VARIANT=snesology` for the browser
+test as well, so it checks the site's draft key and canonical URL. The browser test
+also reports cold editor timing and measures preview and commit for a dense
+1,440-note song.

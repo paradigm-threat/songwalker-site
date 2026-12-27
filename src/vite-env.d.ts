@@ -2,8 +2,11 @@
 
 interface ImportMetaEnv {
     readonly VITE_LIBRARY_URL: string;
+    readonly VITE_SONG_STORAGE_KEY: string;
 }
 
 interface ImportMeta {
     readonly env: ImportMetaEnv;
 }
+
+declare const __SW_DEFAULT_EXAMPLE__: string;

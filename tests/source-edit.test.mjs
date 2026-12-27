@@ -1,17 +1,29 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
+import { homepageExamples } from '../scripts/homepage-choir.mjs';
+import { SoundSource } from '../src/sound-edit.ts';
+import { arrangeLanes } from '../src/arrangement.ts';
 import test from 'node:test';
 import {
-    applyEdits, capturePhrase, makeUnique, moveNote, movePlacement, noteEdit, plottedNotes, removeNote, setInstrument, sourceOffsets,
+    applyEdits, capturePhrase, makeUnique, movePlacement, noteEdit, plottedNotes, removeNote, sourceOffsets,
 } from '../src/song-edit.ts';
 
 const engine = process.env.SONGWALKER_JS_DIST
     ? pathToFileURL(resolve(process.env.SONGWALKER_JS_DIST, 'index.js'))
     : new URL('../node_modules/songwalker-js/dist/index.js', import.meta.url);
-const { inspect_song, initWasm, SongDocument, SongStream } = await import(engine);
+const { inspect_song, initWasm, SongDocument, SongStream, PresetLoader, SongPresetPreparation } = await import(engine);
 await initWasm({ module_or_path: await readFile(new URL('wasm/songwalker_core_bg.wasm', engine)) });
+
+function withMove(source, index, action) {
+    const document = new SongDocument(source);
+    try {
+        const move = document.note_move(index);
+        try { return action(move); }
+        finally { move.free(); }
+    } finally { document.free(); }
+}
 
 const original = `// Intro 🎵
 pulse() 4;
@@ -74,7 +86,7 @@ track part() {
     G4 1
 }`;
     const notes = plottedNotes(inspect_song(source));
-    const updated = applyEdits(source, moveNote(source, sourceOffsets(source), notes[1], notes, -0.25));
+    const updated = applyEdits(source, withMove(source, notes[1].index, move => move.exact(-0.25, 64).edits));
     assert.deepEqual(plottedNotes(inspect_song(updated)).map(note => note.time), [0, .75, 2]);
     const deleted = applyEdits(source, [removeNote(source, sourceOffsets(source), notes[1])]);
     assert.deepEqual(plottedNotes(inspect_song(deleted)).map(note => note.time), [0, 2]);
@@ -85,8 +97,9 @@ test('arrangement move preserves placement positions and a new instrument replac
     const inspection = inspect_song(first);
     const moved = applyEdits(first, movePlacement(first, inspection, sourceOffsets(first), inspection.placements[1], -1));
     assert.deepEqual(inspect_song(moved).placements.map(placement => [placement.track, placement.beat]), [['pulse_copy', 0], ['pulse', 4]]);
-    const track = inspection.program.statements.find(statement => statement.TrackDef).TrackDef;
-    const withInstrument = applyEdits(first, [setInstrument(first, sourceOffsets(first), track, 'square')]);
+    const notes = plottedNotes(inspection);
+    const sounds = new SoundSource(first, inspection, notes);
+    const withInstrument = applyEdits(first, sounds.changeInstrument(sounds.binding(notes[0]), 'type', 'square'));
     assert.equal(plottedNotes(inspect_song(withInstrument))[0].instrument.waveform, 'square');
 });
 
@@ -113,4 +126,218 @@ test('visual inspection and audio share one Rust document revision', () => {
         edited.free();
         document.free();
     }
+});
+
+test('all published examples compile and have playable notes', async () => {
+    const folder = new URL('../public/songs/', import.meta.url);
+    const sources = await Promise.all((await readdir(folder)).filter(name => name.endsWith('.sw'))
+        .map(async name => [name, await readFile(new URL(name, folder), 'utf8')]));
+    for (const [name, [, bytes]] of homepageExamples().assets) {
+        if (name.endsWith('.sw')) sources.push([name, bytes.toString('utf8')]);
+    }
+    for (const [name, source] of sources) {
+        assert.doesNotThrow(() => {
+            assert.ok(plottedNotes(inspect_song(source)).length > 0);
+        }, name);
+    }
+});
+
+test('a drag snaps at both timing boundaries and keeps preview text identical to the applied patch', () => {
+    const source = `// Unicode before byte spans 🎵
+phrase() 4;
+phrase() 4;
+track phrase() { track.instrument = 'sine'; G4@0.4 1 A♯4*57@0.6 0.75 B4@0.4 1 }`;
+    const note = plottedNotes(inspect_song(source)).find(note => note.pitch === 'A#4');
+    withMove(source, note.index, move => {
+        const after = move.preview(10, 71);
+        assert.equal(after.beat, note.time + .75);
+        assert.equal(after.delta, .75);
+        const changed = applyEdits(source, after.edits);
+        assert.match(changed, /rest 0\.75\s+B4\*57@0\.6 0/);
+        assert.equal(changed.slice(after.sourceOffset, after.sourceOffset + 2), 'B4');
+        assert.equal(plottedNotes(inspect_song(changed)).filter(item => item.pitch === 'B4' && item.velocity === 57).length, 2);
+        const before = move.preview(-10, 69);
+        assert.equal(before.beat, 0);
+        assert.match(applyEdits(source, before.edits), /G4@0\.4 0 A4\*57@0\.6 1\.75/);
+        assert.throws(() => move.exact(10, 71), /available space/);
+    });
+});
+
+test('pitch-only chord edits keep timing and generated notes stay protected', () => {
+    const source = `clip(); track clip() {
+        track.instrument = 'sine';
+        [G4, B♭4]@0.5 1
+        for (let i = 0; i < 2; i++) { D4 1 }
+    }`;
+    const notes = plottedNotes(inspect_song(source));
+    const member = notes[1];
+    const preview = withMove(source, member.index, move => move.preview(3, 69));
+    assert.equal(preview.delta, 0);
+    assert.match(applyEdits(source, preview.edits), /\[G4, A4\]/);
+    const generated = notes.find(note => note.origin.generated);
+    assert.throws(() => withMove(source, generated.index, () => undefined), /editable copy/);
+});
+
+test('a second drag can move back through the rest created by the first move', () => {
+    let source = "notes(); track notes() { track.instrument = 'sine'; G4@0.5 1 A4@0.5 1 B4@0.5 1 }";
+    const note = () => plottedNotes(inspect_song(source)).find(note => note.pitch === 'A4');
+    const second = note();
+    source = applyEdits(source, withMove(source, second.index, move => move.preview(0.5, 69).edits));
+    assert.equal(note().time, 1.5);
+    const preview = withMove(source, note().index, move => move.preview(-0.5, 69));
+    source = applyEdits(source, preview.edits);
+    assert.equal(note().time, 1);
+    assert.equal(plottedNotes(inspect_song(source)).find(note => note.pitch === 'B4').time, 2);
+});
+
+test('snap chooses a fractional step endpoint when it is closer than the quarter-beat grid', () => {
+    const source = "part(); track part() { track.instrument = 'sine'; A4@0.3 0.9 B4@0.4 1 }";
+    const first = plottedNotes(inspect_song(source))[0];
+    withMove(source, first.index, move => {
+        assert.equal(move.snapped_delta(0.87), 0.9);
+        assert.equal(move.snapped_delta(0.78), 0.75);
+        const preview = move.preview(0.87, 69);
+        assert.equal(preview.delta, 0.9);
+        assert.equal(plottedNotes(inspect_song(applyEdits(source, preview.edits)))[1].time, 0.9);
+    });
+});
+
+test('a phrase’s first note can move back through its leading rest', () => {
+    let source = "notes(); track notes() { track.instrument = 'sine'; A4@0.5 1 B4@0.5 1 }";
+    const first = () => plottedNotes(inspect_song(source))[0];
+    source = applyEdits(source, withMove(source, first().index, move => move.preview(0.5, 69).edits));
+    assert.equal(first().time, 0.5);
+    source = applyEdits(source, withMove(source, first().index, move => move.preview(-0.5, 69).edits));
+    assert.equal(first().time, 0);
+    assert.equal(plottedNotes(inspect_song(source))[1].time, 1);
+});
+
+test('First Groove uses explicit nested sibling parts and preserves each part on the second placement', () => {
+    const { source } = homepageExamples();
+    const song = inspect_song(source);
+    const placements = song.placements;
+    const roots = placements.filter(clip => clip.parent === undefined);
+    assert.deepEqual(roots.map(clip => [clip.track, clip.beat]), [['section', 0], ['section', 8]]);
+    assert.deepEqual(roots.map(root => placements.filter(clip => clip.parent === placements.indexOf(root))
+        .map(clip => [clip.track, clip.beat])), [
+        [['percussion', 0], ['bassline', 0], ['melody', 0]],
+        [['percussion', 8], ['bassline', 8], ['melody', 8]],
+    ]);
+    const [lane] = arrangeLanes(placements);
+    assert.equal(lane.clips.length, 2);
+    assert.deepEqual([...lane.children.values()].map(child => [child.label, child.clips.length]), [
+        ['percussion', 2], ['bassline', 2], ['melody', 2],
+    ]);
+    assert.ok(plottedNotes(song).every(note => !note.origin.generated));
+});
+
+test('First Groove prepares its pinned original drums and each lead, bass, and percussion part sounds', async t => {
+    const { source, assets } = homepageExamples();
+    t.mock.method(globalThis, 'fetch', async url => {
+        const asset = assets.get(new URL(url).pathname.slice(1));
+        return asset ? new Response(asset[1]) : new Response('', { status: 404 });
+    });
+    const loader = new PresetLoader('https://songwalker.test');
+    loader.setAudioContext({
+        async decodeAudioData(input) {
+            const wav = new DataView(input);
+            const channel = new Float32Array(wav.getUint32(40, true) / 2);
+            for (let i = 0; i < channel.length; i++) channel[i] = wav.getInt16(44 + i * 2, true) / 32768;
+            return { sampleRate: wav.getUint32(24, true), length: channel.length, numberOfChannels: 1,
+                getChannelData: () => channel };
+        },
+    });
+    const app = new SongPresetPreparation(loader);
+    const doc = new SongDocument(source);
+    const ready = await app.preparePackage(doc.package_bytes(), { baseUrl: 'https://songwalker.test/' });
+    assert.deepEqual(ready.substitutions, []);
+    const plays = ['percussion(kit)', 'bassline(roundedBass)', 'melody(glassLead)'];
+    for (const invocation of plays) {
+        const solo = source.replace(/section\(kit, roundedBass, glassLead\) 8;\nsection\(kit, roundedBass, glassLead\) 8;/,
+            invocation + ';');
+        const stream = new SongStream(solo, 8000, ready.json);
+        const pcm = stream.next_stereo(4096);
+        const peak = pcm.reduce((level, sample) => Math.max(level, Math.abs(sample)), 0);
+        assert.ok(peak > 0.01 && peak < 0.9, invocation + ' must produce clean audio');
+        stream.free();
+    }
+    doc.free();
+});
+
+test('editing a named sound updates every use; explicit duplication rebinds only the selected track call', () => {
+    const source = `const tone = Oscillator({
+    type: 'sine',
+    mixer: 0.23,
+    // Preserve this explanation.
+    release: 0.4
+});
+group(tone) 4;
+bass(tone);
+track group(shared) { bass(shared) 0; lead(shared) 0; }
+track bass(inst) { track.instrument = inst; C3 1 }
+track lead(inst) { track.instrument = inst; C5 1 }`;
+    const song = inspect_song(source);
+    const notes = plottedNotes(song);
+    const sounds = new SoundSource(source, song, notes);
+    const bass = sounds.binding(notes.find(note => note.track === 'bass'));
+    assert.equal(bass.name, 'tone');
+    assert.deepEqual(sounds.usedBy(bass), ['bass', 'lead']);
+    const changed = applyEdits(source, sounds.changeInstrument(bass, 'mixer', 0.51));
+    assert.match(changed, /mixer: 0\.51,[\s\S]*Preserve this explanation/);
+    assert.ok(plottedNotes(inspect_song(changed)).every(note => note.instrument.mixer === 0.51));
+
+    const copied = applyEdits(source, sounds.duplicate(bass));
+    assert.match(copied, /track group\(shared\) \{ bass\(tone_copy\) 0; lead\(shared\) 0; \}/);
+    const copySong = inspect_song(copied);
+    const copyNotes = plottedNotes(copySong);
+    const copySounds = new SoundSource(copied, copySong, copyNotes);
+    const copyBinding = copySounds.binding(copyNotes.find(note => note.track === 'bass'));
+    const editedCopy = applyEdits(copied, copySounds.changeInstrument(copyBinding, 'mixer', 0.7));
+    assert.deepEqual(plottedNotes(inspect_song(editedCopy)).map(note => note.instrument.mixer), [0.7, 0.23, 0.23]);
+});
+
+test('a copy made from a nested clip clones the selected call chain without duplicating instruments', () => {
+    const { source } = homepageExamples();
+    const song = inspect_song(source);
+    const leaf = song.placements.find(clip => clip.track === 'melody');
+    const result = applyEdits(source, makeUnique(source, song, sourceOffsets(source), leaf));
+    const updated = inspect_song(result);
+    assert.deepEqual(updated.placements.filter(clip => clip.parent === undefined).map(clip => clip.track), ['section_copy','section']);
+    assert.deepEqual(updated.placements.filter(clip => clip.track.startsWith('melody')).map(clip => clip.track), ['melody_copy','melody']);
+    assert.deepEqual(updated.required_presets, song.required_presets);
+});
+
+test('song effect edits patch source fields and remove the optional compressor cleanly', () => {
+    const { source } = homepageExamples();
+    const song = inspect_song(source);
+    const sounds = new SoundSource(source, song, plottedNotes(song));
+    assert.equal(sounds.effectsValue('song.roomMix'), 0.1);
+    const changed = applyEdits(source, sounds.changeEffect('song.roomMix', 0.27));
+    const withCompressor = applyEdits(changed,
+        new SoundSource(changed, inspect_song(changed), []).changeEffect('song.compressorThreshold', -24));
+    assert.equal(new SoundSource(withCompressor, inspect_song(withCompressor), []).effectsValue('song.compressorThreshold'), -24);
+    const removed = applyEdits(withCompressor,
+        new SoundSource(withCompressor, inspect_song(withCompressor), []).changeEffect('song.compressorThreshold', undefined));
+    assert.equal(new SoundSource(removed, inspect_song(removed), []).effectsValue('song.compressorThreshold'), undefined);
+    assert.match(removed, /song.roomMix = 0\.27/);
+});
+
+test('a child inherits and edits the parent sound until an explicit duplicate adds its own binding', () => {
+    const source = `const warm = Oscillator({type: 'triangle', mixer: 0.2});
+track.instrument = warm;
+outer();
+track outer() { first() 0; second() 0; }
+track first() { C4 1 }
+track second() { E4 1 }`;
+    const song = inspect_song(source);
+    const notes = plottedNotes(song);
+    const sound = new SoundSource(source, song, notes);
+    const child = sound.binding(notes.find(note => note.track === 'first'));
+    assert.equal(child.name, 'warm');
+    assert.deepEqual(sound.usedBy(child), ['first', 'second']);
+    const shared = applyEdits(source, sound.changeInstrument(child, 'mixer', .48));
+    assert.ok(plottedNotes(inspect_song(shared)).every(note => note.instrument.mixer === 0.48));
+    const copy = applyEdits(source, sound.duplicate(child));
+    assert.match(copy, /track first\(\) \{\s*track.instrument = warm_copy;/);
+    assert.match(copy, /track second\(\) \{ E4 1 \}/);
 });

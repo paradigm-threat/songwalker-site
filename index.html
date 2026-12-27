@@ -4,20 +4,19 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Songwalker — Song Editor</title>
+    <title>%SITE_TITLE%</title>
     <meta name="description"
-        content="SongWalker is a music programming language. Write songs using minimalist notation with JavaScript-style control flow. Runs entirely in your browser.">
+        content="%SITE_DESCRIPTION%">
     <meta name="theme-color" content="#17151e">
     <link rel="stylesheet" href="./src/workspace.css">
-    <meta property="og:title" content="SongWalker — Music Programming Language">
+    <meta property="og:title" content="%SITE_TITLE%">
     <meta property="og:description"
-        content="Write music as code. A minimalist notation language with a built-in synthesizer, running entirely in your browser via Rust + WASM.">
-    <meta property="og:url" content="https://songwalker.net/">
+        content="%SITE_DESCRIPTION%">
+    <meta property="og:url" content="%SITE_URL%">
     <meta property="og:type" content="website">
-    <link rel="canonical" href="https://songwalker.net/">
-    <link rel="icon" type="image/x-icon" href="/icon.ico">
-    <link rel="manifest" href="/songwalker.webmanifest">
-    <link rel="apple-touch-icon" href="/app-icon-192.png">
+    <link rel="canonical" href="%SITE_URL%">
+    <link rel="icon" type="image/x-icon" href="%SITE_ICON%">
+    <!-- site-app-links -->
     <style>
         :root {
             --bg: #1e1e2e;
@@ -553,12 +552,12 @@
 <body>
     <a class="skip-editor" href="#song-editor">Skip to editor</a>
     <header class="site-header">
-        <h1><a href="/">Songwalker</a></h1>
-        <nav aria-label="Songwalker">
+        <h1><a href="/">%SITE_NAME%</a></h1>
+        <nav aria-label="%SITE_NAME%">
             <a href="/" class="nav-link active" aria-current="page">Editor</a>
-            <a href="/about.html" class="nav-link">Learn</a>
+            <!-- site-learn-link -->
             <a href="/keyboard.html" class="nav-link">Keyboard</a>
-            <a href="/vsti.html" class="nav-link">Downloads</a>
+            <!-- site-downloads-link -->
         </nav>
     </header>
 
@@ -570,6 +569,8 @@
         <button id="new-btn" type="button">New Song</button>
         <select id="song-select" aria-label="Load an example song">
             <option value="">— Examples —</option>
+            <option value="first-groove">First Groove</option>
+            <option value="sleep-choir">Evening Choir</option>
             <option value="synth-waves">Synth Waves</option>
             <option value="chiptune-march">Chiptune March</option>
             <option value="piano-ballad">Piano Ballad</option>
@@ -589,13 +590,20 @@
     </div>
     <div class="workspace-drawers">
         <details class="song-library song-tools">
-            <summary>More tools</summary>
+            <summary>Tools and settings</summary>
             <div class="roll-tools">
                 <button id="open-btn" type="button">Open .sw</button>
                 <button id="save-btn" type="button">Export .sw</button>
                 <button id="export-btn" type="button">Export WAV</button>
                 <button id="preset-btn" type="button">Presets</button>
                 <button id="fullscreen-btn" type="button">Fullscreen</button>
+                <label>Missing samples
+                    <select id="sample-fallback">
+                        <option value="tone">Quiet fallback tone</option>
+                        <option value="sine">Soft sine tone</option>
+                        <option value="require-sample">Require the original sample</option>
+                    </select>
+                </label>
             </div>
         </details>
     <details class="song-library" id="song-library">
@@ -643,19 +651,20 @@
                     </table>
                 </div>
                 <div id="song-arrange" hidden>
-                    <ol class="song-arrange" aria-label="Placed phrases"></ol>
+                    <div class="song-arrange" role="region" aria-label="Track timeline" tabindex="0">
+                        <div id="song-arrange-ruler" class="arrange-row arrange-ruler" aria-hidden="true"></div>
+                        <ul class="arrange-lanes" aria-label="Placed phrases"></ul>
+                    </div>
                     <div class="roll-tools">
+                        <button id="song-clip-notes" type="button" disabled>Open notes</button>
+                        <button id="song-clip-instrument" type="button" disabled>Edit instrument</button>
+                        <button id="song-clip-source" type="button" disabled>Go to track call</button>
                         <button id="song-clip-earlier" type="button" disabled>Move phrase earlier</button>
                         <button id="song-clip-later" type="button" disabled>Move phrase later</button>
                     </div>
                 </div>
                 <div class="roll-tools">
                     <button id="song-add" type="button">Add note</button>
-                    <label>Instrument
-                        <select id="song-instrument">
-                            <option>sine</option><option selected>triangle</option><option>sawtooth</option><option>square</option>
-                        </select>
-                    </label>
                     <button id="song-unique" type="button" disabled>Make Unique</button>
                     <button id="song-undo" type="button">Undo</button>
                     <button id="song-redo" type="button">Redo</button>
@@ -681,11 +690,43 @@
                         <button id="song-capture" type="button">Make Editable Copy</button>
                     </div>
                 </details>
+                <details id="song-sound-panel" class="capture-tools song-sound-panel">
+                    <summary>Instrument and effects</summary>
+                    <fieldset id="song-instrument-fields" class="roll-tools note-edit-tools">
+                        <legend>Instrument</legend>
+                        <p id="song-instrument-status"></p>
+                        <div id="song-oscillator-controls" class="sound-controls"></div>
+                        <div class="sound-actions">
+                            <button id="song-instrument-source" type="button">Go to instrument source</button>
+                            <button id="song-instrument-preset" type="button">Choose preset</button>
+                            <button id="song-instrument-copy" type="button">Duplicate for this track</button>
+                        </div>
+                        <details id="song-preset-details">
+                            <summary>Preset structure</summary>
+                            <p id="song-preset-detail-status" role="status"></p>
+                            <pre id="song-preset-graph"></pre>
+                        </details>
+                    </fieldset>
+                    <fieldset id="song-effect-fields" class="roll-tools note-edit-tools">
+                        <legend>Song effects</legend>
+                        <div id="song-effect-controls" class="sound-controls"></div>
+                    </fieldset>
+                </details>
                 <p id="song-edit-status" role="status"></p>
             </section>
             <section id="song-code" aria-labelledby="song-code-title">
-                <div class="workspace-heading"><h2 id="song-code-title">Code</h2></div>
-                <div id="editor-container"></div>
+                <div class="workspace-heading">
+                    <h2 id="song-code-title">Code</h2>
+                    <button id="song-fold-settings" type="button">Fold configuration</button>
+                    <button id="song-expand-settings" type="button">Expand configuration</button>
+                </div>
+                <div class="song-code-surface">
+                    <div id="editor-container"></div>
+                    <div id="song-code-preview" class="song-code-preview" hidden aria-hidden="true">
+                        <span>Move preview</span>
+                        <pre></pre>
+                    </div>
+                </div>
             </section>
         </div>
         <details class="output-panel">
@@ -724,8 +765,8 @@
         </details>
         <div class="editor-statusbar">
             <div class="status-left">
-                <span id="status-errors" class="status-errors"></span>
-                <span id="status-warnings" class="status-warnings"></span>
+                <span id="status-errors" class="status-errors" role="alert"></span>
+                <span id="status-warnings" class="status-warnings" role="status"></span>
             </div>
             <span class="spacer"></span>
             <div class="status-right">
@@ -737,13 +778,14 @@
     </main>
 
     <div class="footer">
-        <a href="https://songwalker.net">songwalker.net</a> &middot;
+        <!-- site-footer-link --> &middot;
         <a href="https://www.patreon.com/c/ahsctimeline"
             style="color: #e06b9a; text-decoration: none; font-weight: 600;">♥ Patreon</a> &middot;
         Built with Rust, WebAssembly &amp; Monaco Editor
     </div>
 
     <script type="module" src="./src/main.ts"></script>
+    <!-- site-integrations -->
 
 </body>
 </html>
