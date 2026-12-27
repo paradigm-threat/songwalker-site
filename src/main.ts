@@ -162,8 +162,10 @@ function showErrorLocation(editor: monaco.editor.IStandaloneCodeEditor, msg: str
 
     const startOffset = parseInt(match[1], 10);
     const endOffset = parseInt(match[2], 10);
-    const startPos = model.getPositionAt(startOffset);
-    const endPos = model.getPositionAt(endOffset);
+    const bytes = new TextEncoder().encode(model.getValue());
+    const decoder = new TextDecoder();
+    const startPos = model.getPositionAt(decoder.decode(bytes.subarray(0, startOffset)).length);
+    const endPos = model.getPositionAt(decoder.decode(bytes.subarray(0, endOffset)).length);
 
     monaco.editor.setModelMarkers(model, 'songwalker', [
         {
@@ -387,10 +389,12 @@ class Visualiser {
         this.clearCanvas(this.waveformCtx, this.waveformCanvas);
     }
 
-    /** Draw the static waveform overview (called once after render). */
+    /** Draw the waveform from the currently audible analyser window. */
     drawWaveformOverview(): void {
-        const samples = this.player.renderedSamples;
-        if (!samples || samples.length === 0) return;
+        const analyser = this.player.getAnalyser();
+        if (!analyser) return;
+        const samples = new Float32Array(analyser.fftSize);
+        analyser.getFloatTimeDomainData(samples);
 
         const canvas = this.waveformCanvas;
         const ctx = this.waveformCtx;
@@ -572,9 +576,6 @@ for (let i = 0; i < barCount; i++) {
     }
 
     private drawPlayhead(): void {
-    const samples = this.player.renderedSamples;
-    if(!samples || samples.length === 0) return;
-
 const progress = this.player.getProgress();
 if (progress <= 0) return;
 
@@ -761,6 +762,11 @@ async function main() {
         saveSource(editor.getValue());
     });
 
+    // Preset browser
+    const presetLoader = new PresetLoader(import.meta.env.VITE_LIBRARY_URL);
+    const editorWrapper = document.querySelector('.editor-wrapper') as HTMLElement;
+    const presetBrowser = new PresetBrowser(editorWrapper, presetLoader);
+
     // Create visualiser and highlighter
     const visualiser = new Visualiser(player);
     setupPiano(editor, player, presetBrowser);
@@ -804,18 +810,11 @@ async function main() {
         const events = eventList?.events ?? [];
         const refs: string[] = [];
         for (const evt of events) {
-            if (evt.kind?.PresetRef?.name) {
-                const name = evt.kind.PresetRef.name;
-                if (!refs.includes(name)) refs.push(name);
-            }
+            const name = evt.kind?.PresetRef?.name ?? evt.kind?.Note?.instrument?.preset_ref;
+            if (name && !refs.includes(name)) refs.push(name);
         }
         return refs;
     }
-
-    // Preset browser
-    const presetLoader = new PresetLoader(import.meta.env.VITE_LIBRARY_URL);
-    const editorWrapper = document.querySelector('.editor-wrapper') as HTMLElement;
-    const presetBrowser = new PresetBrowser(editorWrapper, presetLoader);
 
     /** Convert a preset name to a camelCase variable name. */
     function toVariableName(name: string): string {
@@ -925,8 +924,10 @@ track preview(inst) {
         }
     });
 
-    // Compile and play using Rust DSP engine
+    // Invalidate a pending preset fetch when playback is replaced or stopped.
+    let playbackRequest = 0;
     async function compileAndPlay() {
+        const request = ++playbackRequest;
         clearStatusErrors();
         try {
             const source = editor.getValue();
@@ -950,6 +951,7 @@ track preview(inst) {
 
                     // Preload all referenced presets (fetches + decodes audio)
                     await presetLoader.preloadAll(presetRefs);
+                    if (request !== playbackRequest) return;
 
                     // Build WASM-compatible preset data array
                     const wasmPresets: any[] = [];
@@ -1003,24 +1005,23 @@ track preview(inst) {
                         showStatusWarning('');
                     }
                 } catch (err) {
-                    console.warn('[Player] Preset loading failed, falling back to oscillators:', err);
-                    showStatusWarning(
-                        `\u26A0 Preset loading failed: ${err}. Using default oscillator.`
-                    );
+                    throw new Error(`Preset loading failed: ${err}`);
                 }
             }
 
             // Render and play via Rust DSP
+            if (request !== playbackRequest) return;
             player.playSource(source, presetsJson).then(() => {
+                if (request !== playbackRequest) return;
                 visualiser.drawWaveformOverview();
                 visualiser.start();
                 highlighter.start();
             }).catch((err: any) => {
-                showStatusError(String(err));
+                if (request === playbackRequest) showStatusError(String(err));
             });
         } catch (e: any) {
             const msg = String(e);
-            showStatusError(msg);
+            if (request === playbackRequest) showStatusError(msg);
         }
     }
 
@@ -1065,6 +1066,7 @@ track preview(inst) {
 
     playBtn.addEventListener('click', compileAndPlay);
     stopBtn.addEventListener('click', () => {
+        playbackRequest++;
         player.stop();
         visualiser.stop();
         highlighter.stop();
