@@ -17,6 +17,7 @@ export function mountArchiveSampleControls(hooks: Hooks) {
     const picker = el<HTMLInputElement>('file');
     const kitPicker = el<HTMLInputElement>('kit-file');
     const drop = el('drop');
+    const instrumentPanel = document.getElementById('song-instrument-fields')!;
     const output = el('status');
     const list = el<HTMLSelectElement>('instruments');
     const preview = el<HTMLButtonElement>('preview');
@@ -131,22 +132,30 @@ export function mountArchiveSampleControls(hooks: Hooks) {
         const context = hooks.current();
         if (context.archive) void run(async () => stage(context, projectSample(context.archive!, context.libraries, list.value)));
     };
-    drop.ondragover = event => {
-        if (!working && event.dataTransfer?.types.some(type => type === 'Files' || type === dragType)) {
+    function dragOver(event: DragEvent) {
+        if (event.dataTransfer?.types.some(type => type === 'Files' || type === dragType)) {
             event.preventDefault();
-            event.dataTransfer.dropEffect = 'copy';
+            event.dataTransfer.dropEffect = kit && !working ? 'copy' : 'none';
         }
-    };
-    drop.ondrop = event => {
+    }
+    function acceptDrop(event: DragEvent) {
+        if (!event.dataTransfer?.types.some(type => type === 'Files' || type === dragType)) return;
         event.preventDefault();
-        if (!event.dataTransfer) return;
+        if (!kit || working) {
+            output.textContent = 'Choose a sampler with an available note before dropping a sample.';
+            return;
+        }
         const context = hooks.current();
         const file = event.dataTransfer.files[0];
         const reference = event.dataTransfer.getData(dragType);
         if (file) void run(async () => stage(context, await importSample(file, hooks.audioContext())));
         else if (context.archive && reference) void run(async () =>
             stage(context, projectSample(context.archive!, context.libraries, reference)));
-    };
+    }
+    for (const target of [drop, instrumentPanel]) {
+        target.addEventListener('dragover', dragOver);
+        target.addEventListener('drop', acceptDrop);
+    }
     handle.ondragstart = event => {
         if (!list.value || !event.dataTransfer) { event.preventDefault(); return; }
         event.dataTransfer.setData(dragType, list.value);

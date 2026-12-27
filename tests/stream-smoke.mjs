@@ -419,7 +419,7 @@ try {
     await evalJs(`(() => {
         const transfer = new DataTransfer();
         transfer.items.add(new File([new Uint8Array(${JSON.stringify(dropBytes)})], 'Dropped beat.wav', {type:'audio/wav'}));
-        document.querySelector('#song-sample-drop').dispatchEvent(new DragEvent('drop', {bubbles:true,cancelable:true,dataTransfer:transfer}));
+        document.querySelector('#song-instrument-fields').dispatchEvent(new DragEvent('drop', {bubbles:true,cancelable:true,dataTransfer:transfer}));
     })()`);
     await until(() => evalJs('document.querySelector("#song-sample-mapping").textContent.includes("Dropped beat") && !document.querySelector("#song-sample-staged").hidden'),
         'File drop did not offer a sample mapping');
