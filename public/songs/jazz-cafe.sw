@@ -10,7 +10,7 @@ swing(drums)
 
 track comping(inst) {
     track.instrument = inst
-    track.duration = 1/2
+    track.noteLength = 1/2
 
     // Dm7 - G7 - Cmaj7 - A7
     [D3, F3, A3, C4] /2; 1/4  [D3, F3, A3, C4] /4
@@ -27,7 +27,7 @@ track comping(inst) {
 
 track walking_bass(inst) {
     track.instrument = inst
-    track.duration = 1/4
+    track.noteLength = 1/4
 
     D2 F2 A2 F2
     G2 B2 D3 B2
@@ -42,7 +42,7 @@ track walking_bass(inst) {
 
 track swing(kit) {
     track.instrument = kit
-    track.duration = 1/4
+    track.noteLength = 1/4
 
     // Eb3 = Ride Cymbal 1 (GM drum map)
     for (let i = 0; i < 4; i++) {

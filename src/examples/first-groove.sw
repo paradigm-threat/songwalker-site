@@ -3,7 +3,7 @@ library("Workshop", "./songwalker-drums/index.json", "@DRUM_INDEX_SHA256@");
 const kit = loadPreset("Workshop/Workshop Kit");
 const roundedBass = Oscillator({
     type: 'triangle',
-    mixer: 0.24,
+    gain: 0.24,
     attack: 0.02,
     decay: 0.16,
     sustain: 0.64,
@@ -11,7 +11,7 @@ const roundedBass = Oscillator({
 });
 const glassLead = Oscillator({
     type: 'sine',
-    mixer: 0.20,
+    gain: 0.20,
     attack: 0.04,
     decay: 0.15,
     sustain: 0.78,

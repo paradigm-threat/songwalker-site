@@ -10,7 +10,7 @@ bass_line(bass)
 
 track rhythm_guitar(inst) {
     track.instrument = inst
-    track.duration = 1/4
+    track.noteLength = 1/4
 
     // Bossa-nova style pattern
     for (let i = 0; i < 2; i++) {
@@ -27,7 +27,7 @@ track rhythm_guitar(inst) {
 
 track flute_melody(inst) {
     track.instrument = inst
-    track.duration = 1/4
+    track.noteLength = 1/4
 
     1/2
     E5 /4  F5 /8  E5 /8
@@ -48,7 +48,7 @@ track flute_melody(inst) {
 
 track bass_line(inst) {
     track.instrument = inst
-    track.duration = 1/4
+    track.noteLength = 1/4
 
     for (let i = 0; i < 2; i++) {
         A2 /2  E2 /2

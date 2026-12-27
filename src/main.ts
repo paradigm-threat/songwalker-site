@@ -2,13 +2,7 @@ import { mountArchiveSampleControls } from './archive-sample-controls';
 import { sourcePins, type SampleArchiveChange } from './archive-samples';
 import { initWasm, core_version, SongPlayer, PresetLoader, PresetBrowser, setupFullscreen, SongPresetPreparation, openSongArchive, migrate_song_archive, migrate_song_source, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback } from 'songwalker-js';
 import * as songwalkerJs from 'songwalker-js';
-import {
-    LANGUAGE_ID,
-    languageConfig,
-    monarchTokens,
-    editorTheme,
-    completionItems,
-} from 'songwalker-js/monaco';
+import { LANGUAGE_ID, registerSongwalkerLanguage } from 'songwalker-js/monaco';
 import * as monaco from 'monaco-editor';
 import { DEFAULT_SONG, noteBoundary } from './song-edit';
 import { mountSongWorkspace } from './song-workspace';
@@ -150,30 +144,6 @@ function clearErrorMarkers(editor: monaco.editor.IStandaloneCodeEditor): void {
     if (model) {
         monaco.editor.setModelMarkers(model, 'songwalker', []);
     }
-}
-
-// ── Register SongWalker language ─────────────────────────
-
-function registerLanguage() {
-    monaco.languages.register({ id: LANGUAGE_ID, extensions: ['.sw'] });
-    monaco.languages.setLanguageConfiguration(LANGUAGE_ID, languageConfig);
-    monaco.languages.setMonarchTokensProvider(LANGUAGE_ID, monarchTokens);
-    monaco.editor.defineTheme('songwalker-dark', editorTheme);
-
-    monaco.languages.registerCompletionItemProvider(LANGUAGE_ID, {
-        provideCompletionItems(model, position) {
-            const word = model.getWordUntilPosition(position);
-            const range = {
-                startLineNumber: position.lineNumber,
-                startColumn: word.startColumn,
-                endLineNumber: position.lineNumber,
-                endColumn: word.endColumn,
-            };
-            return {
-                suggestions: completionItems.map((item) => ({ ...item, range })),
-            };
-        },
-    });
 }
 
 // ── Piano MIDI Keyboard ──────────────────────────────────
@@ -663,7 +633,7 @@ async function main() {
     const player = new SongPlayer();
 
     // Register language and theme
-    registerLanguage();
+    registerSongwalkerLanguage(monaco);
 
     // Inject dynamic CSS for note highlighting
     const highlightStyle = document.createElement('style');

@@ -113,6 +113,7 @@ try {
               else if (location.search === '?arrange-test') localStorage.setItem(${storageKey}, ${JSON.stringify(homepageExamples().source)});
               else if (location.search === '?sample-new') localStorage.removeItem(${storageKey});
               else if (location.search === '?drag-test') localStorage.setItem(${storageKey}, ${JSON.stringify(denseSong)});
+              else if (location.search === '?completion-test') localStorage.setItem(${storageKey}, 'track.no');
               else localStorage.setItem(${storageKey}, ${JSON.stringify(source)});
           } catch {}
           window.songSaves = 0;
@@ -133,6 +134,22 @@ try {
           };`,
     });
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+    await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?completion-test' });
+    const codeInput = JSON.stringify('.monaco-editor :is(.native-edit-context, .inputarea)');
+    await until(() => evalJs(`window.musicPlayAttached && document.querySelector(${codeInput})`),
+        'The source editor was unavailable for the keyboard completion test');
+    await evalJs(`document.querySelector(${codeInput}).focus()`);
+    assert.equal(await evalJs(`document.activeElement.matches(${codeInput})`), true);
+    for (const [key, code, keyCode, modifiers] of [['End', 'End', 35, 0], [' ', 'Space', 32, 2]]) {
+        await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code, windowsVirtualKeyCode: keyCode, modifiers });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: keyCode, modifiers });
+    }
+    await until(() => evalJs('document.querySelector(".suggest-widget.visible")?.textContent.includes("track.noteLength")'),
+        'Ctrl+Space did not offer the canonical default note length');
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await until(() => evalJs(`localStorage.getItem(${storageKey}) === 'track.noteLength = 1/4;'`),
+        'Completing a qualified property did not replace the full name');
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/' });
     await until(() => evalJs('window.musicPlayAttached && document.querySelector(".monaco-editor")'), 'Songwalker editor did not load');
     assert.equal(await evalJs('document.querySelector("h1").textContent.trim()'), isSnesology ? 'SNESology' : 'Songwalker');
@@ -379,7 +396,7 @@ try {
         gain.value = '0.32';
         gain.dispatchEvent(new Event('change'));
     })()`);
-    assert.match((await saved()).slice(0, 650), /const glassLead = Oscillator\([\s\S]*mixer: 0\.32/);
+    assert.match((await saved()).slice(0, 650), /const glassLead = Oscillator\([\s\S]*gain: 0\.32/);
     assert.doesNotMatch((await saved()).slice(0, 650), /glassLead_copy/);
     await evalJs('document.querySelector("#song-fold-settings").click()');
     await until(() => evalJs('!!document.querySelector(".codicon-folding-collapsed")'), 'Configuration did not fold');

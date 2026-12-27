@@ -1,7 +1,7 @@
 // Synth Waves — Pure oscillator presets, no samples
 const lead = Oscillator({type: 'sawtooth', attack: 0.05, release: 0.3})
-const pad = Oscillator({type: 'triangle', mixer: 0.3, attack: 0.5, release: 1.0})
-const sub = Oscillator({type: 'sine', mixer: 0.5})
+const pad = Oscillator({type: 'triangle', gain: 0.3, attack: 0.5, release: 1.0})
+const sub = Oscillator({type: 'sine', gain: 0.5})
 track.beatsPerMinute = 128
 
 synth_lead(lead)
@@ -10,7 +10,7 @@ sub_bass(sub)
 
 track synth_lead(inst) {
     track.instrument = inst
-    track.duration = 1/8
+    track.noteLength = 1/8
 
     // Arpeggiated pattern
     C4 D4 Eb4 F4 G4 F4 Eb4 D4
@@ -23,7 +23,7 @@ track synth_lead(inst) {
 
 track synth_pad(inst) {
     track.instrument = inst
-    track.duration = 1
+    track.noteLength = 1
 
     // Sustained chords
     [C3, Eb3, G3] /2
@@ -34,7 +34,7 @@ track synth_pad(inst) {
 
 track sub_bass(inst) {
     track.instrument = inst
-    track.duration = 1/2
+    track.noteLength = 1/2
 
     C2 /2; 1/2
     F2 /2; 1/2
