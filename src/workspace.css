@@ -215,3 +215,12 @@
     .arrange-clip[aria-pressed="true"] { color: HighlightText; background: Highlight; }
     .arrange-disclosure:focus-visible, .arrange-clip:focus-visible { outline: 2px solid Highlight; }
 }
+
+.song-sample-controls > p { flex-basis: 100%; margin: 0; }
+.song-sample-drop {
+    flex-basis: 100%;
+    border: 1px dashed currentColor;
+    border-radius: 4px;
+    padding: .5rem;
+}
+.song-sample-drop p { margin: 0 0 .4rem; }

@@ -80,6 +80,7 @@ function compile(source: string, playbackSource = source): Snapshot {
 type WorkspaceOptions = {
     startInArrange?: boolean;
     playbackSource?: (source: string) => string;
+    soundChanged?: () => void;
     choosePreset: () => void;
     describePreset: (name: string, libraries?: SampleLibrary[]) => Promise<PresetDescriptor>;
 };
@@ -304,6 +305,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
             required<HTMLButtonElement>('song-clip-later').disabled = true;
         }
         inspector.refresh();
+        options.soundChanged?.();
         required('song-page-label').textContent = 'Beats ' + (page * beatsPerPage + 1) + '–' + ((page + 1) * beatsPerPage);
     }
 
@@ -761,5 +763,5 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         clearTimeout(timer);
         snapshot?.document.free();
     });
-    return { setPlayhead, refresh, playbackSnapshot, isCurrent, configurationFolds, restoreFolding, assignTrackPreset };
+    return { setPlayhead, refresh, playbackSnapshot, isCurrent, configurationFolds, restoreFolding, assignTrackPreset, soundContext };
 }

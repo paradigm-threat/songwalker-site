@@ -1,3 +1,5 @@
+import { mountArchiveSampleControls } from './archive-sample-controls';
+import { sourcePins, type SampleArchiveChange } from './archive-samples';
 import { initWasm, core_version, SongPlayer, PresetLoader, PresetBrowser, setupFullscreen, SongPresetPreparation, openSongArchive, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback } from 'songwalker-js';
 import * as songwalkerJs from 'songwalker-js';
 import {
@@ -45,8 +47,8 @@ const EXAMPLE_SONG = __SW_DEFAULT_EXAMPLE__;
 
 const STORAGE_KEY = import.meta.env.VITE_SONG_STORAGE_KEY;
 
-function loadSource(): string {
-    try { return localStorage.getItem(STORAGE_KEY) ?? EXAMPLE_SONG; } catch { return EXAMPLE_SONG; }
+function loadSource(): string | null {
+    try { return localStorage.getItem(STORAGE_KEY); } catch { return null; }
 }
 
 function saveSource(source: string): void {
@@ -680,8 +682,9 @@ async function main() {
     // Create Monaco editor
     const editorContainer = document.getElementById('editor-container')!;
     const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const draft = loadSource();
     const editor = monaco.editor.create(editorContainer, {
-        value: loadSource(),
+        value: draft ?? EXAMPLE_SONG,
         language: LANGUAGE_ID,
         theme: 'songwalker-dark',
         fontSize: 14,
@@ -711,14 +714,18 @@ async function main() {
     const presetBrowser = new PresetBrowser(editorWrapper, presetLoader, document.getElementById('preset-btn') ?? undefined);
     let choosingTrackPreset = false;
     let openedArchive: OpenSongArchive | undefined;
+    let activePins = '';
+    const archiveRevisions = new Map<string, Uint8Array | undefined>();
+    let sampleControls: ReturnType<typeof mountArchiveSampleControls> | undefined;
     const workspace = mountSongWorkspace(editor, {
         playbackSource: source => openedArchive ? openedArchive.playbackSource(source) : source,
+        soundChanged: () => sampleControls?.refresh(),
         startInArrange: editor.getValue() === EXAMPLE_SONG && !new URLSearchParams(location.search).has('example'),
         choosePreset: () => {
             choosingTrackPreset = true;
             presetBrowser.open();
         },
-        describePreset: (name, libraries) => preparation.describePreset(name, { libraries, baseUrl: document.baseURI }),
+        describePreset: (name, libraries) => preparation.describePreset(name, { libraries, baseUrl: document.baseURI, ...openedArchive?.assetOptions() }),
     });
     const foldingProvider = monaco.languages.registerFoldingRangeProvider(LANGUAGE_ID, {
         provideFoldingRanges: model => model === editor.getModel() ? workspace.configurationFolds() : [],
@@ -729,7 +736,19 @@ async function main() {
 
     // Auto-save on change
     editor.onDidChangeModelContent(() => {
-        if (!openedArchive) saveSource(editor.getValue());
+        const source = editor.getValue();
+        if (archiveRevisions.size) {
+            const pins = sourcePins(source);
+            if (pins !== activePins && archiveRevisions.has(pins)) {
+                stop();
+                openedArchive?.free();
+                const bytes = archiveRevisions.get(pins);
+                openedArchive = bytes && openSongArchive(bytes);
+                activePins = pins;
+                saveBtn.textContent = openedArchive ? 'Download .swa' : 'Export .sw';
+            }
+        }
+        if (!openedArchive) saveSource(source);
     });
 
     // Create visualiser and highlighter
@@ -903,13 +922,14 @@ track previewNotes() {
         }
     }
 
-    function openArchive(buffer: ArrayBuffer) {
+    function openArchive(buffer: ArrayBuffer | Uint8Array) {
         if (buffer.byteLength >= SONG_ARCHIVE_LIMIT) throw new Error('This archive exceeds the 5 MB download limit.');
-        const archive = openSongArchive(new Uint8Array(buffer));
+        const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+        const archive = openSongArchive(bytes);
         try {
             const source = archive.source();
             archive.playbackSource();
-            replaceSource(source, archive);
+            replaceSource(source, archive, bytes);
         } catch (error) {
             archive.free();
             throw error;
@@ -919,8 +939,9 @@ track previewNotes() {
     // Packaged examples carry the samples used by the song.
     const bundledExamples = new Set(['first-groove', 'sleep-choir']);
     let exampleRequest = 0;
-    async function loadExampleSong(slug: string) {
+    async function loadExampleSong(slug: string, initial = false) {
         const request = ++exampleRequest;
+        const initialRevision = editor.getModel()?.getVersionId();
         try {
             statusEl.textContent = `Loading ${slug}…`;
             const archive = bundledExamples.has(slug);
@@ -928,7 +949,7 @@ track previewNotes() {
             if (!resp.ok) throw new Error(`Failed to load ${slug}: ${resp.status}`);
             if (archive) {
                 const bytes = await resp.arrayBuffer();
-                if (request === exampleRequest) openArchive(bytes);
+                if (request === exampleRequest && (!initial || editor.getModel()?.getVersionId() === initialRevision)) openArchive(bytes);
             } else {
                 const source = await resp.text();
                 if (request === exampleRequest) replaceSource(source);
@@ -947,6 +968,8 @@ track previewNotes() {
     const linkedExample = new URLSearchParams(location.search).get('example');
     if (linkedExample && [...songSelect.options].some(option => option.value === linkedExample)) {
         void loadExampleSong(linkedExample);
+    } else if (draft === null) {
+        void loadExampleSong('first-groove', true);
     }
     songSelect.addEventListener('change', () => {
         const slug = songSelect.value;
@@ -978,19 +1001,73 @@ track previewNotes() {
         highlighter.stop();
     }
 
-    function replaceSource(source: string, archive?: OpenSongArchive) {
+    function replaceSource(source: string, archive?: OpenSongArchive, bytes?: Uint8Array) {
         stop();
+        const resetHistory = archiveRevisions.size > 0 || archive !== undefined;
+        archiveRevisions.clear();
+        activePins = sourcePins(source);
+        if (bytes) archiveRevisions.set(activePins, bytes);
         openedArchive?.free();
         openedArchive = archive;
-        saveBtn.textContent = archive ? 'Export .swa' : 'Export .sw';
+        saveBtn.textContent = archive ? 'Download .swa' : 'Export .sw';
         const model = editor.getModel()!;
+        if (resetHistory) model.setValue(source);
+        else {
+            editor.pushUndoStop();
+            editor.executeEdits('songwalker-open', [{ range: model.getFullModelRange(), text: source }]);
+            editor.pushUndoStop();
+        }
+        workspace.refresh();
+        sampleControls?.reset();
+    }
+
+    function applySampleChange(change: SampleArchiveChange) {
+        stop();
+        const model = editor.getModel()!;
+        const previous = sourcePins(model.getValue());
+        if (!archiveRevisions.has(previous)) archiveRevisions.set(previous, openedArchive?.save(model.getValue()));
+        const next = sourcePins(change.source);
+        archiveRevisions.set(next, change.bytes);
         editor.pushUndoStop();
-        editor.executeEdits('songwalker-open', [{ range: model.getFullModelRange(), text: source }]);
+        editor.executeEdits('songwalker-samples', [{ range: model.getFullModelRange(), text: change.source }]);
         editor.pushUndoStop();
         workspace.refresh();
     }
 
-    mountLocalLibrary(() => editor.getValue(), replaceSource);
+    sampleControls = mountArchiveSampleControls({
+        current: () => {
+            const context = workspace.soundContext();
+            const binding = context?.binding;
+            return { source: editor.getValue(), archive: openedArchive, libraries: context?.libraries ?? [],
+                instrument: binding?.preset, assignedTrack: binding !== undefined };
+        },
+        publish: applySampleChange,
+        assign: workspace.assignTrackPreset,
+        audioContext: () => {
+            if (!presetLoader.getAudioContext()) presetLoader.setAudioContext(new AudioContext({ sampleRate: player.sampleRate }));
+            return presetLoader.getAudioContext()!;
+        },
+        preview: async reference => {
+            const archive = openedArchive;
+            if (!archive) return;
+            const snapshot = workspace.playbackSnapshot();
+            stop();
+            const request = beginPreparation();
+            await player.unlock();
+            const json = await preparePresets([reference], request, snapshot.song.libraries, archive);
+            if (request.signal.aborted) return;
+            await player.playSource(
+                `samplePreview(loadPreset(${JSON.stringify(reference)}));\ntrack samplePreview(inst) { track.instrument = inst; C4*75@1 1 }`,
+                json,
+            );
+        },
+    });
+    sampleControls.refresh();
+
+    mountLocalLibrary(
+        () => openedArchive ? { archive: openedArchive.save(editor.getValue()) } : { source: editor.getValue() },
+        saved => { if ('archive' in saved) openArchive(saved.archive); else replaceSource(saved.source); },
+    );
 
     playBtn.addEventListener('click', () => {
         if (paused && editor.getValue() === playingSource) {

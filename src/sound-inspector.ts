@@ -43,6 +43,7 @@ export function mountSoundInspector(host: Host) {
     let binding: SoundBinding | undefined;
     let opener: HTMLElement | undefined;
     let requestedPreset = '';
+    let presetRevision = '';
 
     const waveform = document.createElement('select');
     for (const type of ['triangle', 'sine', 'square', 'sawtooth']) waveform.add(new Option(type, type));
@@ -114,8 +115,12 @@ export function mountSoundInspector(host: Host) {
                 field.disabled = !enabled.checked;
             }
         }
-        if (requestedPreset !== (binding?.preset ?? '')) {
-            requestedPreset = binding?.preset ?? '';
+        const reference = binding?.preset ?? '';
+        const alias = reference.split('/')[0];
+        const revision = context?.libraries?.find(library => library.alias === alias)?.sha256 ?? '';
+        if (requestedPreset !== reference || presetRevision !== revision) {
+            requestedPreset = reference;
+            presetRevision = revision;
             details.open = false;
             graph.textContent = '';
             graphStatus.textContent = '';
@@ -138,16 +143,17 @@ export function mountSoundInspector(host: Host) {
     choose.onclick = () => host.choosePreset();
     details.addEventListener('toggle', async () => {
         const preset = requestedPreset;
+        const revision = presetRevision;
         if (!details.open || !preset || graph.textContent) return;
         graphStatus.textContent = 'Loading preset…';
         try {
             const item = await host.describePreset(preset, host.current()?.libraries);
-            if (!details.open || requestedPreset !== preset) return;
+            if (!details.open || requestedPreset !== preset || presetRevision !== revision) return;
             graph.textContent = JSON.stringify(item.node ?? item.graph, (key, value) =>
                 key === 'data' && typeof value === 'string' ? '[embedded audio]' : value, 2);
             graphStatus.textContent = `${item.name} · ${item.category}`;
         } catch (error) {
-            if (requestedPreset === preset) graphStatus.textContent = String(error);
+            if (requestedPreset === preset && presetRevision === revision) graphStatus.textContent = String(error);
         }
     });
     return {

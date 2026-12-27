@@ -82,3 +82,17 @@ First Groove and Evening Choir are published as `.swa` examples on Songwalker an
 The complete archive is under 5 MB, including the source and sample data. Publish compact songs with all assets embedded. For larger songs, the packer can move an asset with a supplied HTTPS link out of the archive. The player compiles the source in memory and checks sample integrity before playback.
 
 See the [archive byte format](https://gitlab.com/clevertree/songwalker-core/-/blob/c36bc7efbb976ced952e677fa7ee8baaa2d6b919/docs/song-archive.md).
+
+### Add samples to First Groove
+
+A fresh browser opens First Groove as an archive. In Arrange, select the
+percussion clip and open its instrument panel to see the Workshop sampler.
+The lead and bass use oscillators.
+
+- **Import sample as instrument** creates a project instrument from a local audio file. Preview it or use it on the selected track. New instruments use a single sample pitched from C4.
+- A sampler with space for another note accepts a dropped audio file or a project instrument dragged from the sample controls. **Choose file for selected sampler** and **Add selected sample** work without dragging. Confirm the displayed note before applying the mapping. Occupied notes stay assigned to their existing samples.
+- **Download .swa** writes the complete project. **Save to My Songs** stores those same source and asset bytes in browser storage. Existing plain-source projects can still be opened. A saved archive with all assets embedded plays without network access once the editor has loaded.
+
+Browser-decoded audio is stored as mono PCM WAV for playback across Songwalker
+readers. Imported samples stay in the current project until it is saved or
+downloaded. GitLab builds still publish the original demonstration kit.

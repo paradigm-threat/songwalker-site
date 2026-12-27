@@ -6,7 +6,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { homepageChoir } from '../scripts/homepage-choir.mjs';
+import { homepageChoir, homepageExamples } from '../scripts/homepage-choir.mjs';
 
 const root = resolve(process.env.SONGWALKER_BUNDLE || 'dist');
 const isSnesology = process.env.VITE_SITE_VARIANT === 'snesology';
@@ -87,7 +87,8 @@ try {
         source: `window.audioChunks = [];
           try {
               if (location.search === '?sample-test') localStorage.setItem(${storageKey}, ${JSON.stringify(homepageChoir().source)});
-              else if (location.search === '?arrange-test') localStorage.removeItem(${storageKey});
+              else if (location.search === '?arrange-test') localStorage.setItem(${storageKey}, ${JSON.stringify(homepageExamples().source)});
+              else if (location.search === '?sample-new') localStorage.removeItem(${storageKey});
               else if (location.search === '?drag-test') localStorage.setItem(${storageKey}, ${JSON.stringify(denseSong)});
               else localStorage.setItem(${storageKey}, ${JSON.stringify(source)});
           } catch {}
@@ -181,9 +182,9 @@ try {
     await evalJs(`(() => {
         document.querySelector('#song-library').open = true;
         document.querySelector('#song-project-save').click();
-        document.querySelector('#new-btn').click();
-        document.querySelector('#song-project-open').click();
     })()`);
+    await until(() => evalJs('!document.querySelector("#song-project-open").disabled'), 'The plain project was not saved');
+    await evalJs('document.querySelector("#new-btn").click(); document.querySelector("#song-project-open").click();');
     assert.match(await evalJs(`localStorage.getItem(${storageKey})`), /C4@0.5/, 'Saved song should reopen');
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?tv' });
     await until(() => evalJs('document.documentElement.classList.contains("tv-controls")'), 'TV mode did not initialize');
@@ -382,7 +383,7 @@ try {
     console.log('Chrome passed live audio, shared source edits and undo, Tracker, Make Unique, D-pad focus, and narrow-screen editing.');
     drumRequests.length = 0;
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?example=first-groove' });
-    await until(() => evalJs('window.musicPlayAttached && document.querySelector("#save-btn").textContent === "Export .swa"'),
+    await until(() => evalJs('window.musicPlayAttached && document.querySelector("#save-btn").textContent === "Download .swa"'),
         'The published archive did not open in the editor');
     assert.deepEqual(archiveRequests, ['/songs/first-groove.swa']);
     assert.equal(await saved(), source, 'Opening the archive must leave the plain draft intact');
@@ -393,6 +394,139 @@ try {
     assert.equal(await evalJs('document.querySelector("#status-warnings").textContent'), '');
     assert.deepEqual(drumRequests, [], 'Embedded drums must play without separate HTTP requests');
     console.log('Chrome opened a published .swa, preserved the plain draft, and played its embedded drums.');
+    await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?sample-new' });
+    await until(() => evalJs('window.musicPlayAttached && document.querySelector("#save-btn").textContent === "Download .swa" && document.querySelectorAll(".arrange-clip").length === 8'), 'First visit did not load the packaged demo in Arrange');
+    const samplePath = join(root, 'songwalker-drums', 'kick.wav');
+    await evalJs(`[...document.querySelectorAll('.arrange-clip')].find(clip => clip.textContent === 'percussion').click();
+        document.querySelector('#song-clip-instrument').click();`);
+    await until(() => evalJs('!document.querySelector("#song-sample-drop").hidden'), 'The Workshop kit was not offered as a target');
+    const { root: { nodeId } } = await send('DOM.getDocument');
+    const input = await send('DOM.querySelector', { nodeId, selector: '#song-sample-file' });
+    await send('DOM.setFileInputFiles', { nodeId: input.nodeId, files: [samplePath] });
+    await until(() => evalJs('document.querySelector("#song-sample-status").textContent.includes("Created kick")'),
+        'Local sample import did not create an instrument');
+    assert.equal(await evalJs('document.querySelector("#song-sample-instruments").value'), 'ProjectSamples/kick');
+    assert.equal(await evalJs('document.querySelector("#song-instrument-status").textContent.includes("Workshop Kit")'), true);
+    const previewBefore = await evalJs('window.audioChunks.length');
+    await evalJs('document.querySelector("#song-sample-preview").click()');
+    await until(() => evalJs(`window.audioChunks.length > ${previewBefore}`), 'The imported sample could not be previewed');
+    await evalJs('document.querySelector("#song-sample-append").click()');
+    await until(() => evalJs('!document.querySelector("#song-sample-staged").hidden'), 'Add selected sample did not show a proposed mapping');
+    assert.match(await evalJs('document.querySelector("#song-sample-mapping").textContent'), /Workshop Kit.*MIDI 37/);
+    await evalJs('document.querySelector("#song-sample-cancel").click()');
+    assert.equal(await evalJs('document.querySelector("#song-sample-staged").hidden'), true);
+    const dropBytes = Array.from(await readFile(samplePath));
+    await evalJs(`(() => {
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([new Uint8Array(${JSON.stringify(dropBytes)})], 'Dropped beat.wav', {type:'audio/wav'}));
+        document.querySelector('#song-sample-drop').dispatchEvent(new DragEvent('drop', {bubbles:true,cancelable:true,dataTransfer:transfer}));
+    })()`);
+    await until(() => evalJs('document.querySelector("#song-sample-mapping").textContent.includes("Dropped beat") && !document.querySelector("#song-sample-staged").hidden'),
+        'File drop did not offer a sample mapping');
+    await evalJs('document.querySelector("#song-sample-confirm").focus()');
+    assert.equal(await evalJs('document.activeElement.id'), 'song-sample-confirm');
+    await send('Input.dispatchKeyEvent', { type:'keyDown', key:' ', code:'Space', windowsVirtualKeyCode:32, text:' ' });
+    await send('Input.dispatchKeyEvent', { type:'keyUp', key:' ', code:'Space', windowsVirtualKeyCode:32 });
+    try {
+        await until(() => evalJs('document.querySelector("#song-sample-status").textContent.includes("Added Dropped beat")'),
+            'Keyboard confirm did not apply the kit edit');
+    } catch (error) {
+        throw Error(error.message + ': ' + await evalJs('document.querySelector("#song-sample-status").textContent'));
+    }
+    await evalJs('document.querySelector("#song-sample-append").click()');
+    try {
+        await until(() => evalJs('document.querySelector("#song-sample-mapping").textContent.includes("MIDI 39")'),
+            'Adding a sample did not reserve the previous note in the kit');
+    } catch (error) {
+        throw Error(error.message + ': ' + JSON.stringify(await evalJs(`({
+            mapping:document.querySelector('#song-sample-mapping').textContent,
+            status:document.querySelector('#song-sample-status').textContent,
+            selected:document.querySelector('#song-sample-instruments').value,
+            disabled:document.querySelector('#song-sample-append').disabled,
+            kit:document.querySelector('#song-instrument-status').textContent,
+            hidden:document.querySelector('#song-sample-drop').hidden,
+            editor:document.querySelector('#song-edit-status').textContent
+        })`)));
+    }
+    await evalJs('document.querySelector("#song-sample-cancel").click()');
+    await evalJs('document.querySelector("#song-undo").click()');
+    await until(() => evalJs('!document.querySelector("#song-sample-drop").hidden'), 'Undo did not restore the sampler');
+    await evalJs('document.querySelector("#song-sample-append").click()');
+    await until(() => evalJs('document.querySelector("#song-sample-mapping").textContent.includes("MIDI 37")'),
+        'Undo did not restore the previous archive assets');
+    await evalJs('document.querySelector("#song-sample-cancel").click(); document.querySelector("#song-redo").click();');
+    await evalJs(`document.querySelector('#song-library').open = true;
+        document.querySelector('#song-project-name').value = 'Offline archive';
+        document.querySelector('#song-project-save').click();`);
+    await until(() => evalJs('document.querySelector("#song-project-status").textContent.includes("Saved Offline archive")'),
+        'The complete archive was not saved to My Songs');
+    await send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `const realFetch = window.fetch;
+          window.fetch = (url, ...args) => {
+            if (/songwalker-drums|first-groove\.swa/.test(String(url))) throw new Error('Archive network is disabled for this test');
+            return realFetch.call(window, url, ...args);
+          };`
+    });
+    await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?reopen-archive' });
+    await until(() => evalJs('window.musicPlayAttached'), 'The saved-project test could not reload the editor');
+    await evalJs(`localStorage.setItem('songwalker.projects.v1', JSON.stringify([{
+        id:'legacy-song',name:'Legacy text song',source:'track.beatsPerMinute = 104;'
+    }]));
+    document.querySelector("#song-library").open = true`);
+    await until(() => evalJs('[...document.querySelector("#song-projects").options].some(option => option.text === "Offline archive")'),
+        'The saved archive was unavailable after reload');
+    await evalJs(`const menu = document.querySelector('#song-projects');
+        menu.value = [...menu.options].find(option => option.text === 'Offline archive').value;
+        menu.dispatchEvent(new Event('change'));
+        document.querySelector('#song-project-open').click();`);
+    assert.equal(await evalJs('document.querySelector("#save-btn").textContent'), 'Download .swa');
+    assert.ok(await evalJs('[...document.querySelector("#song-projects").options].some(option => option.text === "Legacy text song")'));
+    await evalJs(`window.showSaveFilePicker = async options => ({
+        async createWritable() { return {
+            async write(data) { window.savedArchiveBytes = [...new Uint8Array(data)]; window.savedArchiveName = options.suggestedName },
+            async close() {}
+        } }
+    });
+    document.querySelector('.song-tools').open = true;
+    document.querySelector('#save-btn').click();`);
+    await until(() => evalJs('window.savedArchiveName === "song.swa" && window.savedArchiveBytes.length > 1000'),
+        'Download did not write the archive to the file picker');
+    assert.deepEqual(await evalJs('window.savedArchiveBytes.slice(0,4)'), [83, 87, 65, 1]);
+    await evalJs(`document.querySelector('#new-btn').click();
+        window.showOpenFilePicker = async () => [{async getFile() {
+            return new File([new Uint8Array(window.savedArchiveBytes)], window.savedArchiveName);
+        }}];
+        document.querySelector('#open-btn').click();`);
+    await until(() => evalJs('document.querySelector("#save-btn").textContent === "Download .swa"'),
+        'The downloaded archive could not be reopened');
+
+    assert.ok(await evalJs('[...document.querySelector("#song-sample-instruments").options].some(option => option.text === "kick")'));
+    await evalJs('document.querySelector("#play-btn").click()');
+    await until(() => evalJs('window.audioChunks.length >= 2 || document.querySelector("#status-errors").textContent'),
+        'The restored archive did not play without sample network requests');
+    assert.equal(await evalJs('document.querySelector("#status-errors").textContent'), '');
+    assert.equal(await evalJs('document.querySelector("#status-warnings").textContent'), '');
+    await until(() => evalJs('Boolean(navigator.serviceWorker.controller)'), 'The editor did not become available offline');
+    await send('Network.enable');
+    await send('Network.emulateNetworkConditions', { offline:true, latency:0, downloadThroughput:0, uploadThroughput:0 });
+    await send('Page.reload', { ignoreCache:false });
+    await until(() => evalJs('window.musicPlayAttached && !navigator.onLine'), 'The editor could not reload while disconnected');
+    await evalJs('document.querySelector("#song-library").open = true');
+    await until(() => evalJs('[...document.querySelector("#song-projects").options].some(option => option.text === "Offline archive")'),
+        'My Songs could not reopen while disconnected');
+    await evalJs(`(() => {
+        const picker = document.querySelector('#song-projects');
+        picker.value = [...picker.options].find(option => option.text === 'Offline archive').value;
+        picker.dispatchEvent(new Event('change'));
+        document.querySelector('#song-project-open').click();
+        document.querySelector('#play-btn').click();
+    })()`);
+    await until(() => evalJs('window.audioChunks.length >= 2 || document.querySelector("#status-errors").textContent'),
+        'The offline project did not play');
+    assert.equal(await evalJs('document.querySelector("#status-errors").textContent'), '');
+    assert.equal(await evalJs('document.querySelector("#status-warnings").textContent'), '');
+    console.log('Chrome verified sample import, preview, mapping by file drop and keyboard, undo and redo, and saving and reopening the offline archive.');
+
 
 } finally {
     socket?.close();
