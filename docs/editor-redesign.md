@@ -10,13 +10,16 @@ Make Unique copies the definition for a selected top-level placement. Make Edita
 
 ## Build and test
 
-Build the Core checkout and generate the SDK bindings with the version of `wasm-bindgen` pinned by Core's Cargo lockfile. Build the Songwalker JS checkout against those bindings. Point the website build and tests at the resulting SDK directory until a compatible SDK is released.
+Install with Node 22 or newer and read access to the Songwalker SDK on GitLab. The lockfile pins the SDK source commit that provides the shared editor and audio document.
 
 ```sh
-SONGWALKER_JS_DIST="$PWD/../songwalker-js/dist" npm run build
-SONGWALKER_JS_DIST="$PWD/../songwalker-js/dist" npm run test:source
+npm ci
+npm run build
+npm run test:source
 npm run test:browser
 ```
+
+For local SDK development, build Songwalker Core with the version of `wasm-bindgen` recorded in Core's Cargo lockfile and rebuild the SDK with those bindings. Set `SONGWALKER_JS_DIST` to that checkout's `dist` directory for a local build or test override.
 
 The browser smoke test checks streamed audio, source updates and undo, the Tracker, Make Unique, TV directional focus, and narrow-screen Code switching. The source tests check chord edits with Unicode text, isolated repeats, generated passage capture, note timing, and placement changes.
 
