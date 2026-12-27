@@ -1,6 +1,7 @@
 {
-  "editor": "a76c125225c0b7b3854c4545ee0cce8869b04ba0",
-  "sdk": "5ace069dde0b356248c273b4a1ee0fd89969c6bf",
-  "core": "9fb7d3cfde228d44870270db6bd0a475062bc66f",
-  "site": "songwalker-web"
+  "editor": "eaa7a73eecada7c752a49fe18ac605771e2eb961",
+  "sdk": "e7d660f2d63df0c3118e7f82fcc242d10142f519",
+  "core": "c36bc7efbb976ced952e677fa7ee8baaa2d6b919",
+  "site": "songwalker-web",
+  "archiveFormat": 1
 }
