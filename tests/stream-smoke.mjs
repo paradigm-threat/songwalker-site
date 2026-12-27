@@ -37,10 +37,14 @@ function legacyArchive() {
 }
 const server = createServer(async (req, res) => {
     try {
-        const name = new URL(req.url, 'http://127.0.0.1').pathname;
+        const url = new URL(req.url, 'http://127.0.0.1');
+        const name = url.pathname;
         if (name.startsWith('/songwalker-samples/')) choirRequests.push(name);
         if (name.startsWith('/songwalker-drums/')) drumRequests.push(name);
         if (name.endsWith('.swa')) archiveRequests.push(name);
+        if (name === '/songs/first-groove.swa' && !url.searchParams.has('v')) {
+            return res.writeHead(200, { 'Content-Type': 'application/octet-stream' }).end(Buffer.from(legacyArchive()));
+        }
         if (suppressChoirSample && name === '/songwalker-samples/a3.wav') return res.writeHead(503).end();
         const path = resolve(root + (name === '/' ? '/index.html' : name));
         if (!path.startsWith(root + '/')) return res.writeHead(404).end();

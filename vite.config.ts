@@ -1,10 +1,26 @@
 import { defineConfig, type Plugin } from 'vite';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'path';
 import { fileURLToPath } from 'node:url';
 import { homepageExamples, homepageExamplesPlugin } from './scripts/homepage-choir.mjs';
 
 const examples = homepageExamples();
 const rootDirectory = fileURLToPath(new URL('.', import.meta.url));
+
+function exampleRevision(): string {
+    const songs = readdirSync(resolve(rootDirectory, 'public/songs'))
+        .filter(name => name.endsWith('.sw'))
+        .sort()
+        .map(name => [`songs/${name}`, readFileSync(resolve(rootDirectory, 'public/songs', name))] as const);
+    const generated = [...examples.assets].filter(([name]) => name.startsWith('songs/'))
+        .map(([name, [, bytes]]) => [name, bytes] as const);
+    const hash = createHash('sha256');
+    for (const [name, bytes] of [...songs, ...generated]) {
+        hash.update(name).update(createHash('sha256').update(bytes).digest());
+    }
+    return hash.digest('hex').slice(0, 16);
+}
 
 const isSnesology = process.env.VITE_SITE_VARIANT === 'snesology';
 const chatBase = 'https://api.clevertree.chat/fronts/room/';
@@ -65,6 +81,8 @@ export default defineConfig(async ({ command }) => ({
         command === 'build')],
     define: {
         __SW_DEFAULT_EXAMPLE__: JSON.stringify(examples.source),
+        // The examples plugin has generated the archives by the time this runs.
+        __SW_EXAMPLE_REVISION__: JSON.stringify(exampleRevision()),
         'import.meta.env.VITE_LIBRARY_URL': JSON.stringify(process.env.VITE_LIBRARY_URL ||
             (isSnesology ? 'https://snesology-daa154.gitlab.io' : 'https://clevertree.github.io/songwalker-library')),
         'import.meta.env.VITE_SONG_STORAGE_KEY': JSON.stringify(isSnesology ? 'snesology_source' : 'songwalker_source'),

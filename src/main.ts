@@ -997,7 +997,9 @@ track previewNotes() {
         try {
             statusEl.textContent = `Loading ${slug}…`;
             const archive = bundledExamples.has(slug);
-            const resp = await fetch(new URL(`songs/${slug}.${archive ? 'swa' : 'sw'}`, document.baseURI));
+            const url = new URL(`songs/${slug}.${archive ? 'swa' : 'sw'}`, document.baseURI);
+            url.searchParams.set('v', __SW_EXAMPLE_REVISION__);
+            const resp = await fetch(url);
             if (!resp.ok) throw new Error(`Failed to load ${slug}: ${resp.status}`);
             if (archive) {
                 const bytes = await resp.arrayBuffer();
