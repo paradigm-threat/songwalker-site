@@ -13,15 +13,15 @@ track melody(inst) {
     track.duration = 1/8
 
     // Main theme
-    C5 C5 rest C5  E5 G5 rest rest
-    G4 rest rest rest    rest rest rest rest
-    C5 C5 rest C5  E5 G5 rest rest
+    C5 C5; . C5  E5 G5; .; .
+    G4; .; .; .; .; .; .; .
+    C5 C5; . C5  E5 G5; .; .
     A5 /2       G5 /2
 
     // B section
-    F5 F5 rest F5  E5 E5 rest E5
-    D5 D5 rest D5  C5 /2 rest rest
-    D5 E5 F5 rest  E5 C5 D5 rest
+    F5 F5; . F5  E5 E5; . E5
+    D5 D5; . D5  C5 /2; .; .
+    D5 E5 F5; .  E5 C5 D5; .
     C5 /1
 }
 

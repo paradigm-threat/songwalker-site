@@ -29,8 +29,8 @@ track counter(inst) {
     track.duration = 1/4
 
     // Oscillator countermelody
-    rest /2
+    1/2
     G5 /4  E5 /4  C5 /4  D5 /4  E5 /2
-    rest /2
+    1/2
     A5 /4  G5 /4  E5 /4  D5 /4  C5 /2
 }

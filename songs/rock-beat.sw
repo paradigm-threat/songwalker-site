@@ -37,7 +37,7 @@ track riff(inst) {
     track.duration = 1/8
 
     for (let i = 0; i < 4; i++) {
-        E4 E4 rest E4  G4 /4
-        A4 A4 rest A4  G4 /4
+        E4 E4; . E4  G4 /4
+        A4 A4; . A4  G4 /4
     }
 }
