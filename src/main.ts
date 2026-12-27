@@ -1,4 +1,4 @@
-import { initWasm, core_version, SongPlayer, PresetLoader, PresetBrowser, setupFullscreen, SongPresetPreparation, type PreparePresetOptions, type PresetLoadFallback } from 'songwalker-js';
+import { initWasm, core_version, SongPlayer, PresetLoader, PresetBrowser, setupFullscreen, SongPresetPreparation, openSongArchive, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback } from 'songwalker-js';
 import * as songwalkerJs from 'songwalker-js';
 import {
     LANGUAGE_ID,
@@ -59,14 +59,13 @@ function hasFileSystemAccess(): boolean {
     return 'showOpenFilePicker' in window;
 }
 
-async function openFile(): Promise<string | null> {
+async function openFile(): Promise<File | null> {
     if (hasFileSystemAccess()) {
         try {
             const [handle] = await (window as any).showOpenFilePicker({
-                types: [{ description: 'SongWalker files', accept: { 'text/plain': ['.sw'] } }],
+                types: [{ description: 'Songwalker files', accept: { 'text/plain': ['.sw', '.txt'], 'application/octet-stream': ['.swa'] } }],
             });
-            const file = await handle.getFile();
-            return await file.text();
+            return await handle.getFile();
         } catch {
             return null;
         }
@@ -74,37 +73,40 @@ async function openFile(): Promise<string | null> {
         return new Promise((resolve) => {
             const input = document.createElement('input');
             input.type = 'file';
-            input.accept = '.sw,.txt';
+            input.accept = '.sw,.swa,.txt';
+            input.oncancel = () => resolve(null);
             input.onchange = async () => {
                 const file = input.files?.[0];
-                resolve(file ? await file.text() : null);
+                resolve(file ?? null);
             };
             input.click();
         });
     }
 }
 
-async function saveFile(source: string): Promise<void> {
+async function saveFile(source: string | ArrayBuffer, name: string): Promise<void> {
+    const mime = typeof source === 'string' ? 'text/plain' : 'application/octet-stream';
+    const extension = name.slice(name.lastIndexOf('.'));
     if (hasFileSystemAccess()) {
         try {
             const handle = await (window as any).showSaveFilePicker({
-                suggestedName: 'song.sw',
-                types: [{ description: 'SongWalker files', accept: { 'text/plain': ['.sw'] } }],
+                suggestedName: name,
+                types: [{ description: 'SongWalker files', accept: { [mime]: [extension] } }],
             });
             const writable = await handle.createWritable();
             await writable.write(source);
             await writable.close();
-        } catch {
-            // user cancelled
+        } catch (error) {
+            if (!(error instanceof DOMException && error.name === 'AbortError')) throw error;
         }
     } else {
-        const blob = new Blob([source], { type: 'text/plain' });
+        const blob = new Blob([source], { type: mime });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'song.sw';
+        a.download = name;
         a.click();
-        URL.revokeObjectURL(url);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 }
 
@@ -708,7 +710,9 @@ async function main() {
     const editorWrapper = document.querySelector('.editor-wrapper') as HTMLElement;
     const presetBrowser = new PresetBrowser(editorWrapper, presetLoader, document.getElementById('preset-btn') ?? undefined);
     let choosingTrackPreset = false;
+    let openedArchive: OpenSongArchive | undefined;
     const workspace = mountSongWorkspace(editor, {
+        playbackSource: source => openedArchive ? openedArchive.playbackSource(source) : source,
         startInArrange: editor.getValue() === EXAMPLE_SONG && !new URLSearchParams(location.search).has('example'),
         choosePreset: () => {
             choosingTrackPreset = true;
@@ -725,7 +729,7 @@ async function main() {
 
     // Auto-save on change
     editor.onDidChangeModelContent(() => {
-        saveSource(editor.getValue());
+        if (!openedArchive) saveSource(editor.getValue());
     });
 
     // Create visualiser and highlighter
@@ -832,7 +836,7 @@ async function main() {
         return pendingPreparation;
     }
 
-    async function preparePresets(names: string[], request: AbortController, libraries?: PreparePresetOptions['libraries']) {
+    async function preparePresets(names: string[], request: AbortController, libraries?: PreparePresetOptions['libraries'], archive?: OpenSongArchive) {
         if (!names.length) return '[]';
         showStatusWarning(`Preparing ${names.length} instrument${names.length === 1 ? '' : 's'}…`);
         if (!presetLoader.getAudioContext()) {
@@ -843,6 +847,7 @@ async function main() {
             baseUrl: document.baseURI,
             fallback: fallbackSelect.value as PresetLoadFallback,
             signal: request.signal,
+            ...archive?.assetOptions(request.signal),
         });
         if (request.signal.aborted) return result.json;
         const instruments = result.substitutions.map(item => item.name);
@@ -880,7 +885,7 @@ track previewNotes() {
             const snapshot = workspace.playbackSnapshot();
             await player.unlock();
             if (request.signal.aborted) return;
-            const presetsJson = await preparePresets(snapshot.song.required_presets, request, snapshot.song.libraries);
+            const presetsJson = await preparePresets(snapshot.song.required_presets, request, snapshot.song.libraries, openedArchive);
             if (request.signal.aborted) return;
             if (!workspace.isCurrent(snapshot)) {
                 showStatusWarning('The song changed while loading. Press Play to hear the current version.');
@@ -891,24 +896,48 @@ track previewNotes() {
             await player.playDocument(snapshot.document, presetsJson);
             if (!request.signal.aborted) {
                 visualiser.start();
-                highlighter.start();
+                if (snapshot.source === snapshot.playbackSource) highlighter.start();
             }
         } catch (error) {
             if (!request.signal.aborted) showStatusError(String(error));
         }
     }
 
-    // Load example song from public/songs/
+    function openArchive(buffer: ArrayBuffer) {
+        if (buffer.byteLength >= SONG_ARCHIVE_LIMIT) throw new Error('This archive exceeds the 5 MB download limit.');
+        const archive = openSongArchive(new Uint8Array(buffer));
+        try {
+            const source = archive.source();
+            archive.playbackSource();
+            replaceSource(source, archive);
+        } catch (error) {
+            archive.free();
+            throw error;
+        }
+    }
+
+    // Packaged examples carry the samples used by the song.
+    const bundledExamples = new Set(['first-groove', 'sleep-choir']);
+    let exampleRequest = 0;
     async function loadExampleSong(slug: string) {
+        const request = ++exampleRequest;
         try {
             statusEl.textContent = `Loading ${slug}…`;
-            const resp = await fetch(new URL(`songs/${slug}.sw`, document.baseURI));
+            const archive = bundledExamples.has(slug);
+            const resp = await fetch(new URL(`songs/${slug}.${archive ? 'swa' : 'sw'}`, document.baseURI));
             if (!resp.ok) throw new Error(`Failed to load ${slug}: ${resp.status}`);
-            const source = await resp.text();
-            replaceSource(source);
+            if (archive) {
+                const bytes = await resp.arrayBuffer();
+                if (request === exampleRequest) openArchive(bytes);
+            } else {
+                const source = await resp.text();
+                if (request === exampleRequest) replaceSource(source);
+            }
+            if (request !== exampleRequest) return;
             statusEl.textContent = 'Ready';
             clearStatusErrors();
-        } catch (e: any) {
+        } catch (e) {
+            if (request !== exampleRequest) return;
             statusEl.textContent = 'Ready';
             showStatusError(String(e));
         }
@@ -932,8 +961,8 @@ track previewNotes() {
         const request = beginPreparation();
         try {
             const snapshot = workspace.playbackSnapshot();
-            const presetsJson = await preparePresets(snapshot.song.required_presets, request, snapshot.song.libraries);
-            if (!request.signal.aborted) player.exportWav(snapshot.source, 'song.wav', presetsJson);
+            const presetsJson = await preparePresets(snapshot.song.required_presets, request, snapshot.song.libraries, openedArchive);
+            if (!request.signal.aborted) player.exportWav(snapshot.playbackSource, 'song.wav', presetsJson);
         } catch (error) {
             if (!request.signal.aborted) showStatusError(String(error));
         }
@@ -949,22 +978,27 @@ track previewNotes() {
         highlighter.stop();
     }
 
-    function replaceSource(source: string) {
+    function replaceSource(source: string, archive?: OpenSongArchive) {
         stop();
+        openedArchive?.free();
+        openedArchive = archive;
+        saveBtn.textContent = archive ? 'Export .swa' : 'Export .sw';
         const model = editor.getModel()!;
         editor.pushUndoStop();
         editor.executeEdits('songwalker-open', [{ range: model.getFullModelRange(), text: source }]);
         editor.pushUndoStop();
+        workspace.refresh();
     }
 
     mountLocalLibrary(() => editor.getValue(), replaceSource);
 
     playBtn.addEventListener('click', () => {
         if (paused && editor.getValue() === playingSource) {
+            const snapshot = workspace.playbackSnapshot();
             paused = false;
             player.resume().then(() => {
                 visualiser.start();
-                highlighter.start();
+                if (snapshot.source === snapshot.playbackSource) highlighter.start();
             }).catch(error => showStatusError(String(error)));
         } else {
             void compileAndPlay();
@@ -975,13 +1009,31 @@ track previewNotes() {
     stopBtn.addEventListener('click', stop);
 
     openBtn.addEventListener('click', async () => {
-        const text = await openFile();
-        if (text !== null) {
-            replaceSource(text);
+        ++exampleRequest;
+        try {
+            const file = await openFile();
+            if (!file) return;
+            if (file.name.toLowerCase().endsWith('.swa')) {
+                if (file.size >= SONG_ARCHIVE_LIMIT) throw new Error('This archive exceeds the 5 MB download limit.');
+                openArchive(await file.arrayBuffer());
+            } else {
+                if (file.size > 256 * 1024) throw new Error('This Songwalker source exceeds 256 KiB.');
+                replaceSource(await file.text());
+            }
+        } catch (error) {
+            showStatusError(String(error));
         }
     });
 
-    saveBtn.addEventListener('click', () => saveFile(editor.getValue()));
+    saveBtn.addEventListener('click', async () => {
+        try {
+            const source = editor.getValue();
+            if (openedArchive) await saveFile(openedArchive.save(source).slice().buffer, 'song.swa');
+            else await saveFile(source, 'song.sw');
+        } catch (error) {
+            showStatusError(String(error));
+        }
+    });
 
     exportBtn.addEventListener('click', exportWav);
 

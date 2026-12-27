@@ -33,6 +33,7 @@ interface Snapshot {
     document: SongDocument;
     song: Inspection;
     source: string;
+    playbackSource: string;
 }
 
 type MovePreview = {
@@ -66,10 +67,10 @@ type Drag = {
     target?: string;
 };
 
-function compile(source: string): Snapshot {
-    const document = new SongDocument(source);
+function compile(source: string, playbackSource = source): Snapshot {
+    const document = new SongDocument(playbackSource);
     try {
-        return { document, song: document.inspection(), source };
+        return { document, song: document.inspection(), source, playbackSource };
     } catch (error) {
         document.free();
         throw error;
@@ -78,6 +79,7 @@ function compile(source: string): Snapshot {
 
 type WorkspaceOptions = {
     startInArrange?: boolean;
+    playbackSource?: (source: string) => string;
     choosePreset: () => void;
     describePreset: (name: string, libraries?: SampleLibrary[]) => Promise<PresetDescriptor>;
 };
@@ -158,13 +160,14 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     const activeNotes = () => notes.filter(note => (trackList.value === '*' || note.track === trackList.value)
         && (noteScope === undefined || note.origin.placement === noteScope));
     const visibleRange = () => ({ start: page * beatsPerPage, end: (page + 1) * beatsPerPage });
-    const editAllowed = () => song !== undefined && model.getVersionId() === revision;
+    const revisionIsCurrent = () => song !== undefined && model.getVersionId() === revision;
+    const editAllowed = () => revisionIsCurrent() && snapshot?.source === snapshot?.playbackSource;
 
     function refresh(message = '', prepared?: Snapshot, moved?: MovedNote) {
         clearTimeout(timer);
         const latest = model.getValue();
         try {
-            const nextSnapshot = prepared ?? compile(latest);
+            const nextSnapshot = prepared ?? compile(latest, options.playbackSource?.(latest));
             const next = nextSnapshot.song;
             snapshot?.document.free();
             snapshot = nextSnapshot;
@@ -196,7 +199,8 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
             if (noteScope !== undefined && next.placements[noteScope]?.track !== trackList.value) noteScope = undefined;
             page = Math.min(page, Math.max(0, Math.floor(next.score.total_beats / beatsPerPage)));
             render();
-            say(message);
+            say(message || (nextSnapshot.source === nextSnapshot.playbackSource ? '' :
+                'This archive uses included tracks. Edit the entry source in Code.'));
         } catch (error) {
             clearDrag();
             renderControls();
@@ -640,12 +644,12 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         }
     });
     function playbackSnapshot() {
-        if (!editAllowed()) refresh();
-        if (!editAllowed() || !snapshot) throw Error('Resolve the source error before playing.');
+        if (!revisionIsCurrent()) refresh();
+        if (!revisionIsCurrent() || !snapshot) throw Error('Resolve the source error before playing.');
         return snapshot;
     }
 
-    function isCurrent(entry: Snapshot) { return editAllowed() && entry === snapshot; }
+    function isCurrent(entry: Snapshot) { return revisionIsCurrent() && entry === snapshot; }
     window.addEventListener('keydown', event => {
         if (event.key === 'Escape' && drag) {
             event.preventDefault();
@@ -757,5 +761,5 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         clearTimeout(timer);
         snapshot?.document.free();
     });
-    return { setPlayhead, playbackSnapshot, isCurrent, configurationFolds, restoreFolding, assignTrackPreset };
+    return { setPlayhead, refresh, playbackSnapshot, isCurrent, configurationFolds, restoreFolding, assignTrackPreset };
 }

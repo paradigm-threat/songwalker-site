@@ -72,3 +72,13 @@ before publishing. For SNESology set `VITE_SITE_VARIANT=snesology` for the brows
 test as well, so it checks the site's draft key and canonical URL. The browser test
 also reports cold editor timing and measures preview and commit for a dense
 1,440-note song.
+
+## Compressed Songwalker archives
+
+Use **Open .sw or .swa** to open a Songwalker archive. Play uses the archive's own pinned assets. **Export .swa** saves the current entry source along with the archive's included files and asset references. Opening an archive preserves the editor's saved plain-text draft. Save the archive to keep edits before leaving.
+
+First Groove and Evening Choir are published as `.swa` examples on Songwalker and SNESology. An archive with included tracks can show their notes and play them. Visual edits that would rewrite source in an included file are disabled, and Code edits the entry file. The CLI can build an archive with separate source files, embedded samples, and pinned links.
+
+The complete archive is under 5 MB, including the source and sample data. Publish compact songs with all assets embedded. For larger songs, the packer can move an asset with a supplied HTTPS link out of the archive. The player compiles the source in memory and checks sample integrity before playback.
+
+See the [archive byte format](https://gitlab.com/clevertree/songwalker-core/-/blob/c36bc7efbb976ced952e677fa7ee8baaa2d6b919/docs/song-archive.md).

@@ -14,10 +14,14 @@ const storageKey = JSON.stringify(isSnesology ? 'snesology_source' : 'songwalker
 const types = { '.html':'text/html', '.css':'text/css', '.js':'text/javascript', '.wasm':'application/wasm' };
 let suppressChoirSample = false;
 const choirRequests = [];
+const drumRequests = [];
+const archiveRequests = [];
 const server = createServer(async (req, res) => {
     try {
         const name = new URL(req.url, 'http://127.0.0.1').pathname;
         if (name.startsWith('/songwalker-samples/')) choirRequests.push(name);
+        if (name.startsWith('/songwalker-drums/')) drumRequests.push(name);
+        if (name.endsWith('.swa')) archiveRequests.push(name);
         if (suppressChoirSample && name === '/songwalker-samples/a3.wav') return res.writeHead(503).end();
         const path = resolve(root + (name === '/' ? '/index.html' : name));
         if (!path.startsWith(root + '/')) return res.writeHead(404).end();
@@ -376,6 +380,20 @@ try {
     assert.equal(await evalJs('document.querySelector("#status-warnings").textContent'), '');
     console.log('Chrome passed the nested track timeline, sound inspector, shared edits, explicit copy, effects, configuration folding, and First Groove playback.');
     console.log('Chrome passed live audio, shared source edits and undo, Tracker, Make Unique, D-pad focus, and narrow-screen editing.');
+    drumRequests.length = 0;
+    await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?example=first-groove' });
+    await until(() => evalJs('window.musicPlayAttached && document.querySelector("#save-btn").textContent === "Export .swa"'),
+        'The published archive did not open in the editor');
+    assert.deepEqual(archiveRequests, ['/songs/first-groove.swa']);
+    assert.equal(await saved(), source, 'Opening the archive must leave the plain draft intact');
+    await evalJs('document.querySelector("#play-btn").click()');
+    await until(() => evalJs('window.audioChunks.length >= 3 || document.querySelector("#status-errors").textContent'),
+        'The published archive did not start');
+    assert.equal(await evalJs('document.querySelector("#status-errors").textContent'), '');
+    assert.equal(await evalJs('document.querySelector("#status-warnings").textContent'), '');
+    assert.deepEqual(drumRequests, [], 'Embedded drums must play without separate HTTP requests');
+    console.log('Chrome opened a published .swa, preserved the plain draft, and played its embedded drums.');
+
 } finally {
     socket?.close();
     chrome.kill();
