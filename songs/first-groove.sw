@@ -25,16 +25,16 @@ song.roomMix = 0.10;
 song.endMode = 'tail';
 
 // Each section starts these three track functions together. The caller advances eight beats.
-section(kit, roundedBass, glassLead) 8;
-section(kit, roundedBass, glassLead) 8;
+section() 8;
+section() 8;
 
-track section(drums, bass, lead) {
-    percussion(drums) 0;
-    bassline(bass) 0;
-    melody(lead) 0;
+track section() {
+    percussion() 0;
+    bassline() 0;
+    melody() 0;
 }
 
-track percussion(kit) {
+track percussion() {
     track.instrument = kit;
     // C2 kick, D2 snare, F#2 closed hi-hat.
     [C2, F#2]*87@0.5 1
@@ -47,16 +47,16 @@ track percussion(kit) {
     D2*79@0.5 0.5 F#2*45@0.2 0.5
 }
 
-track bassline(sound) {
-    track.instrument = sound;
+track bassline() {
+    track.instrument = roundedBass;
     D2*78@0.8 1.5 A2*60@0.4 0.5
     F2*73@0.8 1.5 C3*62@0.37 0.5
     G2*74@0.9 1.5 D3*63@0.38 0.5
     A2*76@0.8 1.5 C3*59@0.38 0.5
 }
 
-track melody(sound) {
-    track.instrument = sound;
+track melody() {
+    track.instrument = glassLead;
     0.5
     F4*72@0.64 0.75 A4*67@0.56 0.75
     C5*73@0.85 1.25 G4*62@0.63 0.75

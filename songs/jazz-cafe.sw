@@ -4,12 +4,12 @@ const bass = loadPreset("FluidR3_GM/Acoustic Bass")
 const drums = loadPreset("FluidR3_GM/Standard")
 track.beatsPerMinute = 110
 
-comping(piano)
-walking_bass(bass)
-swing(drums)
+comping()
+walking_bass()
+swing()
 
-track comping(inst) {
-    track.instrument = inst
+track comping() {
+    track.instrument = piano
     track.noteLength = 1/2
 
     // Dm7 - G7 - Cmaj7 - A7
@@ -25,8 +25,8 @@ track comping(inst) {
     1/1
 }
 
-track walking_bass(inst) {
-    track.instrument = inst
+track walking_bass() {
+    track.instrument = bass
     track.noteLength = 1/4
 
     D2 F2 A2 F2
@@ -40,8 +40,8 @@ track walking_bass(inst) {
     C2 /1
 }
 
-track swing(kit) {
-    track.instrument = kit
+track swing() {
+    track.instrument = drums
     track.noteLength = 1/4
 
     // Eb3 = Ride Cymbal 1 (GM drum map)

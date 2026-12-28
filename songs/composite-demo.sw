@@ -5,11 +5,11 @@ const sine = Oscillator({type: 'sine', attack: 0.12, release: 0.4, gain: 0.12});
 
 track.beatsPerMinute = 90
 
-main(layered) 0
-counter(sine)
+main() 0
+counter()
 
-track main(inst) {
-    track.instrument = inst
+track main() {
+    track.instrument = layered
     track.noteLength = 1/2
 
     // Layered sampled choir and oscillator
@@ -24,8 +24,8 @@ track main(inst) {
     [C4, E4, G4] /2
 }
 
-track counter(inst) {
-    track.instrument = inst
+track counter() {
+    track.instrument = sine
     track.noteLength = 1/4
 
     // Oscillator countermelody

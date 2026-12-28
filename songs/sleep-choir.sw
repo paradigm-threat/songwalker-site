@@ -12,26 +12,26 @@ song.chorusMix = 0.06;
 song.delayMix = 0.035;
 song.compressorThreshold = -24;
 
-voices(choir) 0
-anchor(pad) 0
-chords(pad)
+voices() 0
+anchor() 0
+chords()
 
-track voices(inst) {
-    track.instrument = inst;
+track voices() {
+    track.instrument = choir;
     [F3, A3, C4]*38@5 4
     [F3, Bb3, D4]*35@5 4
     [E3, G3, C4]*34@5 4
     [F3, A3, C4]*34@5 4
 }
 
-track anchor(inst) {
-    track.instrument = inst;
+track anchor() {
+    track.instrument = pad;
     F2*28@9 8
     C3*26@9 8
 }
 
-track chords(inst) {
-    track.instrument = inst;
+track chords() {
+    track.instrument = pad;
     [A3, C4]*24@5 4
     [Bb3, D4]*23@5 4
     [G3, C4]*22@5 4

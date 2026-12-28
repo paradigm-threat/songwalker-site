@@ -4,12 +4,12 @@ const strings = loadPreset("GeneralUserGS/String Ensemble 1")
 const celeste = loadPreset("GeneralUserGS/Celesta")
 track.beatsPerMinute = 72
 
-harp_arpeggios(harp)
-string_bed(strings)
-celeste_melody(celeste)
+harp_arpeggios()
+string_bed()
+celeste_melody()
 
-track harp_arpeggios(inst) {
-    track.instrument = inst
+track harp_arpeggios() {
+    track.instrument = harp
     track.noteLength = 1/8
 
     // Flowing arpeggios
@@ -24,8 +24,8 @@ track harp_arpeggios(inst) {
     C4 E4 G4 C5 /2
 }
 
-track string_bed(inst) {
-    track.instrument = inst
+track string_bed() {
+    track.instrument = strings
     track.noteLength = 1
 
     // Sustained harmonies
@@ -40,8 +40,8 @@ track string_bed(inst) {
     [C3, G3] /2
 }
 
-track celeste_melody(inst) {
-    track.instrument = inst
+track celeste_melody() {
+    track.instrument = celeste
     track.noteLength = 1/4
 
     // Delicate melody entering after 2 bars

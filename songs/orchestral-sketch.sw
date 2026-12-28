@@ -4,12 +4,12 @@ const brass = loadPreset("FluidR3_GM/Brass Section")
 const timpani = loadPreset("FluidR3_GM/Timpani")
 track.beatsPerMinute = 88
 
-strings_part(strings)
-brass_part(brass)
-timpani_part(timpani)
+strings_part()
+brass_part()
+timpani_part()
 
-track strings_part(inst) {
-    track.instrument = inst
+track strings_part() {
+    track.instrument = strings
     track.noteLength = 1/2
 
     // Majestic opening
@@ -25,8 +25,8 @@ track strings_part(inst) {
     [C3, G3, C4, E4] /2
 }
 
-track brass_part(inst) {
-    track.instrument = inst
+track brass_part() {
+    track.instrument = brass
     track.noteLength = 1/4
 
     // Fanfare enters after 2 bars
@@ -41,8 +41,8 @@ track brass_part(inst) {
     E5 /2
 }
 
-track timpani_part(inst) {
-    track.instrument = inst
+track timpani_part() {
+    track.instrument = timpani
     track.noteLength = 1/4
 
     C2 *77 /1
