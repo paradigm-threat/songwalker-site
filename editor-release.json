@@ -1,17 +1,21 @@
 {
-  "editor": "9a5d23194698635501e07bd3f9a999b5b501087b",
-  "sdk": "a9bd190c3fef9f0bd1a69fbc62056ad7275c1616",
+  "editor": "120b3024a3446fa3632a350d2d77f8bf6a6e8393",
+  "sdk": "5c31b102c7846061f0bffa9a29c32b7f22dc1e90",
   "site": "songwalker-web",
   "archiveFormat": 1,
   "sampleEditor": 1,
   "restMigration": 1,
   "legacyRestPlayback": false,
-  "coreWasmSha256": "4eff88a876172ead445a75323c602f5461fb417fde3b644cffa6560167268e96",
+  "coreWasmSha256": "f78eb570eec3b3dc48173f5e9c2b1304b5d937e63cc00426694ea93436c0c06f",
   "codeCursor": 1,
   "firstGrooveSha256": "c52df84b6fee1445369b4732853b5b9f23dc31470f5af6c4402f78bba8df54e1",
   "tvAdjacentFocus": 1,
   "instrumentTracker": 2,
   "sleepChoirSha256": "9645f68849953e7e05a248a082b98bf61d29aa462758e2985260606716f75384",
   "continuousTracker": true,
-  "editorDensityControls": true
+  "editorDensityControls": true,
+  "core": "49e924b3b014c27826612e705fe7aaa2ef273abd",
+  "modernCatalog": "2196b3ace302abe5c429ac555b5251fc10ae6e7e",
+  "modernEssentials": true,
+  "pitchAndFilterModulation": true
 }

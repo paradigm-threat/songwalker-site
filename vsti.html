@@ -618,7 +618,8 @@ cargo xtask bundle songwalker_vsti --release</code></pre>
             <p>
                 For example, a runner slot with this code:
             </p>
-            <pre><code>const runnerTone = Oscillator({ type: "sawtooth" });
+            <pre><code>song.timing = "explicit";
+const runnerTone = Oscillator({ type: "sawtooth" });
 
 riff();
 
