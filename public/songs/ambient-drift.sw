@@ -14,10 +14,10 @@ track pad_layer() {
     track.noteLength = 2
 
     // Long evolving chords
-    [A2, E3, A3] /4
-    [D3, A3, D4] /4
-    [E3, B3, E4] /4
-    [A2, E3, A3] /4
+    A2 0 E3 0 A3 /4
+    D3 0 A3 0 D4 /4
+    E3 0 B3 0 E4 /4
+    A2 0 E3 0 A3 /4
 }
 
 track shimmer() {

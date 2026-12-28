@@ -26,10 +26,10 @@ track synth_pad() {
     track.noteLength = 1
 
     // Sustained chords
-    [C3, Eb3, G3] /2
-    [F3, Ab3, C4] /2
-    [G3, Bb3, D4] /2
-    [C3, Eb3, G3] /2
+    C3 0 Eb3 0 G3 /2
+    F3 0 Ab3 0 C4 /2
+    G3 0 Bb3 0 D4 /2
+    C3 0 Eb3 0 G3 /2
 }
 
 track sub_bass() {

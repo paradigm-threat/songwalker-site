@@ -18,10 +18,10 @@ track main() {
     A4 /1
     G4 /2  E4 /2
 
-    [C4, E4, G4] /2
-    [F4, A4, C5] /2
-    [G4, B4, D5] /1
-    [C4, E4, G4] /2
+    C4 0 E4 0 G4 /2
+    F4 0 A4 0 C5 /2
+    G4 0 B4 0 D5 /1
+    C4 0 E4 0 G4 /2
 }
 
 track counter() {
