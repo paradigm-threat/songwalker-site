@@ -1,6 +1,8 @@
+song.timing = "explicit";
 // First Groove — a section places three parts on the same beat.
 library("Workshop", "./songwalker-drums/index.json", "@DRUM_INDEX_SHA256@");
 const kit = loadPreset("Workshop/Workshop Kit");
+kit.noteNames = { kick: { voiceId: "kick", note: "C2" }, snare: { voiceId: "snare", note: "D2" }, hat: { voiceId: "hat.closed", note: "F#2" } };
 const roundedBass = Oscillator({
     type: 'triangle',
     gain: 0.24,
@@ -29,37 +31,66 @@ section() 8;
 section() 8;
 
 track section() {
-    percussion() 0;
-    bassline() 0;
-    melody() 0;
+    percussion();
+    bassline();
+    melody();
 }
 
 track percussion() {
     track.instrument = kit;
-    // C2 kick, D2 snare, F#2 closed hi-hat.
-    [C2, F#2]*87@0.5 1
-    [D2, F#2]*72@0.5 0.5 F#2*41@0.2 0.5
-    C2*83@0.5 1
-    [D2, F#2]*74@0.5 1
-    [C2, F#2]*87@0.5 0.5 F#2*37@0.2 0.5
-    D2*75@0.5 1
-    [C2, F#2]*82@0.5 1
-    D2*79@0.5 0.5 F#2*45@0.2 0.5
+    kick*87@0.5 hat*87@0.5
+    1
+    snare*72@0.5 hat*72@0.5
+    0.5
+    hat*41@0.2
+    0.5
+    kick*83@0.5
+    1
+    snare*74@0.5 hat*74@0.5
+    1
+    kick*87@0.5 hat*87@0.5
+    0.5
+    hat*37@0.2
+    0.5
+    snare*75@0.5
+    1
+    kick*82@0.5 hat*82@0.5
+    1
+    snare*79@0.5
+    0.5
+    hat*45@0.2
+    0.5
 }
 
 track bassline() {
     track.instrument = roundedBass;
-    D2*78@0.8 1.5 A2*60@0.4 0.5
-    F2*73@0.8 1.5 C3*62@0.37 0.5
-    G2*74@0.9 1.5 D3*63@0.38 0.5
-    A2*76@0.8 1.5 C3*59@0.38 0.5
+    D2*78@0.8
+    1.5 A2*60@0.4
+    0.5
+    F2*73@0.8
+    1.5 C3*62@0.37
+    0.5
+    G2*74@0.9
+    1.5 D3*63@0.38
+    0.5
+    A2*76@0.8
+    1.5 C3*59@0.38
+    0.5
 }
 
 track melody() {
     track.instrument = glassLead;
     0.5
-    F4*72@0.64 0.75 A4*67@0.56 0.75
-    C5*73@0.85 1.25 G4*62@0.63 0.75
-    D5*74@1.1 1.5 A4*65@0.55 0.75
-    G4*64@0.57 0.75 E4*59@0.72 1
+    F4*72@0.64
+    0.75 A4*67@0.56
+    0.75
+    C5*73@0.85
+    1.25 G4*62@0.63
+    0.75
+    D5*74@1.1
+    1.5 A4*65@0.55
+    0.75
+    G4*64@0.57
+    0.75 E4*59@0.72
+    1
 }

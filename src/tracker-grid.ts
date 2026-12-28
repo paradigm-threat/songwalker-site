@@ -2,7 +2,7 @@ import { beatText, midiPitch, pitchName, type PlottedNote } from './song-edit';
 import { trackerPitch, trackerTranspose, type TrackerProfile } from './tracker-keys';
 import type { TimedNote } from './song-recording-edit';
 import { impliedTrackerGates } from './tracker-edit';
-import { trackerCallAt, trackerCellContext, type TrackerColumn } from './tracker-columns';
+import { trackerCallAt, trackerCellContext, trackerVoiceMatches, type TrackerColumn } from './tracker-columns';
 
 type Cell = { row: number; column: number };
 type Lane = TrackerColumn;
@@ -10,6 +10,7 @@ type Host = {
     page: (change: number) => void;
     select: (note: PlottedNote, goToSource: boolean) => void;
     focusCall: (placement: number | undefined) => void;
+    toggleKit: (group: string) => void;
     insert: (lane: Lane, notes: TimedNote[]) => boolean;
     edit: (notes: PlottedNote[], change: 'delete' | number | { velocity: number }) => void;
     history: (redo: boolean) => void;
@@ -43,6 +44,7 @@ export function mountTrackerGrid(host: Host) {
     let pasted: { notes: TimedNote[]; laneCount: number } | undefined;
     let rendered = { start: 0, end: 8, notes: [] as PlottedNote[], lanes, focused: '', position: 0, lookup: (_note: PlottedNote) => '' };
     let highlightedPosition = -1;
+    let returnKitFocus: string | undefined;
 
     try { if (localStorage.getItem(preference) === 'impulse') profile.value = 'impulse'; } catch { /* Session only. */ }
     const currentProfile = () => profile.value as TrackerProfile;
@@ -226,9 +228,10 @@ export function mountTrackerGrid(host: Host) {
         }
         const nextRow = times.findIndex(time => time >= (previousTime ?? next.start) - .000001);
         const nextCallColumn = previousCall ? lanes.findIndex(lane => lane.instrument.key === previousInstrument &&
-            lane.calls.some(call => call.key === previousCall)) : -1;
+            lane.voice === previousColumn?.voice && lane.calls.some(call => call.key === previousCall)) : -1;
+        const sameGroup = previousColumn?.kitGroup ? lanes.findIndex(lane => lane.kitGroup === previousColumn.kitGroup) : -1;
         const nextColumn = nextCallColumn >= 0 ? nextCallColumn :
-            laneIndex.get(previousLane ?? '') ?? lanes.findIndex(lane => lane.instrument.key === previousInstrument);
+            laneIndex.get(previousLane ?? '') ?? (sameGroup >= 0 ? sameGroup : lanes.findIndex(lane => lane.instrument.key === previousInstrument));
         current = { row: nextRow < 0 ? 0 : nextRow, column: Math.max(0, nextColumn) };
         anchor = undefined;
         table.replaceChildren();
@@ -246,7 +249,21 @@ export function mountTrackerGrid(host: Host) {
         for (const lane of lanes) {
             const th = document.createElement('th');
             th.scope = 'col';
-            th.textContent = lane.label;
+            if (lane.kitGroup && lane.kitToggle) {
+                const button = document.createElement('button');
+                const group = lane.kitGroup;
+                const isExpanded = lane.kitToggle === 'collapse';
+                button.type = 'button';
+                button.textContent = lane.label;
+                button.dataset.kitGroup = group;
+                button.setAttribute('aria-label', lane.label + (isExpanded ? ', collapse kit' : ', expand kit'));
+                button.setAttribute('aria-expanded', String(isExpanded));
+                button.onclick = () => {
+                    returnKitFocus = group;
+                    host.toggleKit(group);
+                };
+                th.append(button);
+            } else th.textContent = lane.label;
             th.dataset.instrument = lane.instrument.key;
             th.dataset.track = lane.track ?? '';
             trackRow.append(th);
@@ -272,7 +289,7 @@ export function mountTrackerGrid(host: Host) {
                 if (!snapped) cell.dataset.offgrid = '';
                 if (next.focused === lane.key) cell.dataset.trackFocus = '';
                 const pitches = notes.slice(0, 3).map(note => {
-                    const name = note.pitch.includes('#') ? note.pitch : note.pitch.replace(/(?=\d+$)/, '-');
+                    const name = note.origin.alias ?? (note.pitch.includes('#') ? note.pitch : note.pitch.replace(/(?=\d+$)/, '-'));
                     return implied.has(note.index) ? name : name + '(' + beatText(note.gate) + ')';
                 }).join(' + ');
                 const more = notes.length > 3 ? ' +' + (notes.length - 3) : '';
@@ -284,7 +301,12 @@ export function mountTrackerGrid(host: Host) {
         paintSelection();
         playhead(highlightedPosition);
         if (details.open) updateDetails();
-        if (restoreFocus) focusCell();
+        if (returnKitFocus) {
+            const button = [...table.querySelectorAll<HTMLButtonElement>('button[data-kit-group]')]
+                .find(element => element.dataset.kitGroup === returnKitFocus);
+            returnKitFocus = undefined;
+            button?.focus();
+        } else if (restoreFocus) focusCell();
         else if (reset) {
             const cell = cellAt(current);
             if (cell) revealCell(cell);
@@ -322,7 +344,7 @@ export function mountTrackerGrid(host: Host) {
         const notes = activeNotes();
         const first = Math.min(...notes.map(note => note.time));
         pasted = { laneCount: new Set(notes.map(note => rendered.lookup(note))).size, notes: notes.map(note => ({
-            beat: note.time - first, pitch: midiPitch(note.pitch), velocity: note.velocity, length: note.gate,
+            beat: note.time - first, pitch: midiPitch(note.pitch), velocity: note.velocity, length: note.gate, alias: note.origin.alias,
         })) };
         host.notice(notes.length ? `Copied ${notes.length} notes.` : 'No notes selected.');
     }
@@ -330,11 +352,12 @@ export function mountTrackerGrid(host: Host) {
         const lane = laneAt(current.column);
         if (!pasted?.notes.length || !lane) return;
         if (pasted.laneCount > 1) { host.notice('Copy notes from one Tracker column at a time.'); return; }
-        host.insert(lane, pasted.notes.map(note => ({ ...note, beat: times[current.row] + note.beat })));
+        host.insert(lane, pasted.notes.map(note => ({ ...note, pitch: lane.voice ?? note.pitch,
+            beat: times[current.row] + note.beat })));
     }
 
     table.onkeydown = event => {
-        if (event.defaultPrevented || recording) return;
+        if (event.defaultPrevented || recording || !(event.target as HTMLElement).matches('[data-row][data-column]')) return;
         const note = notesAt(current)[0];
         const mod = event.ctrlKey || event.metaKey;
         const key = event.key.toLowerCase();
@@ -375,7 +398,10 @@ export function mountTrackerGrid(host: Host) {
         if (!entered() || recording || !table.contains(document.activeElement)) return false;
         if (on) {
             const beat = times[current.row];
-            if (beat === undefined || !laneAt(current.column)) return false;
+            const lane = laneAt(current.column);
+            if (beat === undefined || !lane) return false;
+            if (key.startsWith('key:')) pitch = lane.voice ?? pitch;
+            if (!trackerVoiceMatches(lane, pitch)) return true;
             draft ??= { cell: { ...current }, beat, notes: new Map(), held: new Set() };
             draft.held.add(key);
             draft.notes.set(pitch, { beat, pitch, velocity, length: 1 / Number(resolution.value) });
@@ -398,17 +424,18 @@ export function mountTrackerGrid(host: Host) {
         if (!table.contains(event.relatedTarget as Node | null)) draft = undefined;
     });
 
-    function preview(column: string | undefined, take: TimedNote[]) {
+    function preview(columnAt: (note: TimedNote) => string | undefined, take: TimedNote[]) {
         table.querySelectorAll('.tracker-recorded-note').forEach(note => note.remove());
-        const lane = lanes.findIndex(item => item.key === column);
-        if (lane < 0) return;
         for (const note of take) {
+            const column = columnAt(note);
+            const lane = lanes.findIndex(item => item.key === column);
+            if (lane < 0) continue;
             if (note.beat < rendered.start || note.beat >= rendered.end) continue;
             const next = times.findIndex(time => time > note.beat + .000001);
             const row = next < 0 ? times.length - 1 : Math.max(0, next - 1);
             const marker = document.createElement('span');
             marker.className = 'tracker-recorded-note';
-            marker.textContent = pitchName(note.pitch);
+            marker.textContent = note.alias ?? pitchName(note.pitch);
             marker.setAttribute('aria-hidden', 'true');
             cellAt({ row, column: lane })?.append(marker);
         }

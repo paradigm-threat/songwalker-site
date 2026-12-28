@@ -177,6 +177,55 @@ test('all published examples bind named instruments at the start of each playabl
     }
 });
 
+test('configuration edits target declarations and preserve comments, computed fields, and unused instruments', () => {
+    const source = `// 🎵 source positions are Unicode-aware
+const volume = 0.42;
+const spare = Oscillator({
+    gain: volume, // keep this expression
+    release: 0.3, // keep this comment
+    type: 'triangle',
+});
+song();
+track song() { track.instrument = "sine"; C4 1 }
+`;
+    const score = inspect_song(source);
+    const form = new SoundSource(source, score, plottedNotes(score));
+    const target = form.configurations().find(site => site.label === 'spare oscillator');
+    assert.ok(target);
+    assert.ok(!form.oscillatorFields(target.binding).has('mixer'));
+    assert.throws(() => form.configureOscillator(target.binding, new Map([['mixer', 0.1]])), /computed/);
+    const changed = applyEdits(source, form.configureOscillator(target.binding, new Map([
+        ['release', 0.85], ['attack', 0.2], ['decay', 0.35],
+    ])));
+    assert.match(changed, /gain: volume, \/\/ keep this expression/);
+    assert.match(changed, /release: 0.85, \/\/ keep this comment/);
+    assert.match(changed, /attack: 0.2,[\s\S]+decay: 0.35/);
+    assert.deepEqual(plottedNotes(inspect_song(changed)), plottedNotes(score).map(note => ({
+        ...note,
+        source_start: note.source_start + changed.length - source.length,
+        source_end: note.source_end + changed.length - source.length,
+    })));
+});
+
+test('library alias and preset edits preserve the literal source around each call', () => {
+    const digest = 'a'.repeat(64);
+    const source = 'song.timing = "explicit";\n' +
+        'library("Kit", // primary index\n  "./index.json", "' + digest + '", "./mirror.json");\n' +
+        'const drums = loadPreset(// comment stays\n  "Kit/Drums");\n' +
+        '// loadPreset("Kit/Fake")\n';
+    const score = inspect_song(source);
+    const form = new SoundSource(source, score, plottedNotes(score));
+    const library = form.configurations().find(site => site.kind === 'library');
+    const preset = form.configurations().find(site => site.kind === 'preset');
+    assert.ok(library && preset);
+    const renamed = applyEdits(source, form.changeLibrary(library, { ...library.library, alias: 'House', mirrors: [] }));
+    assert.match(renamed, /library\("House", \/\/ primary index/);
+    assert.match(renamed, /loadPreset\(\/\/ comment stays\n  "House\/Drums"\)/);
+    assert.match(renamed, /\/\/ loadPreset\("Kit\/Fake"\)/);
+    assert.equal(inspect_song(renamed).libraries[0].mirrors, undefined);
+    assert.match(applyEdits(source, form.changePresetReference(preset, 'Kit/Toms')), /comment stays\n  "Kit\/Toms"/);
+});
+
 test('the New Song starter binds its named instrument inside the melody track', () => {
     const song = inspect_song(DEFAULT_SONG);
     const track = song.program.statements.find(item => item.TrackDef)?.TrackDef;
@@ -677,4 +726,102 @@ test('Tracker paste maps rows from disjoint calls to one shared callback', () =>
     assert.deepEqual(notes.map(note => [note.time, note.pitch]), [
         [0, 'C4'], [1, 'F4'], [2, 'G4'], [4, 'C4'], [5, 'F4'], [6, 'G4'],
     ]);
+});
+
+const namedKitSource = [
+    'song.timing = "explicit";',
+    'const kit = Oscillator();',
+    'kit.noteNames = { kick: "C2", hat: "F#2", hh: "F#2" };',
+    'beat() 2; beat();',
+    'track beat() { track.instrument = kit; [kick*87@0.5 hat*55@0.25]',
+    '    4',
+    '}',
+].join('\n');
+
+test('expanding named hits preserves overlapping calls and replaces only the selected voice', () => {
+    const before = inspect_song(namedKitSource);
+    const notes = plottedNotes(before);
+    const grouped = trackerColumns(before, notes);
+    assert.equal(grouped.columns.length, 2);
+    const group = grouped.columns[0].key;
+    const expanded = trackerColumns(before, notes, [], new Set([group]));
+    const hat = expanded.columns.find(item => item.voice === 42);
+    assert.ok(hat);
+    assert.equal(expanded.columns.filter(item => item.voice === 42).length, 1, 'Aliases for the same key share one voice');
+    assert.equal(trackerCallAt(hat, 0).start, 0);
+    const plan = planTrackerEdit(namedKitSource, before, hat, [{ ...stepNote(0, 42), velocity: 71 }]);
+    const edited = applyEdits(namedKitSource, plan.edits);
+    const after = inspect_song(edited);
+    validateTrackerEdit(before, after, plan);
+    assert.match(edited, /hat\*71@0.25 \[kick\*87@0.5\]/);
+    assert.deepEqual(plottedNotes(after).map(note => [note.time, note.pitch, note.velocity]).sort(),
+        [[0,'C2',87],[0,'F#2',71],[2,'C2',87],[2,'F#2',71]]);
+});
+
+test('the explicit Tracker writes a simultaneous cell as independent source notes', () => {
+    const result = trackerChange(namedKitSource, 'kit / beat() · 1', [
+        { ...stepNote(0, 36), velocity: 80 },
+        { ...stepNote(0, 42), velocity: 61 },
+    ]);
+    assert.match(result.edited, /kick\*80@0.25 hat\*61@0.25\n    4/);
+    assert.deepEqual(result.notes.map(note => note.time), [0,0,2,2]);
+});
+
+test('moving one explicit note through the next wait leaves simultaneous notes in place', () => {
+    const source = 'song.timing = "explicit"; phrase(); track phrase() { C4@0.5 E4@0.5\n    1\n    G4@0.5\n    1\n}';
+    const result = withMove(source, 0, plan => plan.exact(.5, 60));
+    assert.deepEqual(plottedNotes(inspect_song(applyEdits(source, result.edits))).map(note => [note.pitch, note.time]),
+        [['E4',0],['C4',.5],['G4',1]]);
+});
+
+test('renaming a song alias preserves every compiled trigger', () => {
+    const inspection = inspect_song(namedKitSource);
+    const notes = plottedNotes(inspection);
+    const sound = new SoundSource(namedKitSource, inspection, notes);
+    const binding = sound.binding(notes[0]);
+    const aliases = { ...sound.kitAliases(binding) };
+    aliases.k = aliases.kick;
+    delete aliases.kick;
+    const edited = applyEdits(namedKitSource, sound.changeKitAliases(binding, aliases, new Map([['kick','k']])));
+    const live = plottedNotes(inspect_song(edited));
+    assert.deepEqual(live.map(note => [note.pitch,note.time,note.velocity]), notes.map(note => [note.pitch,note.time,note.velocity]));
+    assert.equal(live[0].origin.alias,'k');
+});
+
+test('explicit conversion preserves embedded assets and rewrites all included source members', async () => {
+    const { SongArchiveBuilder, convert_archive_timing } = await import(engine);
+    const builder = new SongArchiveBuilder('song.sw');
+    try {
+        builder.append('song.sw',new TextEncoder().encode('include("part.sw"); beat();'));
+        builder.append('part.sw',new TextEncoder().encode('track beat() { track.noteLength = 1/2; C4 E4 }'));
+        const sample = new Uint8Array([12,34,56]);
+        builder.append('assets/test.wav',sample,'./assets/test.wav');
+        const archive = openSongArchive(convert_archive_timing(builder.finish()));
+        try {
+            assert.match(archive.source(), /^song\.timing/);
+            assert.match(archive.source('part.sw'), /^song\.timing/);
+            assert.deepEqual(archive.embeddedFile('assets/test.wav'),sample);
+            assert.deepEqual(plottedNotes(inspect_song(archive.playbackSource())).map(note => note.time),[0,.5]);
+        } finally { archive.free(); }
+    } finally { builder.free(); }
+});
+
+test('the explicit kit version update preserves alias text and pins the new trigger', () => {
+    const original = namedKitSource.replace('const kit = Oscillator();',
+        'library("Old", "https://example.test/kit/v1/index.json", "' + '1'.repeat(64) + '");\nconst kit = loadPreset("Old/Workshop");');
+    const before = inspect_song(original);
+    const notes = plottedNotes(before);
+    const sound = new SoundSource(original, before, notes);
+    const binding = sound.binding(notes[0]);
+    const aliases = { ...sound.kitAliases(binding), kick: { midi: 38, note: 'D2', voice_id: 'kick.main' } };
+    const edits = sound.upgradeKit(binding, {
+        alias: 'New', index: 'https://example.test/kit/v2/index.json', sha256: '2'.repeat(64),
+    }, 'Workshop', aliases);
+    const after = inspect_song(applyEdits(original, edits));
+    assert.equal(after.libraries[1].alias, 'Old');
+    assert.equal(after.libraries[0].sha256, '2'.repeat(64));
+    assert.deepEqual(plottedNotes(after).map(note => [note.origin.alias, note.pitch, note.time]), [
+        ['kick','D2',0],['hat','F#2',0],['kick','D2',2],['hat','F#2',2],
+    ]);
+    assert.deepEqual(after.kit_bindings, [{preset:'New/Workshop',voice_id:'kick.main',midi:38}]);
 });

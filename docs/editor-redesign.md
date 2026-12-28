@@ -74,7 +74,15 @@ Entering a note or chord replaces the contents of the selected cell. Empty cells
 
 Moving the Code caret onto a note shows its beat and pitch in Piano Roll or its row and lane in Tracker. The dashed source marker is independent of audio playback. When a function repeats, the editor keeps the selected invocation in view when its source matches. Go to source moves focus explicitly.
 
-The Code pane can fold multiline oscillator options and the contiguous Song Effects section. Folding changes the editor view and has no effect on the text, score, or export. See the [versioned kit](../design/kits/songwalker/README.md) for the arrangement, inspector, and responsive layouts.
+Code opens with long configurations folded by default. The inline source action reveals the original formatting. The separate Edit action opens the matching oscillator, kit, library or preset in its workspace tab. Wide windows keep Code beside the form, and narrow windows return to the triggering line when the form closes. Apply commits the draft in one Undo step. Folding itself changes only the editor view. See the [Songwalker design kit](../design/kits/songwalker/README.md) for layouts and shortcuts.
+
+### Explicit note timing and drum kits
+
+New songs use song.timing = "explicit". Separate simultaneous notes with spaces or newlines. Advance with a standalone wait. Keep bracket groups for shared settings, such as [C4 E4 G4]@1. Existing songs retain their timing. Song Library offers an explicit conversion that opens or downloads a new copy.
+
+Each Tracker column for a kit starts collapsed and names the hits in each beat cell. Use its header button to expand the voices. A collapsed cell edits its group of hits. An expanded cell edits only one voice. Overlapping calls keep their separate columns.
+
+Use Kit aliases in Instruments and Effects to import or edit the names that the song uses. A kit defines stable voice IDs and the song stores the aliases and resolved pitches. On a kit upgrade, review changes before applying and select a replacement when the new kit no longer offers the matching voice. Upgrade a linked kit from the plain song source. An archive keeps its existing pinned kit and samples.
 
 ### Shared Songwalker and SNESology releases
 

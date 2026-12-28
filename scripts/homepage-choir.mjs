@@ -87,9 +87,10 @@ export function homepageChoir() {
     return { source, assets };
 }
 
-function workshopDrums() {
+function workshopDrums({ directory = 'songwalker-drums', includeRide = false } = {}) {
     const assets = new Map();
     const integrity = {};
+    const name = includeRide ? 'Rhythm Kit' : 'Workshop Kit';
     const zone = (name, midi, seconds, voice) => {
         let noiseState = 100 + midi;
         let previousNoise = 0;
@@ -103,7 +104,7 @@ function workshopDrums() {
         });
         const path = `${name}.wav`;
         integrity[path] = digest(wave);
-        assets.set(`songwalker-drums/${path}`, ['audio/wav', wave]);
+        assets.set(`${directory}/${path}`, ['audio/wav', wave]);
         return {
             keyRange: { low: midi, high: midi },
             pitch: { rootNote: midi, fineTuneCents: 0 },
@@ -119,29 +120,43 @@ function workshopDrums() {
             + 0.08 * Math.sin(2 * Math.PI * 173 * t) * Math.exp(-t * 38)),
         zone('hat', 42, 0.075, (t, _, high) => high * Math.exp(-t * 64) * 0.16),
     ];
+    const kitVoices = [
+        { id: 'kick', note: 36, label: 'Kick', alias: 'kick' },
+        { id: 'snare', note: 38, label: 'Snare', alias: 'snare' },
+        { id: 'hat.closed', note: 42, label: 'Closed hi-hat', alias: 'hat' },
+    ];
+    if (includeRide) {
+        zones.push(zone('ride', 51, 0.62, (t, _, high) =>
+            0.095 * high * Math.exp(-t * 9)
+            + 0.024 * Math.sin(2 * Math.PI * 3173 * t) * Math.exp(-t * 5)
+            + 0.018 * Math.sin(2 * Math.PI * 4867 * t) * Math.exp(-t * 18)));
+        kitVoices.push({ id: 'ride', note: 51, label: 'Ride cymbal', alias: 'ride' });
+    }
     const preset = json({
-        format: 'songwalker-preset', version: 1, name: 'Workshop Kit', category: 'sampler', tags: ['drums'],
+        format: 'songwalker-preset', version: 1, name, category: 'sampler', tags: ['drums'],
         metadata: { license: 'MIT', source: 'Songwalker original procedural drum kit' },
+        kitVoices,
         node: { type: 'sampler', config: { oneShot: true, zones } },
     });
     integrity['kit.json'] = digest(preset);
     const index = json({
-        format: 'songwalker-index', version: 1, name: 'Workshop drums',
-        entries: [{ type: 'preset', name: 'Workshop Kit', path: 'kit.json', category: 'sampler', tags: ['drums'] }],
+        format: 'songwalker-index', version: 1, name: includeRide ? 'Rhythm drums' : 'Workshop drums',
+        entries: [{ type: 'preset', name, path: 'kit.json', category: 'sampler', tags: ['drums'] }],
         integrity,
     });
-    assets.set('songwalker-drums/index.json', ['application/json', index]);
-    assets.set('songwalker-drums/kit.json', ['application/json', preset]);
+    assets.set(`${directory}/index.json`, ['application/json', index]);
+    assets.set(`${directory}/kit.json`, ['application/json', preset]);
     return { assets, digest: digest(index) };
 }
 
 export function homepageExamples() {
     const choir = homepageChoir();
     const drums = workshopDrums();
+    const rhythm = workshopDrums({ directory: 'songwalker-rhythm/v1', includeRide: true });
     const source = readFileSync(new URL('../src/examples/first-groove.sw', import.meta.url), 'utf8')
         .replace('@DRUM_INDEX_SHA256@', drums.digest);
     const assets = new Map([
-        ...choir.assets, ...drums.assets,
+        ...choir.assets, ...drums.assets, ...rhythm.assets,
         ['songs/first-groove.sw', ['text/plain; charset=utf-8', Buffer.from(source)]],
     ]);
     return { source, assets };

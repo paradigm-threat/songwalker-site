@@ -1,3 +1,4 @@
+song.timing = "explicit";
 // Evening Choir
 // The sample library provides the choir. The pad is synthesized as you play.
 library("Evening", "./songwalker-samples/index.json", "@CHOIR_INDEX_SHA256@");
@@ -18,22 +19,32 @@ chords()
 
 track voices() {
     track.instrument = choir;
-    [F3, A3, C4]*38@5 4
-    [F3, Bb3, D4]*35@5 4
-    [E3, G3, C4]*34@5 4
-    [F3, A3, C4]*34@5 4
+    [F3 A3 C4]*38@5
+    4
+    [F3 Bb3 D4]*35@5
+    4
+    [E3 G3 C4]*34@5
+    4
+    [F3 A3 C4]*34@5
+    4
 }
 
 track anchor() {
     track.instrument = pad;
-    F2*28@9 8
-    C3*26@9 8
+    F2*28@9
+    8
+    C3*26@9
+    8
 }
 
 track chords() {
     track.instrument = pad;
-    [A3, C4]*24@5 4
-    [Bb3, D4]*23@5 4
-    [G3, C4]*22@5 4
-    [A3, C4]*20@5 4
+    [A3 C4]*24@5
+    4
+    [Bb3 D4]*23@5
+    4
+    [G3 C4]*22@5
+    4
+    [A3 C4]*20@5
+    4
 }

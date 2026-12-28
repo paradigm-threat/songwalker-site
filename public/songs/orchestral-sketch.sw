@@ -1,3 +1,4 @@
+song.timing = "explicit";
 // Orchestral Sketch — Strings and brass ensemble
 const strings = loadPreset("FluidR3_GM/String Ensemble 1")
 const brass = loadPreset("FluidR3_GM/Brass Section")
@@ -13,16 +14,26 @@ track strings_part() {
     track.noteLength = 1/2
 
     // Majestic opening
-    [C3, G3, E4] /1
-    [D3, A3, F4] /1
-    [E3, B3, G4] /2  [D3, A3, F4] /2
-    [C3, G3, E4] /1
+    [C3 G3 E4]
+    1/1
+    [D3 A3 F4]
+    1/1
+    [E3 B3 G4]
+    1/2  [D3 A3 F4]
+    1/2
+    [C3 G3 E4]
+    1/1
 
     // Rising passage
-    [F3, C4, A4] /1
-    [G3, D4, B4] /1
-    [A3, E4, C5] /2  [G3, D4, B4] /2
-    [C3, G3, C4, E4] /2
+    [F3 C4 A4]
+    1/1
+    [G3 D4 B4]
+    1/1
+    [A3 E4 C5]
+    1/2  [G3 D4 B4]
+    1/2
+    [C3 G3 C4 E4]
+    1/2
 }
 
 track brass_part() {
@@ -32,26 +43,48 @@ track brass_part() {
     // Fanfare enters after 2 bars
     1/2
     1/2
-    G4 /2  A4 /4  B4 /4
-    C5 /1
+    G4
+    1/2  A4
+    1/4  B4
+    1/4
+    C5
+    1/1
 
-    C5 /4  B4 /4  A4 /4  G4 /4
-    A4 /2  B4 /2
-    C5 /2  D5 /2
-    E5 /2
+    C5
+    1/4  B4
+    1/4  A4
+    1/4  G4
+    1/4
+    A4
+    1/2  B4
+    1/2
+    C5
+    1/2  D5
+    1/2
+    E5
+    1/2
 }
 
 track timpani_part() {
     track.instrument = timpani
     track.noteLength = 1/4
 
-    C2 *77 /1
+    C2*77
     1/1
     1/1
-    C2 *58 /2  G2 *58 /2
+    1/1
+    C2*58
+    1/2  G2*58
+    1/2
 
-    C2 *77 /1
+    C2*77
     1/1
-    C2 *48 /4  C2 *48 /4  C2 *67 /4  G2 *67 /4
-    C2 *86 /2
+    1/1
+    C2*48
+    1/4  C2*48
+    1/4  C2*67
+    1/4  G2*67
+    1/4
+    C2*86
+    1/2
 }

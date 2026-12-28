@@ -414,6 +414,7 @@
                 <button id="open-btn" type="button">Open .sw or .swa</button>
                 <button id="save-btn" type="button">Export .sw</button>
                 <button id="song-migrate-file" type="button" aria-describedby="song-migrate-status">Convert legacy song</button>
+                <button id="song-explicit-timing-file" type="button" aria-describedby="song-migrate-status">Convert to explicit timing</button>
                 <button id="export-btn" type="button">Export WAV</button>
                 <button id="preset-btn" type="button">Presets</button>
                 <button id="song-migrate-open" type="button" hidden>Open converted copy</button>
@@ -597,6 +598,27 @@
                             <button id="song-instrument-preset" type="button">Choose preset</button>
                             <button id="song-instrument-copy" type="button">Duplicate for this track</button>
                         </div>
+                        <details id="song-kit-aliases" hidden>
+                            <summary>Kit aliases</summary>
+                            <div id="song-kit-rows"></div>
+                            <div class="sound-actions">
+                                <button id="song-kit-add" type="button">Add alias</button>
+                                <button id="song-kit-suggest" type="button">Import kit names</button>
+                                <button id="song-kit-save" type="button">Save aliases</button>
+                            </div>
+                            <details>
+                                <summary>Upgrade kit</summary>
+                                <div class="sound-actions">
+                                    <label>New index URL <input id="song-kit-url" type="url" required></label>
+                                    <label>Index SHA-256 <input id="song-kit-digest" pattern="[0-9a-fA-F]{64}" required></label>
+                                    <label>Preset name <input id="song-kit-next-preset" required></label>
+                                    <button id="song-kit-inspect-upgrade" type="button">Review kit update</button>
+                                </div>
+                                <div id="song-kit-review" class="sound-actions"></div>
+                                <button id="song-kit-apply-upgrade" type="button" hidden>Apply kit update</button>
+                            </details>
+                            <p id="song-kit-status" role="status"></p>
+                        </details>
                         <details id="song-preset-details">
                             <summary>Preset structure</summary>
                             <p id="song-preset-detail-status" role="status"></p>

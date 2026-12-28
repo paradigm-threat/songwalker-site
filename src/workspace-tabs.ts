@@ -12,6 +12,7 @@ export function mountWorkspaceTabs() {
             if (opening) panel.dispatchEvent(new Event('workspaceactivate'));
             if (active && focus) tab.focus();
         }
+        document.dispatchEvent(new Event('workspacechange'));
     }
 
     tabs.forEach((tab, index) => {

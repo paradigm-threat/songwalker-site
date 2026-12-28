@@ -69,6 +69,10 @@ export function mountMidiRecorder(host: Host) {
     }
 
     function noteOn(key: string, group: string, pitch: number, velocity: number, timestamp: number) {
+        if (target?.voice !== undefined) {
+            if (group === 'computer') pitch = target.voice;
+            else if (pitch !== target.voice) return;
+        }
         monitored.set(key, pitch);
         host.monitor(pitch, velocity, true, target);
         if (!active || timestamp < startedAt) return;
@@ -81,6 +85,7 @@ export function mountMidiRecorder(host: Host) {
     }
 
     function noteOff(key: string, pitch: number, timestamp: number) {
+        pitch = monitored.get(key) ?? pitch;
         monitored.delete(key);
         if (![...monitored.values()].includes(pitch)) host.monitor(pitch, 0, false);
         if (!active) return;

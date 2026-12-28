@@ -291,6 +291,8 @@
 #tracker-grid :is(th, td) { padding: .15rem .45rem; border-inline-end: 1px solid var(--border); white-space: nowrap; text-align: start; height: 24px; }
 #tracker-grid thead { position: sticky; inset-block-start: 0; z-index: 2; background: var(--surface); }
 #tracker-grid [scope="row"] { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--surface); color: var(--subtext); }
+#tracker-grid thead button[data-kit-group] { min-block-size: 24px; font: inherit; color: inherit; padding: .15rem .35rem; }
+#tracker-grid thead button[data-kit-group]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 #tracker-grid thead th:first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--surface); }
 #tracker-grid .tracker-beat > * { border-block-start: 1px solid var(--border); }
 #tracker-grid td[data-track-focus] { background: var(--surface); }
@@ -305,4 +307,47 @@
 #tracker-grid td[data-sounding] { box-shadow: inset 0 -2px #ffda95; }
 @media (forced-colors: active) {
     .song-workspace .piano-roll-note[data-sounding], #tracker-grid td[data-sounding] { border-block-end: 2px solid Highlight; }
+}
+
+.configuration-inline {
+    display: inline-flex;
+    gap: 2px;
+    align-items: center;
+    padding-inline-start: .25rem;
+}
+.configuration-inline button {
+    min-inline-size: 24px;
+    block-size: 1.3em;
+    min-block-size: 0;
+    padding: 0 .15rem;
+    line-height: 1;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    font: inherit;
+    cursor: pointer;
+}
+.configuration-inline button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+.workspace-panel.configuration-active > :not(.configuration-layout) { display: none; }
+.configuration-layout { min-inline-size: 0; }
+.configuration-layout.configuration-wide {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: .75rem;
+    align-items: start;
+}
+.configuration-layout > * { min-inline-size: 0; }
+.configuration-form h2 { font-size: 1.1rem; margin: 0 0 .5rem; }
+.configuration-fields, .configuration-fields > label { display: grid; gap: .4rem; min-inline-size: 0; }
+.configuration-fields input, .configuration-fields select, .configuration-fields textarea { min-inline-size: 0; max-inline-size: 100%; }
+.configuration-fields textarea {
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: .25rem;
 }

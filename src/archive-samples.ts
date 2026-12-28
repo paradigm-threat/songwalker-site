@@ -188,8 +188,11 @@ export async function addSampleInstrument(source: string, archive: OpenSongArchi
     const indexAsset = old ? { ...old.asset, bytes: text.encode(JSON.stringify(index)) } :
         asset(`${dir}/index.json`, JSON.stringify(index));
     const pin = await hash(indexAsset.bytes);
+    const header = /^(?:[ \t\r\n]|\/\/[^\r\n]*(?:\r?\n|$))*song\s*\.\s*timing\s*=\s*(["'])explicit\1[ \t]*;?/.exec(source)?.[0];
+    const prefixEnd = header?.length ?? 0;
+    const declaration = 'library("' + projectAlias + '", "' + indexAsset.reference + '", "' + pin + '");';
     const updatedSource = library ? updatePin(source, library, pin) :
-        `library("${projectAlias}", "${indexAsset.reference}", "${pin}");\n${source}`;
+        source.slice(0, prefixEnd) + (prefixEnd ? '\n' : '') + declaration + '\n' + source.slice(prefixEnd);
     const bytes = writeArchive(updatedSource, archive, [indexAsset, preset, wave]);
     return { source: updatedSource, bytes, reference: `${projectAlias}/${label}` };
 }

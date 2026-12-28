@@ -1,14 +1,17 @@
 import type { PresetDescriptor, SampleLibrary } from 'songwalker-js';
-import { effectFields, instrumentFields, SoundSource, type SoundBinding } from './sound-edit';
+import { effectFields, instrumentFields, SoundSource, type InstrumentKey, type SoundBinding } from './sound-edit';
 import type { Edit } from './song-edit';
+import { mountKitInspector } from './kit-inspector';
 
 type Context = { source: SoundSource; binding?: SoundBinding; libraries?: SampleLibrary[] };
 type Host = {
     current: () => Context | undefined;
-    apply: (edits: Edit[], message: string) => void;
+    apply: (edits: Edit[], message: string) => boolean;
     choosePreset: () => void;
     reveal: (range: { start: number; end: number }) => void;
-    describePreset: (name: string, libraries?: SampleLibrary[]) => Promise<PresetDescriptor>;
+    describePreset: (name: string, libraries?: SampleLibrary[], external?: boolean) => Promise<PresetDescriptor>;
+    canUpgrade: () => boolean;
+    inlineMode: () => 'kit' | 'oscillator' | undefined;
 };
 
 function element<T extends HTMLElement>(id: string) {
@@ -28,6 +31,7 @@ function numberField(label: string, min: number, max: number) {
 }
 
 export function mountSoundInspector(host: Host) {
+    const kit = mountKitInspector(host);
     const instruments = element<HTMLFieldSetElement>('song-instrument-fields');
     const effects = element<HTMLFieldSetElement>('song-effect-fields');
     const controls = element('song-oscillator-controls');
@@ -42,6 +46,8 @@ export function mountSoundInspector(host: Host) {
     let binding: SoundBinding | undefined;
     let requestedPreset = '';
     let presetRevision = '';
+    let inlineContext: Context | undefined;
+    const initial = new Map<HTMLInputElement | HTMLSelectElement, string>();
 
     const waveform = document.createElement('select');
     for (const type of ['triangle', 'sine', 'square', 'sawtooth']) waveform.add(new Option(type, type));
@@ -49,6 +55,7 @@ export function mountSoundInspector(host: Host) {
     waveformLabel.append('Waveform', waveform);
     controls.append(waveformLabel);
     waveform.onchange = () => {
+        if (host.inlineMode()) return;
         const context = host.current();
         if (context?.binding) host.apply(context.source.changeInstrument(context.binding, 'type', waveform.value), 'Waveform updated.');
     };
@@ -56,6 +63,7 @@ export function mountSoundInspector(host: Host) {
         if (!('min' in spec)) return [];
         const { field, wrapper } = numberField(spec.label, spec.min, spec.max);
         field.onchange = () => {
+            if (host.inlineMode()) return;
             const context = host.current();
             if (context?.binding && field.reportValidity()) {
                 host.apply(context.source.changeInstrument(context.binding, spec.key, field.valueAsNumber), `${spec.label} updated.`);
@@ -87,6 +95,9 @@ export function mountSoundInspector(host: Host) {
 
     function refresh() {
         const context = host.current();
+        const mode = host.inlineMode();
+        if (mode && inlineContext?.source === context?.source && inlineContext?.binding === context?.binding) return;
+        inlineContext = mode ? context : undefined;
         binding = context?.binding;
         effects.disabled = !context;
         instruments.disabled = !context;
@@ -96,13 +107,24 @@ export function mountSoundInspector(host: Host) {
             (used.length ? ` · Used by ${used.join(', ')}` : '') : 'Select a sounding part to edit its instrument.';
         reveal.disabled = !binding?.resolved;
         duplicate.disabled = choose.disabled = !binding;
+        reveal.parentElement!.hidden = Boolean(mode);
+        const editable = mode === 'oscillator' && binding ? context!.source.oscillatorFields(binding) : undefined;
         if (binding) {
             const value = binding.config.waveform === 'saw' ? 'sawtooth' : binding.config.waveform;
             waveform.value = value;
         }
-        controls.hidden = !binding || Boolean(binding.preset);
+        controls.hidden = !binding || Boolean(binding.preset) || mode === 'kit';
+        if (editable && editable.size !== instrumentFields.length) {
+            summary.textContent += ' · Edit computed fields in Code.';
+        }
+        waveform.disabled = Boolean(editable && !editable.has('type'));
+        waveform.title = waveform.disabled ? 'This expression is editable in Code.' : '';
+        initial.set(waveform, waveform.value);
         for (const { spec, field } of synthFields) {
             field.value = String(binding?.config[spec.key] ?? spec.value);
+            field.disabled = Boolean(editable && !editable.has(spec.key));
+            field.title = field.disabled ? 'This expression is editable in Code.' : '';
+            initial.set(field, field.value);
         }
         for (const { spec, field, enabled } of fx) {
             const value = context?.source.effectsValue(spec.key);
@@ -122,7 +144,22 @@ export function mountSoundInspector(host: Host) {
             graph.textContent = '';
             graphStatus.textContent = '';
         }
-        details.hidden = !binding?.preset;
+        details.hidden = !binding?.preset || Boolean(mode);
+        kit.refresh();
+    }
+
+    function draftEdits(): Edit[] {
+        if (host.inlineMode() === 'kit') return kit.draftEdits();
+        const context = host.current();
+        if (!context?.binding) return [];
+        const values = new Map<InstrumentKey, string | number>();
+        if (!waveform.disabled && waveform.value !== initial.get(waveform)) values.set('type', waveform.value);
+        for (const { spec, field } of synthFields) {
+            if (field.disabled || field.value === initial.get(field)) continue;
+            if (!field.reportValidity()) throw Error('Enter a valid value for ' + spec.label + '.');
+            values.set(spec.key, field.valueAsNumber);
+        }
+        return context.source.configureOscillator(context.binding, values);
     }
 
     reveal.onclick = () => { if (binding?.resolved) host.reveal(binding.resolved.range); };
@@ -146,5 +183,5 @@ export function mountSoundInspector(host: Host) {
             if (requestedPreset === preset && presetRevision === revision) graphStatus.textContent = String(error);
         }
     });
-    return { refresh };
+    return { refresh, draftEdits };
 }

@@ -1,6 +1,6 @@
 import { mountArchiveSampleControls } from './archive-sample-controls';
 import { sourcePins, type SampleArchiveChange } from './archive-samples';
-import { initWasm, core_version, SongPlayer, PresetLoader, PresetBrowser, setupFullscreen, SongPresetPreparation, openSongArchive, migrate_song_archive, migrate_song_source, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback } from 'songwalker-js';
+import { initWasm, core_version, SongPlayer, PresetLoader, PresetBrowser, setupFullscreen, SongPresetPreparation, openSongArchive, migrate_song_archive, migrate_song_source, convert_archive_timing, convert_song_timing, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback } from 'songwalker-js';
 import { LANGUAGE_ID, registerSongwalkerLanguage } from 'songwalker-js/monaco';
 import * as monaco from 'monaco-editor';
 import { beatText, DEFAULT_SONG, pitchName, type Inspection } from './song-edit';
@@ -297,6 +297,7 @@ async function main() {
     const presetHost = document.getElementById('song-preset-host')!;
     const presetBrowser = new PresetBrowser(presetHost, presetLoader, document.getElementById('preset-btn') ?? undefined);
     let choosingTrackPreset = false;
+    let chooseConfigurationPreset: ((name: string) => void) | undefined;
     let openedArchive: OpenSongArchive | undefined;
     let activePins = '';
     const archiveRevisions = new Map<string, Uint8Array | undefined>();
@@ -314,7 +315,22 @@ async function main() {
             choosingTrackPreset = true;
             presetBrowser.open();
         },
-        describePreset: (name, libraries) => preparation.describePreset(name, { libraries, baseUrl: document.baseURI, ...openedArchive?.assetOptions() }),
+        describePreset: (name, libraries, external) => preparation.describePreset(name, {
+            libraries, baseUrl: document.baseURI, ...(external ? undefined : openedArchive?.assetOptions()),
+        }),
+        canUpgradeKit: () => !openedArchive,
+        listLibrary: (library, path, editedIndex) => preparation.listLibraryPresets(library, path, {
+            baseUrl: document.baseURI, ...(editedIndex ? undefined : openedArchive?.assetOptions()),
+        }),
+        browseCatalog: choose => {
+            choosingTrackPreset = false;
+            chooseConfigurationPreset = choose;
+            presetBrowser.open();
+        },
+        closeCatalog: () => {
+            if (chooseConfigurationPreset) presetBrowser.close();
+            chooseConfigurationPreset = undefined;
+        },
     });
     const foldingProvider = monaco.languages.registerFoldingRangeProvider(LANGUAGE_ID, {
         provideFoldingRanges: model => model === editor.getModel() ? workspace.configurationFolds() : [],
@@ -435,6 +451,13 @@ async function main() {
         // Insert loadPreset code at the top of the file
         const varName = toVariableName(entry.name);
         const presetRef = getPresetRefString(entry);
+        if (chooseConfigurationPreset) {
+            const choose = chooseConfigurationPreset;
+            chooseConfigurationPreset = undefined;
+            presetBrowser.close();
+            choose(presetRef);
+            return;
+        }
         if (choosingTrackPreset) {
             choosingTrackPreset = false;
             workspace.assignTrackPreset(presetRef);
@@ -474,7 +497,7 @@ async function main() {
     const fromBtn = document.querySelector<HTMLButtonElement>('#song-play-from')!;
     const backingSetting = 'songwalker_audition_backing';
     try { if (localStorage.getItem(backingSetting) === 'quieter') backing.value = 'quieter'; } catch { /* Session only. */ }
-    const dependencyKey = (snapshot: Snapshot) => JSON.stringify([snapshot.song.required_presets, snapshot.song.libraries]);
+    const dependencyKey = (snapshot: Snapshot) => JSON.stringify([snapshot.song.required_presets, snapshot.song.libraries, snapshot.song.kit_bindings]);
     const mixOptions = (song: Inspection, mode: PlaybackTarget) => playbackOptions(song, mode, muted, backing.value === 'quieter');
     let pendingPreparation: AbortController | undefined;
     let previewPresets = '';
@@ -486,7 +509,7 @@ async function main() {
         return pendingPreparation;
     }
 
-    async function preparePresets(names: string[], request: AbortController, libraries?: PreparePresetOptions['libraries'], archive?: OpenSongArchive) {
+    async function preparePresets(names: string[], request: AbortController, libraries?: PreparePresetOptions['libraries'], archive?: OpenSongArchive, kitBindings?: PreparePresetOptions['kitBindings']) {
         if (!names.length) return '[]';
         showStatusWarning(`Preparing ${names.length} instrument${names.length === 1 ? '' : 's'}…`);
         if (!presetLoader.getAudioContext()) {
@@ -494,6 +517,7 @@ async function main() {
         }
         const result = await preparation.prepare(names, {
             libraries,
+            kitBindings,
             baseUrl: document.baseURI,
             fallback: fallbackSelect.value as PresetLoadFallback,
             signal: request.signal,
@@ -601,7 +625,7 @@ track previewNotes() {
             await player.unlock();
             configureOutput();
             if (request.signal.aborted) return;
-            const presetsJson = await preparePresets(snapshot.song.required_presets, request, snapshot.song.libraries, openedArchive);
+            const presetsJson = await preparePresets(snapshot.song.required_presets, request, snapshot.song.libraries, openedArchive, snapshot.song.kit_bindings);
             if (request.signal.aborted) return;
             if (!workspace.isCurrent(snapshot)) {
                 showStatusWarning('The song changed while loading. Press Play to hear the current version.');
@@ -642,7 +666,7 @@ track previewNotes() {
                 const options = mixOptions(snapshot.song, target);
                 const dependencies = dependencyKey(snapshot);
                 const presets = dependencies === activeDependencies && player.isPlaying ? undefined
-                    : await preparePresets(snapshot.song.required_presets, request, snapshot.song.libraries, openedArchive);
+                    : await preparePresets(snapshot.song.required_presets, request, snapshot.song.libraries, openedArchive, snapshot.song.kit_bindings);
                 if (request.signal.aborted || !workspace.isCurrent(snapshot)) return;
                 playingSource = snapshot.source;
                 activeSnapshot = snapshot;
@@ -823,7 +847,7 @@ track previewNotes() {
         const request = beginPreparation();
         try {
             const snapshot = workspace.playbackSnapshot();
-            const presetsJson = await preparePresets(snapshot.song.required_presets, request, snapshot.song.libraries, openedArchive);
+            const presetsJson = await preparePresets(snapshot.song.required_presets, request, snapshot.song.libraries, openedArchive, snapshot.song.kit_bindings);
             if (!request.signal.aborted) player.exportWav(snapshot.playbackSource, 'song.wav', presetsJson);
         } catch (error) {
             if (!request.signal.aborted) showStatusError(String(error));
@@ -846,6 +870,7 @@ track previewNotes() {
     }
 
     function replaceSource(source: string, archive?: OpenSongArchive, bytes?: Uint8Array) {
+        workspace.closeConfiguration();
         stop(false);
         muted.clear();
         instrumentControlsKey = '';
@@ -865,6 +890,7 @@ track previewNotes() {
             editor.pushUndoStop();
         }
         workspace.refresh();
+        workspace.restoreFolding();
         sampleControls?.reset();
     }
 
@@ -976,6 +1002,18 @@ track previewNotes() {
             stageMigration(migrated, file.name);
         } catch (error) {
             migrationStatus.textContent = 'Could not convert this song. ' + String(error);
+        }
+    });
+    document.getElementById('song-explicit-timing-file')!.addEventListener('click', async () => {
+        try {
+            const file = await openFile();
+            if (!file) return;
+            const contents = await readSongFile(file);
+            const converted = typeof contents === 'string' ? convert_song_timing(contents)
+                : convert_archive_timing(new Uint8Array(contents)).slice().buffer;
+            stageMigration(converted, file.name);
+        } catch (error) {
+            migrationStatus.textContent = 'Could not convert the timing. ' + String(error);
         }
     });
     migrationOpen.addEventListener('click', () => {

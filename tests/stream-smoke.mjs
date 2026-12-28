@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -11,6 +11,7 @@ import { gzipSync } from 'node:zlib';
 import { homepageChoir, homepageExamples } from '../scripts/homepage-choir.mjs';
 
 const root = resolve(process.env.SONGWALKER_BUNDLE || 'dist');
+const sampleCatalog = process.env.SONGWALKER_TEST_CATALOG && resolve(process.env.SONGWALKER_TEST_CATALOG);
 const isSnesology = process.env.VITE_SITE_VARIANT === 'snesology';
 const storageKey = JSON.stringify(isSnesology ? 'snesology_source' : 'songwalker_source');
 const types = { '.html':'text/html', '.css':'text/css', '.js':'text/javascript', '.wasm':'application/wasm' };
@@ -39,6 +40,12 @@ const server = createServer(async (req, res) => {
     try {
         const url = new URL(req.url, 'http://127.0.0.1');
         const name = url.pathname;
+        if (sampleCatalog && name.startsWith('/test-catalog/')) {
+            const asset = resolve(sampleCatalog, decodeURIComponent(name.slice('/test-catalog/'.length)));
+            if (!asset.startsWith(sampleCatalog + '/')) return res.writeHead(404).end();
+            const file = await readFile(asset);
+            return res.writeHead(200, { 'Content-Type': asset.endsWith('.json') ? 'application/json' : 'application/octet-stream' }).end(file);
+        }
         if (name.startsWith('/songwalker-samples/')) choirRequests.push(name);
         if (name.startsWith('/songwalker-drums/')) drumRequests.push(name);
         if (name.endsWith('.swa')) archiveRequests.push(name);
@@ -73,7 +80,7 @@ async function until(fn, reason) {
 }
 
 let socket;
-try {
+browserSuite: try {
     const port = await until(async () => (await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '')).split('\n')[0],
         'Chrome did not start');
     const tabs = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
@@ -118,6 +125,9 @@ try {
       bassline(); lead();
       track bassline() { track.instrument = bass; [C3, G3]@0.5 1; E3@0.5 1 }
       track lead() { track.instrument = keys; C5@0.5 1 }`;
+    const kitTrackerSong = 'song.timing = "explicit"; const kit = Oscillator(); ' +
+        'kit.noteNames = { kick: "C2", hat: "F#2" }; beat(); ' +
+        'track beat() { track.instrument = kit; kick*87@0.5 hat*55@0.25\n1\n}';
     const overlappingTrackerSong = Array.from({ length: 8 }, (_, i) => 'const other' + i + ' = Oscillator();').join('\n') +
         '\nconst pad = Oscillator(); section(); track section() { verse() 4; verse() }' +
         '\ntrack verse() {\n    track.instrument = pad;\n    C4@0.5 1;\n    G4@0.5 7\n}';
@@ -135,11 +145,12 @@ try {
         source: `window.audioChunks = [];
           try {
               if (location.search === '?sample-test') localStorage.setItem(${storageKey}, ${JSON.stringify(homepageChoir().source)});
-              else if (location.search === '?arrange-test') localStorage.setItem(${storageKey}, ${JSON.stringify(homepageExamples().source)});
+              else if (location.search === '?arrange-test' || location.search === '?configuration-test') localStorage.setItem(${storageKey}, ${JSON.stringify(homepageExamples().source)});
               else if (location.search === '?sample-new') localStorage.removeItem(${storageKey});
               else if (location.search === '?drag-test') localStorage.setItem(${storageKey}, ${JSON.stringify(denseSong)});
               else if (location.search === '?completion-test') localStorage.setItem(${storageKey}, 'track.no');
               else if (location.search === '?tracker-test') localStorage.setItem(${storageKey}, ${JSON.stringify(trackerSong)});
+              else if (location.search === '?kit-tracker-test') localStorage.setItem(${storageKey}, ${JSON.stringify(kitTrackerSong)});
               else if (location.search === '?overlapping-tracker-test') localStorage.setItem(${storageKey}, ${JSON.stringify(overlappingTrackerSong)});
               else if (location.search === '?recording-test') localStorage.setItem(${storageKey}, ${JSON.stringify(recordingSong)});
               else if (location.search === '?audition-test') localStorage.setItem(${storageKey}, ${JSON.stringify(auditionSong)});
@@ -163,6 +174,74 @@ try {
           };`,
     });
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+    await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?configuration-test' });
+    await until(() => evalJs('window.musicPlayAttached && document.querySelector("[aria-label=\'Edit roundedBass oscillator\']")'),
+        'Inline configuration controls were not attached');
+    const bass = '[aria-label="Edit roundedBass oscillator"]';
+    const disclose = '[aria-label="Source for roundedBass oscillator"]';
+    const rootForConfiguration = (await send('DOM.getDocument')).root.nodeId;
+    const { nodeId: configurationControl } = await send('DOM.querySelector', { nodeId: rootForConfiguration, selector: bass });
+    const { nodes: configurationAX } = await send('Accessibility.getPartialAXTree', { nodeId: configurationControl, fetchRelatives: false });
+    assert.ok(configurationAX.some(node => !node.ignored && node.role?.value === 'button' &&
+        node.name?.value === 'Edit roundedBass oscillator'));
+    const draft = () => evalJs(`localStorage.getItem(${storageKey})`);
+    const originalConfiguration = await draft();
+    await until(() => evalJs(`document.querySelector(${JSON.stringify(disclose)})?.getAttribute('aria-expanded') === 'false'`),
+        'Long configuration did not start collapsed');
+    await evalJs(`document.querySelector(${JSON.stringify(disclose)}).click()`);
+    await until(() => evalJs(`document.querySelector(${JSON.stringify(disclose)})?.getAttribute('aria-expanded') === 'true'`),
+        'The inline disclosure did not expand the original source');
+    assert.equal(await draft(), originalConfiguration);
+    await evalJs(`document.querySelector(${JSON.stringify(bass)}).focus()`);
+    assert.equal(await evalJs('document.activeElement.getAttribute("aria-label")'), 'Edit roundedBass oscillator');
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await until(() => evalJs(`document.activeElement.id === 'configuration-title' &&
+        Boolean(document.querySelector('#panel-instruments .configuration-wide > #song-code'))`), 'Keyboard edit did not open beside Code')
+        .catch(async error => { throw Error(error.message + ': ' + JSON.stringify(await evalJs(`({
+            focus: document.activeElement.outerHTML.slice(0, 160), title: document.querySelector('#configuration-title')?.textContent,
+            layout: document.querySelector('.configuration-layout')?.className, selected: document.querySelector('[role=tab][aria-selected=true]')?.id
+        })`)) + '\n' + pageErrors.join('\n')); });
+    await evalJs(`document.querySelector('#song-oscillator-controls label:nth-of-type(2) input').value = '0.42';
+        document.querySelector('#song-oscillator-controls label:nth-of-type(3) input').value = '0.12';`);
+    assert.equal(await draft(), originalConfiguration);
+    await send('Emulation.setDeviceMetricsOverride', { width: 540, height: 860, deviceScaleFactor: 1, mobile: false });
+    await until(() => evalJs('!document.querySelector(".configuration-wide") && document.querySelector("#panel-instruments .configuration-form")'),
+        'The narrow form did not occupy the pane');
+    assert.equal(await evalJs(`document.querySelector('#song-oscillator-controls label:nth-of-type(2) input').value`), '0.42');
+    await evalJs(`[...document.querySelectorAll('.configuration-form button')].find(button => button.textContent === 'Apply').click()`);
+    await until(() => evalJs(`document.querySelector('#tab-editor').getAttribute('aria-selected') === 'true' &&
+        document.querySelector('#song-code').contains(document.activeElement)`), 'Apply did not restore keyboard focus to Code');
+    assert.match(await draft(), /const roundedBass = Oscillator\(\{[\s\S]*?gain: 0.42,[\s\S]*?attack: 0.12/);
+    const modifiersForConfiguration = await evalJs('navigator.platform.includes("Mac") ? 12 : 10');
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: modifiersForConfiguration });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: modifiersForConfiguration });
+    await until(() => evalJs('document.querySelector("#configuration-title")?.textContent === "Edit roundedBass oscillator"'),
+        'The editor shortcut did not reopen the configuration at the caret');
+    await evalJs(`[...document.querySelectorAll('.configuration-form button')].find(button => button.textContent === 'Cancel').click()`);
+    await evalJs('document.querySelector("#song-undo").click()');
+    assert.equal(await draft(), originalConfiguration, 'One undo must restore the configuration');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+    await until(() => evalJs('!!document.querySelector(".configuration-inline [aria-label=\'Edit Workshop library\']")'), 'Library edit did not return after undo');
+    await evalJs('document.querySelector("[aria-label=\'Edit Workshop library\']").click()');
+    await evalJs(`document.querySelector('.configuration-fields input').value = 'House';
+        [...document.querySelectorAll('.configuration-form button')].find(button => button.textContent === 'Apply').click()`);
+    await until(async () => (await draft())?.includes('library("House",'), 'The library rename was not applied');
+    assert.match(await draft(), /loadPreset\("House\/Workshop Kit"\)/);
+    await evalJs('document.querySelector("[aria-label=\'Edit kit preset\']").click()');
+    await until(() => evalJs('[...document.querySelectorAll(".configuration-fields select option")].some(option => option.textContent === "Workshop Kit")'),
+        'The pinned preset list was not available');
+    await evalJs(`[...document.querySelectorAll('.configuration-form button')].find(button => button.textContent === 'Cancel').click()`);
+    await evalJs('document.querySelector("[aria-label=\'Edit kit kit aliases\']").click()');
+    await until(() => evalJs('document.querySelector("#song-kit-rows select")?.options.length > 1'), 'The kit did not show its sample voices');
+    assert.match(await evalJs('document.querySelector("#song-kit-rows select").textContent'), /Kick.*mapped/);
+    await evalJs(`document.querySelector('#song-kit-rows input').value = 'thump';
+        [...document.querySelectorAll('.configuration-form button')].find(button => button.textContent === 'Apply').click()`);
+    await until(async () => (await draft())?.includes('"thump"'), 'Kit aliases were not applied');
+    assert.match(await draft(), /\bthump\*\d+/);
+    console.log('Chrome verified inline folding, keyboard editing, responsive drafts, atomic Undo, library and kit edits, and a verified preset list.');
+    choirRequests.length = drumRequests.length = archiveRequests.length = 0;
+    if (process.env.SONGWALKER_CONFIGURATION_TEST === 'only') break browserSuite;
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?completion-test' });
     const codeInput = JSON.stringify('.monaco-editor :is(.native-edit-context, .inputarea)');
     const tabsAboveTransport = () => evalJs(`(() => {
@@ -258,6 +337,34 @@ try {
         window.sendStepMidi([128, 61, 0]); window.sendStepMidi([128, 66, 0]);`);
     await until(async () => /C#4.*F#4/.test(await cellText()), 'MIDI chord did not replace the complete selected cell');
     console.log('Chrome verified instrument columns, whole-cell replacement, keyboard and MIDI chords, details, and Undo.');
+
+    await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?kit-tracker-test' });
+    await until(() => evalJs('window.musicPlayAttached'), 'The named kit fixture did not load');
+    await evalJs(`const view = document.querySelector('#song-view');
+        view.value = 'tracker'; view.dispatchEvent(new Event('change'));`);
+    assert.match(await evalJs('document.querySelector("#tracker-grid tbody td").textContent'), /kick.*hat/);
+    await evalJs('document.querySelector("#tracker-grid button[data-kit-group]").click()');
+    assert.equal(await evalJs('document.activeElement.matches("#tracker-grid button[aria-expanded=true]")'), true);
+    assert.deepEqual(await evalJs(`[...document.querySelectorAll('#tracker-grid th[data-instrument]')].map(el => el.textContent)`),
+        ['kit / beat() / kick', 'kit / beat() / hat', 'kit / beat() / Other notes']);
+    await evalJs(`[...document.querySelectorAll('#tracker-grid tbody tr:first-child td')][1].click();
+        document.querySelector('#tracker-edit').click();`);
+    await trackerKeys('rawKeyDown', 'q', 'KeyQ', 81);
+    await trackerKeys('keyUp', 'q', 'KeyQ', 81);
+    await until(() => evalJs(`localStorage.getItem(${storageKey}).includes('hat*100@0.25')`),
+        'Keyboard entry did not use the expanded hat voice');
+    assert.match(await evalJs(`localStorage.getItem(${storageKey})`), /kick\*87@0.5/);
+    await evalJs(`document.querySelector('#tab-instruments').click();
+        document.querySelector('#song-kit-aliases').open = true;
+        const alias = [...document.querySelectorAll('#song-kit-rows input')].find(input => input.value === 'hat');
+        alias.value = 'h';
+        document.querySelector('#song-kit-save').click();`);
+    await until(() => evalJs(`localStorage.getItem(${storageKey}).includes('h*100@0.25')`),
+        'Saving a shorter alias did not update the named notes');
+    await evalJs(`document.querySelector('#tab-editor').click();
+        document.querySelector('#tracker-grid button[data-kit-group]').click();`);
+    assert.match(await evalJs('document.querySelector("#tracker-grid tbody td").textContent'), /kick.*h/);
+    console.log('Chrome verified collapsed kit names, expanded voice entry, alias rename, and collapse focus.');
 
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?overlapping-tracker-test' });
     await until(() => evalJs('window.musicPlayAttached'), 'The overlap fixture did not load');
@@ -867,7 +974,7 @@ try {
         document.querySelector('#song-project-save').click();`);
     await until(() => evalJs('document.querySelector("#song-project-status").textContent.includes("Saved Offline archive")'),
         'The complete archive was not saved to My Songs');
-    await send('Page.addScriptToEvaluateOnNewDocument', {
+    const archiveOfflineScript = await send('Page.addScriptToEvaluateOnNewDocument', {
         source: `const realFetch = window.fetch;
           window.fetch = (url, ...args) => {
             if (/songwalker-drums|first-groove\.swa/.test(String(url))) throw new Error('Archive network is disabled for this test');
@@ -969,6 +1076,40 @@ try {
     await evalJs('document.querySelector("#play-btn").click()');
     await until(() => evalJs(`window.audioChunks.length > ${chunksBefore}`), 'The converted archive did not play offline');
     console.log('Chrome verified keyboard conversion and offline reopening and playback for legacy source and archive copies.');
+
+    if (sampleCatalog) {
+        suppressChoirSample = false;
+        await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: archiveOfflineScript.identifier });
+        await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+        const examples = await evalJs(`[...document.querySelector('#song-select').options].map(option => option.value).filter(Boolean)`);
+        assert.ok(examples.length > 0);
+        const songs = await readdir(join(root, 'songs'));
+        assert.deepEqual([...examples].sort(), songs.filter(name => name.endsWith('.sw')).map(name => name.slice(0, -3)).sort());
+        for (const slug of examples) {
+            const source = await readFile(join(root, 'songs', slug + '.sw'), 'utf8');
+            const page = 'http://127.0.0.1:' + server.address().port + '/?example=' + encodeURIComponent(slug);
+            const loaded = songs.includes(slug + '.swa')
+                ? `document.querySelector('#save-btn').textContent === 'Download .swa'`
+                : `localStorage.getItem(${storageKey}) === ${JSON.stringify(source)}`;
+            await send('Page.navigate', { url: page });
+            await until(() => evalJs(`window.musicPlayAttached && location.href === ${JSON.stringify(page)} &&
+                !document.querySelector('#status').textContent.startsWith('Loading ') && ${loaded}`), slug + ' did not load')
+                .catch(async error => {
+                    const state = await evalJs(`({ url: location.href, save: document.querySelector('#save-btn')?.textContent,
+                        status: document.querySelector('#status')?.textContent, error: document.querySelector('#status-errors')?.textContent })`);
+                    throw new Error(error.message + ': ' + JSON.stringify(state));
+                });
+            await evalJs(`document.querySelector('#sample-fallback').value = 'require-sample';
+                document.querySelector('#play-btn').click();`);
+            await until(() => evalJs(`window.audioChunks.length >= 2 || document.querySelector('#status-errors').textContent`),
+                slug + ' did not start playing');
+            assert.equal(await evalJs(`document.querySelector('#status-errors').textContent`), '', slug);
+            assert.equal(await evalJs(`document.querySelector('#status-warnings').textContent`), '', slug);
+            assert.ok(await evalJs('window.audioChunks.every(count => count > 0 && count <= 4096)'), slug);
+            await evalJs(`document.querySelector('#stop-btn').click()`);
+        }
+        console.log('Chrome played all ' + examples.length + ' examples with no instrument substitutions.');
+    }
 
 } finally {
     socket?.close();

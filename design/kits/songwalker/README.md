@@ -16,6 +16,16 @@ Use the [track editor board](boards/track-editor.svg) and the [workspace states]
 
 Use named, song-level instrument declarations in examples. Each playable track assigns its instrument at the start. Arrange shows call timing and Tracker shows the resolved instruments and their callbacks. If `verse()` and `fill()` share `pad`, their headers read `pad / verse()` and `pad / fill()`. When two calls to `verse()` overlap, their headers read `pad / verse() · 1` and `pad / verse() · 2`. Keep the beat labels visible when keyboard focus moves into columns off screen.
 
+### Inline configuration
+
+Fold long oscillator, kit alias, library, and preset configurations when a song opens. Keep the full-source disclosure and the visual Edit action separate. A one-line call keeps its source visible and still has Edit. Name the controls by target, such as **Source for roundedBass oscillator** and **Edit roundedBass oscillator**. Tab reaches the controls. Enter and Space activate them, and **Ctrl+Shift+Enter** or **Command+Shift+Enter** opens the configuration at the Code caret.
+
+Open oscillator and kit settings in Instruments and Effects. Open pinned libraries and preset choices in Song Library. The wide layout retains the same Code editor beside the form and keeps the triggering line visible. The narrow layout gives the form the pane. Apply validates the draft and writes one undoable source edit. Cancel or Escape returns to that Code line. Resizing preserves the draft and the selected declaration.
+
+The oscillator form identifies fields that need to be edited as source. Kits show current aliases and available voices by stable ID and trigger. Require confirmation when a replacement changes a mapping. Library changes use the verified pin and mirror workflow. In an archive, allow renaming an ordinary alias while preserving its source index, mirrors, pin and assets. Reserve ProjectSamples for the sample importer.
+
 Use the same semantic HTML states for mouse, keyboard, touch, zoom, forced colors, and remote navigation. HTML is a complete editing mode. The current kit uses DOM views; an accelerated renderer must preserve the same positions, focus, commands, source edits, and playback.
+
+A named percussion kit starts as one Tracker column per callback placement group. Its header expands or collapses the voices. Keep the beat cursor in place. The collapsed column lists hit names and edits the group. An expanded voice edits only its hit at the focused beat.
 
 The app’s Settings tab lists the implemented key bindings for the ModPlug/OpenMPT and Impulse Tracker profiles. Document browser adaptations and avoid promising module-format effect commands or keyboard behavior unsupported by the editor.
