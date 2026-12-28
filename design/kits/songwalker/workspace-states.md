@@ -3,22 +3,23 @@
 ## Desktop editor
 
 ```text
-Play Pause Stop Record   Position ━━━●━━   Volume ━━●━
 Editor │ Song Library │ Saved Songs │ Instruments and Effects │ Settings
+Play Pause Stop Record   Position ━━━●━━   Volume ━━●━
 Song  [Arrange / Tracker / Piano Roll / Event List]  ↔  Code
-                Bass                             Lead
-Row / Beat      Note Inst  Vel Gate               Note Inst  Vel Gate
-00 / 1          C-3  bass   90 0.5                ···  ···   ··· ···
-01 / 1.25       ···  ···   ··· ···                G-4  lead   96 0.5
+Row / Beat      Workshop Kit        roundedBass        glassLead
+00 / 1          C-2 + F#2           D-2(0.8)           ···
+02 / 1.5        ···                 ···                F-4(0.64)
 ```
 
-Mark the selected track independently from the playback row, focused field, and rectangle of selected fields. Keep headers pinned in the Tracker scroll region. Use an exact beat label for a note between grid rows. Allow keyboard editing without moving playback.
+Tracker columns identify instruments, so two track functions using the same sound appear together. Compact chord cells expose individual notes on demand. Lengths in parentheses are in beats. Leave a length implicit only when the note ends at the next onset of that instrument. The playback row, Code cursor, and selection remain distinct.
+
+Entering notes replaces the entire cell. Overlapping key presses make one chord and advance the step after release. Live recording still overdubs. A new instrument part starts at the beginning of the song and waits for its first note. When editing a shared function, changes appear at every call until the author chooses Make Unique.
 
 ## Narrow editor and TV
 
 ```text
-Play  Pause  Stop  Record       Position     Volume
 [Editor] [Song Library] [Saved Songs] [Instruments →]
+Play  Pause  Stop  Record       Position     Volume
 Song · Tracker                 [Show Code]
 (track headers and rows scroll inside the view)
 ```

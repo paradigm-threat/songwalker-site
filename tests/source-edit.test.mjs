@@ -14,6 +14,7 @@ import {
 } from '../src/song-edit.ts';
 
 import { recordNotes, validateOverdub } from '../src/song-recording-edit.ts';
+import { impliedTrackerGates, instrumentKey, planTrackerEdit, trackerInstruments, validateTrackerEdit } from '../src/tracker-edit.ts';
 
 const engine = process.env.SONGWALKER_JS_DIST
     ? pathToFileURL(resolve(process.env.SONGWALKER_JS_DIST, 'index.js'))
@@ -452,4 +453,113 @@ test('successive recordings merge into the same parallel function and preserve p
     assert.equal((merged.match(/track verse_recorded/g) ?? []).length, 1);
     assert.deepEqual(plottedNotes(inspect_song(merged)).map(note => [note.time, note.pitch]),
         [[0, 'C4'], [.25, 'D4'], [.75, 'F4'], [1, 'E4']]);
+});
+
+function trackerChange(source, name, entered) {
+    const before = inspect_song(source);
+    const column = trackerInstruments(before, plottedNotes(before)).find(item => item.name === name);
+    assert.ok(column, 'Missing Tracker column ' + name);
+    const plan = planTrackerEdit(source, before, column, entered);
+    const edited = applyEdits(source, plan.edits);
+    const after = inspect_song(edited);
+    validateTrackerEdit(before, after, plan);
+    return { edited, after, notes: plottedNotes(after) };
+}
+
+const stepNote = (beat, pitch, length = 0.25) => ({ beat, pitch, length, velocity: 100 });
+
+test('Tracker uses instrument identity and implies gates from the next distinct onset', () => {
+    const source = 'const pad = Oscillator(); const other = Oscillator(); a(pad); b(pad); c(other);\n' +
+        'track a(i) { track.instrument = i; [C4@1, E4@2] 1; G4@1 1 }\n' +
+        'track b(i) { track.instrument = i; G3@1 1 }\n' +
+        'track c(i) { track.instrument = i; C5@1 1 }';
+    const song = inspect_song(source);
+    const notes = plottedNotes(song);
+    const key = note => instrumentKey(song, note);
+    assert.deepEqual(trackerInstruments(song, notes).map(i => i.name), ['pad', 'other']);
+    const implied = impliedTrackerGates(notes, key);
+    assert.deepEqual(notes.filter(note => implied.has(note.index)).map(note => note.pitch), ['C4', 'G3']);
+    assert.equal(key(notes.find(note => note.pitch === 'G3')), key(notes.find(note => note.pitch === 'G4')));
+});
+
+test('Tracker replaces all source statements in a cell and updates shared calls without copying tracks', () => {
+    const source = 'const tone = Oscillator(); a() 4; a() 4; b();\n' +
+        'track a() { track.instrument = tone; [C4, E4]@0.5 1; G4@0.5 1 }\n' +
+        'track b() { track.instrument = tone; B4@0.5 1; C5@0.5 1 }';
+    const { edited, notes } = trackerChange(source, 'tone', [stepNote(4, 62), stepNote(4, 65)]);
+    assert.deepEqual(notes.filter(note => note.time <= 4).map(note => [note.time, note.pitch]), [
+        [0, 'D4'], [0, 'F4'], [1, 'G4'], [4, 'D4'], [4, 'F4'],
+    ]);
+    assert.equal((edited.match(/track a\(/g) ?? []).length, 1);
+    const single = trackerChange(edited, 'tone', [stepNote(4, 67)]);
+    assert.deepEqual(single.notes.filter(note => note.time === 4).map(note => note.pitch), ['G4']);
+});
+
+test('Tracker starts unused named instruments at song start and waits to the first note', () => {
+    const source = 'const bass = Oscillator(); intro() 8;\ntrack intro() { C4@1 1 }';
+    const { edited, after, notes } = trackerChange(source, 'bass', [stepNote(3, 43)]);
+    assert.match(edited, /track bass_part\(\)/);
+    assert.equal(after.placements.find(call => call.track === 'bass_part').beat, 0);
+    assert.deepEqual(notes.map(note => [note.time, note.pitch]), [[0, 'C4'], [3, 'G2']]);
+});
+
+test('Tracker extends a delayed track earlier and preserves every existing onset', () => {
+    const source = 'const bass = Oscillator(); intro() 8; bassline@3() 4; outro();\n' +
+        'track intro() { C4@1 1 } track bassline() { track.instrument = bass; C2@1 1 } track outro() { G4@1 1 }';
+    const { after, notes } = trackerChange(source, 'bass', [stepNote(2, 43)]);
+    assert.equal(after.placements.find(call => call.track === 'bassline').beat, 2);
+    assert.deepEqual(notes.map(note => [note.time, note.pitch]), [[0, 'C4'], [2, 'G2'], [8, 'C2'], [12, 'G4']]);
+});
+
+test('Tracker extends a gate and restores the instrument of existing notes after a source switch', () => {
+    const source = 'const bass = Oscillator(); const lead = Oscillator({ type: "triangle" }); group@2() 2;\n' +
+        'track group() { track.instrument = bass; C2@0.5 1; track.instrument = lead; E4@0.5 1 }';
+    const { after, notes } = trackerChange(source, 'bass', [stepNote(2.5, 43)]);
+    assert.deepEqual(notes.map(note => [note.time, note.pitch, instrumentKey(after, note)]), [
+        [0, 'C2', 'const:bass'], [1, 'E4', 'const:lead'], [2.5, 'G2', 'const:bass'],
+    ]);
+});
+
+test('Tracker routes new notes inside a shared instrument column using the most recent source track', () => {
+    const source = 'const tone = Oscillator(); a(); b();\n' +
+        'track a() { track.instrument = tone; C4@0.5 4 } track b() { track.instrument = tone; 1; E4@0.5 1 }';
+    const first = trackerChange(source, 'tone', [stepNote(1.5, 65)]);
+    assert.ok(first.after.placements.some(call => call.track === 'b_notes' && first.after.placements[call.parent].track === 'b'));
+    const second = trackerChange(first.edited, 'tone', [stepNote(1.75, 67)]);
+    assert.equal((second.edited.match(/track b_notes\(/g) ?? []).length, 1);
+    assert.ok(second.notes.some(note => note.time === 1.75 && note.pitch === 'G4'));
+});
+
+test('an unused inline sound becomes a single named instrument on first Tracker entry', () => {
+    const source = 'melody(); track melody() { track.instrument = Oscillator({type:"triangle"}); }';
+    const { edited, after, notes } = trackerChange(source, 'triangle', [stepNote(3, 67)]);
+    assert.equal((edited.match(/Oscillator\(/g) ?? []).length, 1);
+    assert.deepEqual(notes.map(note => [note.time, note.pitch, instrumentKey(after, note)]), [[3, 'G4', 'const:melody_instrument']]);
+});
+
+test('Tracker splits a leading wait in the existing source and leaves later notes in place', () => {
+    const source = 'const bass = Oscillator(); bassline(); track bassline() { track.instrument = bass; 8; C2@0.5 1 }';
+    const { edited, notes } = trackerChange(source, 'bass', [stepNote(2, 43)]);
+    assert.equal((edited.match(/track bassline/g) ?? []).length, 1);
+    assert.deepEqual(notes.map(note => [note.time, note.pitch]), [[2, 'G2'], [8, 'C2']]);
+});
+
+test('Tracker refuses to extend a gate if it would expose an existing hidden note', () => {
+    const source = 'const bass = Oscillator(); bassline@2(); track bassline() { track.instrument = bass; C2@0.5 3; E2@0.5 1 }';
+    assert.throws(() => trackerChange(source, 'bass', [stepNote(4, 43)]), /would expose another note/);
+});
+
+test('Tracker removes all notes from different functions in one shared instrument cell', () => {
+    const source = 'const bass = Oscillator(); left(); right();\n' +
+        'track left() { track.instrument = bass; [C2, G2]@0.5 1; D2@0.5 1 }\n' +
+        'track right() { track.instrument = bass; A2@0.5 1; E2@0.5 1 }';
+    const { notes } = trackerChange(source, 'bass', [stepNote(0, 43)]);
+    assert.deepEqual(notes.map(note => [note.time, note.pitch]), [[0, 'G2'], [1, 'D2'], [1, 'E2']]);
+});
+
+test('Tracker extends repeated top-level calls earlier while preserving their previous notes and the rest of the song', () => {
+    const source = 'const bass = Oscillator(); intro() 8; bassline() 8; bassline() 8; outro();\n' +
+        'track intro() { C4@1 1 } track bassline() { track.instrument = bass; C2@1 1 } track outro() { G4@1 1 }';
+    const { notes } = trackerChange(source, 'bass', [stepNote(2, 43)]);
+    assert.deepEqual(notes.map(note => [note.time, note.pitch]), [[0, 'C4'], [2, 'G2'], [8, 'C2'], [10, 'G2'], [16, 'C2'], [24, 'G4']]);
 });

@@ -7,6 +7,7 @@ import { SoundSource, effectFields } from './sound-edit';
 import { mountSoundInspector } from './sound-inspector';
 import { mountPanelResize } from './panel-resize';
 import { mountTrackerGrid } from './tracker-grid';
+import { instrumentKey, planTrackerEdit, trackerInstruments, validateTrackerEdit, type TrackerInstrument } from './tracker-edit';
 import { recordedTrackNames, recordNotes, validateOverdub, type RecordingTarget, type TimedNote } from './song-recording-edit';
 import {
     addNote, applyEdits, beatText, codeLocationAt, insertPhrase, makeUnique, midiPitch, movePlacement, noteEdit,
@@ -163,10 +164,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     const trackerGrid = mountTrackerGrid({
         page: changePage,
         select: selectNote,
-        insert: (lane, take) => {
-            const target = recordingTarget(take[0].beat, lane.track, lane.path);
-            return target ? commitRecording(target, take, model.getVersionId(), true) : false;
-        },
+        insert: (instrument, take) => applyTrackerEdit(instrument, take),
         edit: editTrackerNotes,
         history: redo => editor.trigger('songwalker-tracker', redo ? 'redo' : 'undo', null),
         notice: say,
@@ -244,7 +242,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
                 }
             } else if (!currentNote()) selected = noPosition;
             if (placement !== undefined && !next.placements[placement]) placement = undefined;
-            page = Math.min(page, Math.max(0, Math.floor(next.score.total_beats / beatsPerPage)));
+            page = Math.min(page, lastPage());
             if (editor.hasTextFocus() && !moved) {
                 const cursor = editor.getPosition();
                 if (cursor) syncCodeCursor(model.getOffsetAt(cursor));
@@ -563,20 +561,11 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         }
 
         if (visual === 'tracker' && song) {
-            const lanes = new Map<string, { label: string; track: string; path?: string }>();
-            const parents = new Set(song.placements.map(call => call.parent));
-            const audible = new Set(notes.map(note => note.origin.placement));
-            const recorded = new Set(recordingOwners);
-            calls.forEach((call, index) => {
-                if (recordingOwners[index] === undefined && (!parents.has(index) || audible.has(index) || recorded.has(index))) {
-                    lanes.set(call.lane, { label: call.lane, track: call.name, path: call.lane });
-                }
-            });
-            for (const note of notes) {
-                if (note.origin.placement === undefined) lanes.set('Song', { label: 'Song', track: '' });
-            }
-            trackerGrid.draw({ start, end, notes, lanes: [...lanes.values()], focused: laneScope ?? trackList.value,
-                position: trackerPosition, lookup: note => calls[recordingOwners[note.origin.placement ?? -1] ?? note.origin.placement ?? -1]?.lane ?? 'Song' }, trackerReset);
+            const score = song;
+            const lanes = trackerInstruments(score, notes);
+            const focusedNote = currentNote() ?? notes.find(note => note.origin.placement === placement);
+            trackerGrid.draw({ start, end, notes, lanes, focused: focusedNote ? instrumentKey(score, focusedNote) : '',
+                position: trackerPosition, lookup: note => instrumentKey(score, note) }, trackerReset);
             trackerReset = false;
             drawRecording();
         }
@@ -612,9 +601,9 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     }
 
     function paintCodeCursor() {
-        const index = codeLocation?.placement;
         if (view.value === 'tracker') {
-            trackerGrid.codeCursor(codeLocation?.beat, index === undefined ? undefined : calls[recordingOwners[index] ?? index]?.lane);
+            const note = notes.find(item => item.index === codeLocation?.notes[0]);
+            trackerGrid.codeCursor(codeLocation?.beat, note && song ? instrumentKey(song, note) : undefined);
         }
         if (view.value !== 'piano' || !codeMarker) return;
         const { start, end } = visibleRange();
@@ -665,9 +654,11 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         return tracks.find(track => track.name === (trackList.value === '*' ? currentNote()?.track : trackList.value)) ?? tracks[0];
     }
 
+    function lastPage() {
+        return Math.floor((song?.score.total_beats ?? 0) / beatsPerPage) + (view.value === 'tracker' ? 1 : 0);
+    }
     function changePage(amount: number) {
-        const end = Math.max(0, Math.floor((song?.score.total_beats ?? 0) / beatsPerPage));
-        page = Math.max(0, Math.min(end, page + amount));
+        page = Math.max(0, Math.min(lastPage(), page + amount));
         render();
     }
     function changeOctave(amount: number) {
@@ -710,8 +701,20 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         previousView = view.value;
         render();
     };
+    function applyTrackerEdit(instrument: TrackerInstrument, take: TimedNote[], deleted: PlottedNote[] = []) {
+        let plan: ReturnType<typeof planTrackerEdit>;
+        return run(score => {
+            plan = planTrackerEdit(source, score, instrument, take, deleted);
+            return plan.edits;
+        }, 'Tracker notes updated.', undefined, undefined, (before, after) => validateTrackerEdit(before, after, plan));
+    }
+
     function editTrackerNotes(items: PlottedNote[], change: 'delete' | number | { velocity: number }) {
         if (!items.length) return;
+        if (change === 'delete' && view.value === 'tracker') {
+            applyTrackerEdit({ key: '', name: '' }, [], items);
+            return;
+        }
         if (items.some(note => note.origin.generated)) {
             selectNote(items.find(note => note.origin.generated)!, true);
             return;
@@ -755,24 +758,30 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     function recordingTarget(beat: number, track?: string, path?: string): RecordingTarget | undefined {
         if (!revisionIsCurrent()) refresh();
         if (!song || !editAllowed()) return;
-        const lane = view.value === 'tracker' ? trackerGrid.activeLane() : undefined;
-        const name = track ?? lane?.track ?? (trackList.value !== '*' ? trackList.value : findTrack(song)?.name);
-        const lanePath = path ?? (track === undefined ? lane?.path : undefined);
+        const column = view.value === 'tracker' ? trackerGrid.activeLane() : undefined;
+        const score = song;
+        const inColumn = column ? notes.filter(note => instrumentKey(score, note) === column.key) : [];
+        const owner = inColumn.filter(note => note.time <= beat).at(-1) ?? inColumn[0];
+        const ownerIndex = owner?.origin.placement;
+        const ownerCall = ownerIndex === undefined ? undefined : calls[recordingOwners[ownerIndex] ?? ownerIndex];
+        const name = track ?? ownerCall?.name ?? (trackList.value !== '*' ? trackList.value : findTrack(song)?.name);
+        const lanePath = path ?? (track === undefined ? ownerCall?.lane : undefined);
         const indexes = calls.map((call, index) => ({ call, index })).filter(({ call, index }) =>
             call.name === name && (!lanePath || call.lane === lanePath) && !song!.placements[index]?.generated);
         const selectedTarget = indexes.find(({ index }) => index === placement);
         const atTime = indexes.find(({ call }) => call.start <= beat && call.end > beat);
         const found = selectedTarget && selectedTarget.call.start <= beat && selectedTarget.call.end >= beat
             ? selectedTarget : atTime ?? (indexes.length === 1 ? indexes[0] : undefined);
-        if (found && name) return { track: name, placement: found.index };
+        if (found && name) return { track: name, placement: found.index, instrument: column?.key };
         say('Select an editable track call at the current position.');
     }
 
     function drawRecording() {
         canvas.querySelectorAll('.piano-recording-note').forEach(note => note.remove());
         const { start, end } = visibleRange();
-        const path = recordingPreview ? calls[recordingPreview.target.placement]?.lane : undefined;
-        trackerGrid.preview(path, recordingPreview?.take ?? []);
+        const target = recordingPreview?.target;
+        const note = target && notes.find(event => event.origin.placement === target.placement);
+        trackerGrid.preview(target?.instrument ?? (note && song ? instrumentKey(song, note) : undefined), recordingPreview?.take ?? []);
         if (!recordingPreview || view.value !== 'piano') return;
         for (const note of recordingPreview.take) {
             const row = topPitch - note.pitch;
@@ -793,7 +802,9 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     }
 
     function recordingInstrument(target?: RecordingTarget) {
-        const note = target ? notes.find(event => event.origin.placement === target.placement) : currentNote();
+        const score = song;
+        const note = target ? notes.find(event => score && target.instrument
+            ? instrumentKey(score, event) === target.instrument : event.origin.placement === target.placement) : currentNote();
         return note?.instrument ?? soundContext()?.binding?.config ?? { waveform: 'triangle' };
     }
     function commitRecording(target: RecordingTarget, take: TimedNote[], version: number, allowShared = false) {
@@ -802,7 +813,8 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
             if (!allowShared && score.placements.filter(call => call.track === target.track).length > 1) {
                 throw Error('The track function is shared. Choose Apply to shared function or Make Unique.');
             }
-            return recordNotes(source, score, offset, target, take);
+            const binding = target.instrument?.startsWith('const:') ? { instrument: target.instrument.slice(6) } : undefined;
+            return recordNotes(source, score, offset, target, take, binding);
         }, `Added ${take.length} notes to ${target.track}.`, undefined, undefined,
         (before, after) => validateOverdub(before, after, target, take));
     }
@@ -1023,5 +1035,5 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         snapshot?.document.free();
     });
     return { setPlayhead, refresh, playbackSnapshot, playbackCall, isCurrent, configurationFolds, restoreFolding, assignTrackPreset, soundContext, recordingTarget, commitRecording,
-        trackerKeyPitch: trackerGrid.keyPitch, setTrackerRecording: trackerGrid.setRecording, showRecording, recordingInstrument };
+        trackerKeyPitch: trackerGrid.keyPitch, trackerMidiStep: trackerGrid.chordInput, setTrackerRecording: trackerGrid.setRecording, showRecording, recordingInstrument };
 }

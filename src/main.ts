@@ -701,6 +701,7 @@ track previewNotes() {
         },
         tempo: sourceTempo,
         keyPitch: workspace.trackerKeyPitch,
+        stepInput: workspace.trackerMidiStep,
         commit: (target, take, shared) => workspace.commitRecording(target, take, target.version, shared),
         monitor: (pitch, velocity, on, target) => { if (on) previewMidi(pitch, velocity, target); },
         recording: workspace.setTrackerRecording,
