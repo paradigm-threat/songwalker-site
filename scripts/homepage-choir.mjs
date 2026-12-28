@@ -162,17 +162,18 @@ export function homepageExamples() {
     return { source, assets };
 }
 
-export async function homepageExamplesPlugin({ assets }, sdkDirectory, buildPackage) {
+export async function homepageExamplesPlugin({ assets }, sdkDirectory, buildPackage, extraArchives = []) {
     const compiled = new Map();
     {
         const sdk = await import(/* @vite-ignore */ pathToFileURL(resolve(sdkDirectory, 'index.js')).href);
         sdk.initSync({ module: readFileSync(resolve(sdkDirectory, 'wasm/songwalker_core_bg.wasm')) });
-        for (const name of buildPackage ? ['first-groove', 'sleep-choir'] : []) {
+        const archives = [['first-groove', 'songwalker-drums/'], ['sleep-choir', 'songwalker-samples/'], ...extraArchives];
+        for (const [name] of buildPackage ? archives : []) {
             const document = new sdk.SongDocument(assets.get(`songs/${name}.sw`)[1].toString('utf8'));
             try { compiled.set(`songs/${name}.score.json`, document.package_bytes()); }
             finally { document.free(); }
         }
-        for (const [name, directory] of [['first-groove', 'songwalker-drums/'], ['sleep-choir', 'songwalker-samples/']]) {
+        for (const [name, directory] of archives) {
             const builder = new sdk.SongArchiveBuilder(`${name}.sw`);
             try {
                 builder.append(`${name}.sw`, assets.get(`songs/${name}.sw`)[1]);

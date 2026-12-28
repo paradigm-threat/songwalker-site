@@ -52,3 +52,13 @@ Jazz Café, Funk Slap, and Rock Beat use the versioned Rhythm Kit. It shares the
 Build the matching core and SDK first. During joint development, point `SONGWALKER_JS_DIST` at the SDK’s local `dist` directory. Use the new GitLab SDK revision in the website dependency lock when releasing the browser bundle.
 
 To include every example in the browser playback check, build with `VITE_LIBRARY_URL=/test-catalog`, then run `SONGWALKER_TEST_CATALOG=/path/to/songwalker-library npm run test:browser`. The test serves your catalog on loopback and checks that each example plays with its configured instruments. Set `VITE_SITE_VARIANT=snesology` for the SNESology build and test.
+
+## Modern Essentials
+
+The original Modern Essentials bank lives in the Songwalker Library GitLab repository. Point `SONGWALKER_MODERN_CATALOG` at that checkout if it is separate from the catalog used for the legacy demo samples. The build checks per-file digests and author and license fields, emits the native preset bank under its index digest, and includes Modern Groove, Additive Keys and Tidal Sleep as playable archives.
+
+In Sounds, filter the bank by family, preview at a quieter level, and apply the selected sound to the current track. Preview uses its own playback instance and leaves the song transport running. The chosen preset is pinned in Code. When editing an existing archive, the bank is added to the archive together with the source edit so it can reopen offline. Mix recipes update song-wide effects in one Undo step.
+
+For an editable native additive oscillator, give `Oscillator` the type `'additive'` and one to sixteen consecutive partial gains between 0 and 1. The first gain is the fundamental. Use a zero to leave out a harmonic. Brightness progressively attenuates higher partials. Songwalker normalizes the partial gains for headroom, fades high partials before Nyquist, and processes the same oscillator in live playback, seek, and export.
+
+`lowpass` and `highpass` are optional oscillator cutoffs in Hz. `tremoloRate` and `tremoloDepth` shape amplitude with a slow oscillator. Add `song.delayBeats` and `song.delayFeedback` at beat zero to adjust the song delay. Its beat length uses the song tempo, with a two-second maximum. Older songs keep their existing delay timing.

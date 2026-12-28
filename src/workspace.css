@@ -441,3 +441,15 @@
 #song-editor .editor-statusbar .status-left { flex-wrap: wrap; }
 #song-editor .editor-statusbar .status-left > span { overflow-wrap: anywhere; white-space: normal; }
 #song-editor .editor-statusbar .status-left > span:empty { display: none; }
+
+.factory-bank {
+    margin: .5rem .25rem;
+    padding: .65rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+.factory-bank h2 { font-size: 1rem; }
+.factory-bank .roll-tools { padding-inline: 0; }
+.factory-bank p:not(:empty) { margin-block: .35rem; color: var(--subtext); }
+.factory-bank :is(button, select) { min-block-size: 36px; }
+.factory-bank select { max-inline-size: 100%; }

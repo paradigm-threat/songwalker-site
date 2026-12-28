@@ -4,16 +4,20 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'path';
 import { fileURLToPath } from 'node:url';
 import { homepageExamples, homepageExamplesPlugin } from './scripts/homepage-choir.mjs';
+import { addModernEssentials, modernExamples } from './scripts/modern-essentials.mjs';
 import { addReleaseSampleCatalog } from './scripts/release-sample-catalog.mjs';
 
 const examples = homepageExamples();
 const rootDirectory = fileURLToPath(new URL('.', import.meta.url));
 const sdkDirectory = process.env.SONGWALKER_JS_DIST || resolve(rootDirectory, 'node_modules/songwalker-js/dist');
 
+const modern = await addModernEssentials(examples.assets,
+    process.env.SONGWALKER_MODERN_CATALOG || process.env.SONGWALKER_EXAMPLE_CATALOG);
+
 async function examplePlugin(build: boolean) {
     const catalog = process.env.SONGWALKER_EXAMPLE_CATALOG;
     if (catalog) await addReleaseSampleCatalog(examples, catalog, resolve(rootDirectory, 'public/songs'), sdkDirectory);
-    return homepageExamplesPlugin(examples, sdkDirectory, build);
+    return homepageExamplesPlugin(examples, sdkDirectory, build, modern?.archives);
 }
 
 function exampleRevision(): string {
@@ -53,6 +57,9 @@ function siteBranding(): Plugin {
                 if (context.path !== '/index.html' && context.path !== '/') return html;
                 return html.replace(/%SITE_(NAME|TITLE|DESCRIPTION|URL|ICON)%/g,
                     (_, field: keyof typeof values) => values[field])
+                    .replace('<!-- modern-examples -->', modern
+                        ? modernExamples.map(([slug, name]) => `<option value="${slug}">${name}</option>`).join('')
+                        : '')
                     .replace('<!-- site-app-links -->', isSnesology ? '' :
                         '<link rel="manifest" href="/songwalker.webmanifest"><link rel="apple-touch-icon" href="/app-icon-192.png">')
                     .replace('<!-- site-learn-link -->',
@@ -87,6 +94,7 @@ export default defineConfig(async ({ command }) => ({
     plugins: [siteBranding(), await examplePlugin(command === 'build')],
     define: {
         __SW_DEFAULT_EXAMPLE__: JSON.stringify(examples.source),
+        __SW_SOUND_BANK__: JSON.stringify(modern && { ...modern, archives: modern.archives.map(([name]) => name) }),
         // The examples plugin has generated the archives by the time this runs.
         __SW_EXAMPLE_REVISION__: JSON.stringify(exampleRevision()),
         'import.meta.env.VITE_LIBRARY_URL': JSON.stringify(process.env.VITE_LIBRARY_URL ||

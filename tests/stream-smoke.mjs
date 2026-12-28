@@ -249,6 +249,52 @@ browserSuite: try {
         'Following playback or jumping changed the edit cursor');
     console.log('Chrome verified continuous Tracker scrolling, cross-boundary selection and step entry, bounded rows, and playback follow.');
     if (process.env.SONGWALKER_TRACKER_SCROLL_TEST === 'only') break browserSuite;
+    if (process.env.SONGWALKER_TEST_MODERN_CATALOG === '1') {
+        await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?example=additive-keys' });
+        await until(() => evalJs('window.musicPlayAttached && document.querySelector("#save-btn").textContent === "Download .swa"'),
+            'The additive example did not open as an archive');
+        await evalJs(`const view = document.querySelector('#song-view'); view.value = 'piano'; view.dispatchEvent(new Event('change'));
+            document.querySelector('.piano-roll-note').click(); document.querySelector('#play-btn').click();`);
+        await until(() => evalJs('document.querySelector("#song-play-label").textContent === "Pause"'),
+            'The additive archive did not play');
+        const beforePreview = await evalJs('Number(document.querySelector("#song-seek").value)');
+        await evalJs(`document.querySelector('#tab-instruments').click();
+            const family = document.querySelector('#song-factory-family');
+            family.value = 'additive'; family.dispatchEvent(new Event('change'));
+            document.querySelector('#song-factory-preview').click();`);
+        await until(() => evalJs('document.querySelector("#song-factory-status").textContent === "Playing preview."'),
+            'The preset preview did not sound');
+        await until(() => evalJs('Number(document.querySelector("#song-seek").value) > ' + beforePreview), 'Preview interrupted the song');
+        assert.equal(await evalJs('document.querySelector("#song-play-label").textContent'), 'Pause');
+        await evalJs(`document.querySelector('#stop-btn').click();
+            document.querySelector('#song-factory-preset').value = 'Tidal Pad';
+            document.querySelector('#song-factory-use').click();`);
+        await until(() => evalJs('document.querySelector("#song-factory-status").textContent === "Applied Tidal Pad."'),
+            'A preset could not be applied to the additive archive');
+        await evalJs(`document.querySelector('#tab-editor').click(); document.querySelector('#song-undo').click();
+            document.querySelector('#play-btn').click();`);
+        await until(() => evalJs('document.querySelector("#song-play-label").textContent === "Pause"'),
+            'Undo did not restore the prior preset and playable archive');
+        assert.equal(await evalJs('document.querySelector("#status-errors").textContent'), '');
+        assert.equal(await evalJs('document.querySelector("#status-warnings").textContent'), '');
+        await evalJs('document.querySelector("#stop-btn").click()');
+        await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
+        await evalJs(`document.querySelector('#tab-instruments').click();
+            document.querySelector('#song-factory-bank summary').focus();`);
+        assert.ok(await evalJs(`document.activeElement === document.querySelector('#song-factory-bank summary')`),
+            'The mix disclosure must be focusable at phone width');
+        await send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', text: ' ', windowsVirtualKeyCode: 32 });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+        await until(() => evalJs(`document.querySelector('#song-factory-bank details').open`),
+            'Mix recipes did not open from the keyboard at phone width');
+        assert.ok(await evalJs(`[...document.querySelectorAll('#song-factory-bank button, #song-factory-bank select')]
+            .every(control => {
+                const rect = control.getBoundingClientRect();
+                return rect.width > 0 && rect.left >= 0 && rect.right <= window.innerWidth;
+            })`), 'The factory bank controls must fit on a phone');
+        await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+        console.log('Chrome verified factory filtering, independent preview, archive assignment, Undo, and phone-width keyboard access.');
+    }
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?configuration-test' });
     await until(() => evalJs('window.musicPlayAttached && document.querySelector("[aria-label=\'Edit roundedBass oscillator\']")'),
         'Inline configuration controls were not attached');

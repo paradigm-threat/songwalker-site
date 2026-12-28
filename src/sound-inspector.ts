@@ -50,7 +50,15 @@ export function mountSoundInspector(host: Host) {
     const initial = new Map<HTMLInputElement | HTMLSelectElement, string>();
 
     const waveform = document.createElement('select');
-    for (const type of ['triangle', 'sine', 'square', 'sawtooth']) waveform.add(new Option(type, type));
+    for (const type of ['triangle', 'sine', 'square', 'sawtooth', 'additive']) waveform.add(new Option(type, type));
+    const additiveOption = waveform.options[waveform.options.length - 1];
+    const advanced = document.createElement('details');
+    advanced.className = 'compact-disclosure sound-synthesis';
+    const advancedSummary = document.createElement('summary');
+    advancedSummary.textContent = 'Advanced synthesis';
+    const advancedFields = document.createElement('div');
+    advancedFields.className = 'sound-controls';
+    advanced.append(advancedSummary, advancedFields);
     const waveformLabel = document.createElement('label');
     waveformLabel.append('Waveform', waveform);
     controls.append(waveformLabel);
@@ -69,9 +77,42 @@ export function mountSoundInspector(host: Host) {
                 host.apply(context.source.changeInstrument(context.binding, spec.key, field.valueAsNumber), `${spec.label} updated.`);
             }
         };
-        controls.append(wrapper);
-        return [{ spec, field }];
+        ('advanced' in spec ? advancedFields : controls).append(wrapper);
+        return [{ spec, field, wrapper }];
     });
+
+    const partialLabel = document.createElement('label');
+    const partials = document.createElement('input');
+    partials.type = 'text';
+    partials.autocomplete = 'off';
+    partials.maxLength = 160;
+    partialLabel.append('Partial gains (comma separated)', partials);
+    advancedFields.append(partialLabel);
+    controls.append(advanced);
+
+    function partialValues() {
+        const values = partials.value.split(',').map(item => item.trim());
+        const gains = values.map(Number);
+        if (gains.length > 16 || values.some((value, i) => !value || !Number.isFinite(gains[i]) || gains[i] < 0 || gains[i] > 1)) {
+            partials.setCustomValidity('Enter one to sixteen comma-separated gains from 0 to 1.');
+            partials.reportValidity();
+            throw Error(partials.validationMessage);
+        }
+        return gains;
+    }
+    partials.oninput = () => partials.setCustomValidity('');
+    partials.onchange = () => {
+        if (host.inlineMode()) return;
+        const context = host.current();
+        if (context?.binding && partials.reportValidity()) {
+            try {
+                host.apply(context.source.changeInstrument(context.binding, 'partials', partialValues()), 'Harmonics updated.');
+            } catch (error) {
+                partials.setCustomValidity(String(error));
+                partials.reportValidity();
+            }
+        }
+    };
 
     const fx = effectFields.map(spec => {
         const { field, wrapper } = numberField(spec.label, spec.min, spec.max);
@@ -117,12 +158,21 @@ export function mountSoundInspector(host: Host) {
         if (editable && editable.size !== instrumentFields.length) {
             summary.textContent += ' · Edit computed fields in Code.';
         }
-        waveform.disabled = Boolean(editable && !editable.has('type'));
+        const additive = binding?.config.waveform === 'additive';
+        additiveOption.hidden = !additive;
+        waveform.disabled = additive || Boolean(editable && !editable.has('type'));
+        partialLabel.hidden = !additive;
+        partials.disabled = !additive || Boolean(editable && !editable.has('partials'));
+        partials.setCustomValidity('');
+        partials.value = binding?.config.partials?.join(', ') ?? '';
+        initial.set(partials, partials.value);
         waveform.title = waveform.disabled ? 'This expression is editable in Code.' : '';
         initial.set(waveform, waveform.value);
-        for (const { spec, field } of synthFields) {
-            field.value = String(binding?.config[spec.key] ?? spec.value);
-            field.disabled = Boolean(editable && !editable.has(spec.key));
+        for (const { spec, field, wrapper } of synthFields) {
+            const key = 'config' in spec ? spec.config : spec.key;
+            wrapper.hidden = spec.key === 'brightness' && !additive;
+            field.value = String(binding?.config[key] ?? spec.value);
+            field.disabled = wrapper.hidden || Boolean(editable && !editable.has(spec.key));
             field.title = field.disabled ? 'This expression is editable in Code.' : '';
             initial.set(field, field.value);
         }
@@ -152,13 +202,14 @@ export function mountSoundInspector(host: Host) {
         if (host.inlineMode() === 'kit') return kit.draftEdits();
         const context = host.current();
         if (!context?.binding) return [];
-        const values = new Map<InstrumentKey, string | number>();
+        const values = new Map<InstrumentKey, string | number | number[]>();
         if (!waveform.disabled && waveform.value !== initial.get(waveform)) values.set('type', waveform.value);
         for (const { spec, field } of synthFields) {
             if (field.disabled || field.value === initial.get(field)) continue;
             if (!field.reportValidity()) throw Error('Enter a valid value for ' + spec.label + '.');
             values.set(spec.key, field.valueAsNumber);
         }
+        if (!partials.disabled && partials.value !== initial.get(partials)) values.set('partials', partialValues());
         return context.source.configureOscillator(context.binding, values);
     }
 

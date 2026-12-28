@@ -1,9 +1,10 @@
+import { factoryArchiveAssets, mountSoundBank } from './sound-bank';
 import { mountArchiveSampleControls } from './archive-sample-controls';
-import { sourcePins, type SampleArchiveChange } from './archive-samples';
+import { writeArchive, sourcePins, type SampleArchiveChange } from './archive-samples';
 import { initWasm, core_version, SongPlayer, PresetLoader, PresetBrowser, setupFullscreen, SongPresetPreparation, openSongArchive, migrate_song_archive, migrate_song_source, convert_archive_timing, convert_song_timing, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback } from 'songwalker-js';
 import { LANGUAGE_ID, registerSongwalkerLanguage } from 'songwalker-js/monaco';
 import * as monaco from 'monaco-editor';
-import { beatText, DEFAULT_SONG, pitchName, type Inspection } from './song-edit';
+import { applyEdits, beatText, DEFAULT_SONG, pitchName, type Inspection } from './song-edit';
 import { mountSongWorkspace, type Snapshot } from './song-workspace';
 import { playbackOptions, type PlaybackTarget, type TrackCall } from './track-playback';
 import { enableRemoteNavigation } from './tv-navigation';
@@ -249,6 +250,7 @@ async function main() {
     if (statusVersionEl) statusVersionEl.textContent = `core v${core_version()}`;
 
     const player = new SongPlayer();
+    const auditionPlayer = new SongPlayer();
 
     // Register language and theme
     registerSongwalkerLanguage(monaco);
@@ -375,25 +377,31 @@ async function main() {
     // Listening gain is downstream of the song renderer. It does not affect exports.
     const volume = document.querySelector<HTMLInputElement>('#song-volume')!;
     const volumePreference = STORAGE_KEY + '_listening_volume';
-    let output: GainNode | undefined;
+    const outputs = new Map<SongPlayer, GainNode>();
     try {
         const loaded = localStorage.getItem(volumePreference);
         if (loaded !== null) volume.value = loaded;
     } catch { /* Session only. */ }
-    function configureOutput() {
-        const analyser = player.getAnalyser();
+    function configureOutput(target = player) {
+        const analyser = target.getAnalyser();
         if (!analyser) return;
         const context = analyser.context as AudioContext;
+        const level = volume.valueAsNumber / 100 * (target === auditionPlayer ? 0.42 : 1);
+        let output = outputs.get(target);
         if (!output) {
             output = context.createGain();
-            output.gain.value = volume.valueAsNumber / 100;
+            output.gain.value = level;
             analyser.disconnect(context.destination);
             analyser.connect(output).connect(context.destination);
+            outputs.set(target, output);
         } else {
-            output.gain.setTargetAtTime(volume.valueAsNumber / 100, context.currentTime, .025);
+            output.gain.setTargetAtTime(level, context.currentTime, 0.025);
         }
     }
-    volume.oninput = configureOutput;
+    volume.oninput = () => {
+        configureOutput();
+        configureOutput(auditionPlayer);
+    };
     volume.onchange = () => {
         try { localStorage.setItem(volumePreference, volume.value); } catch { /* Session only. */ }
     };
@@ -551,28 +559,46 @@ async function main() {
         return result.json;
     }
 
-    presetBrowser.onPresetPlay(async entry => {
-        const request = beginPreparation();
+    let pendingAudition: AbortController | undefined;
+    async function auditionPreset(reference: string, libraries?: PreparePresetOptions['libraries'],
+        signal?: AbortSignal, archive?: OpenSongArchive) {
+        pendingAudition?.abort();
+        const request = new AbortController();
+        pendingAudition = request;
+        const cancel = () => request.abort();
+        if (signal?.aborted) return '';
+        signal?.addEventListener('abort', cancel, { once: true });
+        auditionPlayer.stop();
         try {
-            await player.unlock();
-            configureOutput();
-            if (request.signal.aborted) return;
-            const reference = getPresetRefString(entry);
-            const json = await preparePresets([reference], request);
-            if (request.signal.aborted) return;
-            paused = false;
-            playingSource = '';
-            const previewSource = `
-const preview = loadPreset(${JSON.stringify(reference)});
-previewNotes();
-track previewNotes() {
-    track.instrument = preview;
-    C4 E4 G4 C5
-}`;
-            await player.playSource(previewSource, json);
+            await auditionPlayer.unlock();
+            configureOutput(auditionPlayer);
+            if (request.signal.aborted) return '';
+            if (!presetLoader.getAudioContext()) {
+                presetLoader.setAudioContext(new AudioContext({ sampleRate: player.sampleRate }));
+            }
+            const result = await preparation.prepare([reference], {
+                libraries, baseUrl: document.baseURI,
+                fallback: fallbackSelect.value as PresetLoadFallback,
+                ...archive?.assetOptions(request.signal),
+                signal: request.signal,
+            });
+            if (request.signal.aborted) return '';
+            await auditionPlayer.playSource(
+                `song.timing = "explicit"; const sound = loadPreset(${JSON.stringify(reference)});
+                preview(); track preview() { track.instrument = sound; C4*53@0.7 0.75 G4*49@0.85 1.25 }`,
+                result.json,
+            );
+            return result.substitutions.length ? 'Preview is using a fallback instrument.' : 'Playing preview.';
         } catch (error) {
-            if (!request.signal.aborted) showStatusError(String(error));
+            if (request.signal.aborted) return '';
+            throw error;
+        } finally {
+            signal?.removeEventListener('abort', cancel);
         }
+    }
+
+    presetBrowser.onPresetPlay(entry => {
+        void auditionPreset(getPresetRefString(entry)).catch(error => showStatusError(String(error)));
     });
 
     function updateMonitorControls() {
@@ -823,7 +849,7 @@ track previewNotes() {
     }
 
     // Packaged examples carry the samples used by the song.
-    const bundledExamples = new Set(['first-groove', 'sleep-choir']);
+    const bundledExamples = new Set(['first-groove', 'sleep-choir', ...(__SW_SOUND_BANK__?.archives ?? [])]);
     let exampleRequest = 0;
     async function loadExampleSong(slug: string, initial = false) {
         const request = ++exampleRequest;
@@ -885,6 +911,8 @@ track previewNotes() {
     function stop(commitRecording = true) {
         if (recorder.isBusy()) recorder.finish(commitRecording);
         pendingPreparation?.abort();
+        pendingAudition?.abort();
+        auditionPlayer.stop();
         clearStatusErrors();
         paused = false;
         playingSource = '';
@@ -955,18 +983,29 @@ track previewNotes() {
             const archive = openedArchive;
             if (!archive) return;
             const snapshot = workspace.playbackSnapshot();
-            stop();
-            const request = beginPreparation();
-            await player.unlock();
-            const json = await preparePresets([reference], request, snapshot.song.libraries, archive);
-            if (request.signal.aborted) return;
-            await player.playSource(
-                `samplePreview(loadPreset(${JSON.stringify(reference)}));\ntrack samplePreview(inst) { track.instrument = inst; C4*75@1 1 }`,
-                json,
-            );
+            await auditionPreset(reference, snapshot.song.libraries, undefined, archive);
         },
     });
     sampleControls.refresh();
+
+    if (__SW_SOUND_BANK__) mountSoundBank(__SW_SOUND_BANK__, {
+        preview: (library, name, signal) => auditionPreset(library.alias + '/' + name, [library], signal),
+        apply: async (library, name) => {
+            const archive = openedArchive;
+            if (!archive || archive.manifest.files.some(file => file.reference === library.index && file.sha256 === library.sha256)) {
+                return workspace.applyFactoryPreset(library, name);
+            }
+            const version = editVersion();
+            const edits = workspace.factoryPresetEdits(library, name);
+            const next = applyEdits(editor.getValue(), edits);
+            const assets = await factoryArchiveAssets(library);
+            if (version !== editVersion() || archive !== openedArchive) throw Error('The song changed. Choose the preset again.');
+            const bytes = writeArchive(next, archive, assets);
+            applySampleChange({ source: next, bytes, reference: library.alias + '/' + name });
+            return true;
+        },
+        mix: workspace.applyFactoryMix,
+    });
 
     function markCurrentDraftSaved(version: number) {
         if (editVersion() !== version) return;
@@ -1131,8 +1170,9 @@ track previewNotes() {
     // Display playback state + stop visualisers when done
     let bpmForSeek = 120;
     seek.addEventListener('change', () => {
-        player.seekToSeconds(seek.valueAsNumber * 60 / bpmForSeek);
-        if (!player.isPlaying) workspace.setPlayhead(seek.valueAsNumber);
+        void player.seekToSeconds(seek.valueAsNumber * 60 / bpmForSeek)
+            .then(() => { if (!player.isPlaying) workspace.setPlayhead(seek.valueAsNumber); })
+            .catch(error => showStatusError(String(error)));
     });
     let playheadFrame: number | undefined;
     function refreshPlayhead() {
