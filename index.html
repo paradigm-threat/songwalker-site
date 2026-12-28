@@ -546,7 +546,7 @@
             }
         }
     </style>
-  <script type="module" crossorigin src="/assets/main-BpnypvSW.js"></script>
+  <script type="module" crossorigin src="/assets/main-B8G9vQ43.js"></script>
   <link rel="modulepreload" crossorigin href="/assets/monaco-editor-cmCfzw9_.js">
   <link rel="stylesheet" crossorigin href="/assets/monaco-editor-lE0XZrts.css">
   <link rel="stylesheet" crossorigin href="/assets/main-Br8aoCp4.css">
@@ -566,7 +566,7 @@
 
     <main id="song-editor">
     <div class="toolbar">
-        <button id="play-btn" class="primary" title="Play (Ctrl+Enter)">Play</button>
+        <button id="play-btn" class="primary" title="Play song (Ctrl+Enter)">Play song</button>
         <button id="pause-btn" type="button" disabled>Pause</button>
         <button id="stop-btn" type="button">Stop</button>
         <button id="new-btn" type="button">New Song</button>
@@ -589,6 +589,7 @@
         </select>
         <button id="song-code-toggle" type="button" hidden aria-controls="song-code song-visual">Show Code</button>
         <label class="song-seek-label">Position <input id="song-seek" type="range" min="0" max="1" value="0" step="0.25" disabled></label>
+        <button id="song-play-from" type="button" disabled>Play from here</button>
         <span id="status">Ready</span>
     </div>
     <div class="workspace-drawers">
@@ -608,6 +609,12 @@
                         <option value="require-sample">Require the original sample</option>
                     </select>
                 </label>
+                <label>Track audition
+                    <select id="song-backing">
+                        <option value="solo">Selected track only</option>
+                        <option value="quieter">Quieter backing</option>
+                    </select>
+                </label>
                 <button id="song-migrate-open" type="button" hidden>Open converted copy</button>
                 <button id="song-migrate-download" type="button" hidden>Download converted copy</button>
                 <span id="song-migrate-status" role="status"></span>
@@ -622,6 +629,10 @@
             <button id="song-project-open" type="button" disabled>Open saved song</button>
             <p id="song-project-status" role="status"></p>
         </div>
+    </details>
+    <details class="song-library">
+        <summary>Mute instruments</summary>
+        <div id="song-monitor-instruments" class="roll-tools" role="group" aria-label="Instrument mutes"></div>
     </details>
     </div>
     <div class="editor-wrapper">
@@ -669,6 +680,12 @@
                         <button id="song-clip-earlier" type="button" disabled>Move phrase earlier</button>
                         <button id="song-clip-later" type="button" disabled>Move phrase later</button>
                     </div>
+                </div>
+                <div class="roll-tools">
+                    <button id="song-audition" type="button" disabled>Audition track</button>
+                    <button id="song-play-call" type="button" disabled>Play call</button>
+                    <button id="song-loop-call" type="button" aria-pressed="false" disabled>Loop call</button>
+                    <span id="song-monitor-status" role="status"></span>
                 </div>
                 <div class="roll-tools">
                     <button id="song-add" type="button">Add note</button>
