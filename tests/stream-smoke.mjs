@@ -113,6 +113,11 @@ try {
       track.tuningPitch = 432;
       tone(Oscillator({type: 'sine', attack: swell, release: 2, gain: 0.5}));
       track tone(inst) { track.instrument = inst; [A3, C#4]*6@4 4 }`;
+    const trackerSong = `const bass = Oscillator({type:'sine'});
+      const keys = Oscillator({type:'triangle'});
+      bassline(); lead();
+      track bassline() { track.instrument = bass; [C3, G3]@0.5 1; E3@0.5 1 }
+      track lead() { track.instrument = keys; C5@0.5 1 }`;
     const recordingSong = 'track.beatsPerMinute = 120; verse(); track verse() { track.instrument = "sine"; C4@1 4 E4@1 4 }';
     const denseSong = Array.from({ length: 360 }, () => 'phrase() 4;').join('\n') +
         '\ntrack phrase() { track.instrument = "sine"; A4@0.4 1 G4@0.4 1 F4@0.4 1 E4@0.4 1 }';
@@ -131,6 +136,7 @@ try {
               else if (location.search === '?sample-new') localStorage.removeItem(${storageKey});
               else if (location.search === '?drag-test') localStorage.setItem(${storageKey}, ${JSON.stringify(denseSong)});
               else if (location.search === '?completion-test') localStorage.setItem(${storageKey}, 'track.no');
+              else if (location.search === '?tracker-test') localStorage.setItem(${storageKey}, ${JSON.stringify(trackerSong)});
               else if (location.search === '?recording-test') localStorage.setItem(${storageKey}, ${JSON.stringify(recordingSong)});
               else if (location.search === '?audition-test') localStorage.setItem(${storageKey}, ${JSON.stringify(auditionSong)});
               else localStorage.setItem(${storageKey}, ${JSON.stringify(source)});
@@ -204,6 +210,51 @@ try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
     assert.equal(await panelWidth(), pointerWidth + 1);
 
+    await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?tracker-test' });
+    await until(() => evalJs('window.musicPlayAttached'), 'The editor did not initialize for Tracker entry');
+    await evalJs(`(() => {
+        const view = document.querySelector('#song-view');
+        view.value = 'tracker';
+        view.dispatchEvent(new Event('change'));
+        const step = document.querySelector('#tracker-step');
+        step.value = '0';
+        document.querySelector('#tracker-edit').click();
+    })()`);
+    assert.deepEqual(await evalJs(`[...document.querySelectorAll('#tracker-grid th[data-instrument]')].map(el => el.textContent)`), ['bass', 'keys']);
+    const cellText = () => evalJs(`document.querySelector('#tracker-grid tbody td[data-instrument="const:bass"]')?.textContent`);
+    assert.match(await cellText(), /C-3.*G-3/);
+    const trackerKeys = async (type, key, code, keyCode) =>
+        send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: keyCode });
+    await trackerKeys('rawKeyDown', 'q', 'KeyQ', 81);
+    assert.match(await cellText(), /C-3.*G-3/, 'A held note must leave the old chord until release');
+    await trackerKeys('keyUp', 'q', 'KeyQ', 81);
+    await until(async () => /C-4/.test(await cellText()) && !(await cellText()).includes('G-3'), 'One note did not replace the old chord');
+    await trackerKeys('rawKeyDown', 'q', 'KeyQ', 81);
+    await trackerKeys('rawKeyDown', 'e', 'KeyE', 69);
+    await trackerKeys('keyUp', 'q', 'KeyQ', 81);
+    await trackerKeys('keyUp', 'e', 'KeyE', 69);
+    await until(async () => (await cellText()).includes(' + '), 'Two overlapping keys did not enter one chord');
+    assert.equal(await evalJs(`document.querySelector('#tracker-grid tbody td[data-instrument="const:keys"]')?.textContent.includes('C-5')`), true);
+    await evalJs('document.querySelector("#tracker-cell-details").open = true');
+    await until(() => evalJs('document.querySelector("#tracker-cell-note").options.length === 2'), 'Chord details did not list each note');
+    await evalJs('document.querySelector("#song-undo").click()');
+    await until(async () => !(await cellText()).includes(' + '), 'One undo did not restore single-note entry');
+    await evalJs(`(() => {
+        const port = {id: 'step', name: 'Step controller', state: 'connected', type: 'input'};
+        Object.defineProperty(navigator, 'requestMIDIAccess', {value: async () => ({inputs: new Map([['step', port]])})});
+        window.sendStepMidi = data => port.onmidimessage({data, timeStamp: performance.now()});
+        document.querySelector('#song-midi-connect').click();
+    })()`);
+    await until(() => evalJs('Boolean(document.querySelector("#song-midi-input option[value=step]"))'), 'MIDI step input did not connect');
+    await evalJs(`document.querySelector('#song-midi-input').value = 'step';
+        const toggle = document.querySelector('#tracker-edit');
+        if (toggle.getAttribute('aria-pressed') === 'true') toggle.click();
+        toggle.click();
+        window.sendStepMidi([144, 61, 90]); window.sendStepMidi([144, 66, 102]);
+        window.sendStepMidi([128, 61, 0]); window.sendStepMidi([128, 66, 0]);`);
+    await until(async () => /C#4.*F#4/.test(await cellText()), 'MIDI chord did not replace the complete selected cell');
+    console.log('Chrome verified instrument columns, whole-cell replacement, keyboard and MIDI chords, details, and Undo.');
+
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?recording-test' });
     await until(() => evalJs('window.musicPlayAttached'), 'The editor did not initialize for recording');
     assert.equal(await tabsAboveTransport(), true, 'Workspace tabs must appear above playback on desktop');
@@ -247,7 +298,9 @@ try {
     await evalJs(`window.sendTestMidi([0x90, 65, 72]); window.sendTestMidi([0x90, 69, 93]);
         window.sendTestMidi([0xb0, 64, 127]); window.sendTestMidi([0x80, 65, 0]); window.sendTestMidi([0x90, 69, 0]);`);
     assert.equal(await evalJs(`localStorage.getItem(${storageKey})`), recordingSong, 'MIDI sustain must leave a take provisional');
-    await sleep(100);
+    const beforePedalRelease = await evalJs('Number(document.querySelector("#song-seek").value)');
+    await until(() => evalJs('Number(document.querySelector("#song-seek").value) >= ' + (beforePedalRelease + 0.25)),
+        'Playback did not advance while the sustain pedal was held');
     await evalJs(`window.sendTestMidi([0xb0, 64, 0]); document.querySelector('#stop-btn').click()`);
     const midiSaved = await evalJs(`localStorage.getItem(${storageKey})`);
     assert.match(midiSaved, /F4\*72@0\.[1-9]/);
@@ -660,7 +713,7 @@ try {
     assert.match(await evalJs('document.querySelector(".piano-roll-note[data-code-cursor]")?.getAttribute("aria-label")'), /F4, beat 9.5/);
     assert.equal(await evalJs('document.querySelector("#song-seek").value'), seekBeforeCaret);
     await evalJs(`const mode = document.querySelector('#song-view'); mode.value = 'tracker'; mode.dispatchEvent(new Event('change'));`);
-    assert.match(await evalJs('document.querySelector("#tracker-grid td[data-code-cursor]")?.getAttribute("aria-label")'), /Beat 9.5, section\/melody, Note/);
+    assert.match(await evalJs('document.querySelector("#tracker-grid td[data-code-cursor]")?.getAttribute("aria-label")'), /Beat 9.5, glassLead, F4/);
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 });

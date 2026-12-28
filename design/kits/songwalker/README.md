@@ -8,7 +8,7 @@ Use the [track editor board](boards/track-editor.svg) and the [workspace states]
 | --- | --- |
 | Workspace | Editor, Song Library, Saved Songs, Instruments and Effects, and Settings. Workspace tabs sit above the shared transport, which stays visible across tabs. Position and listening volume sit together. |
 | Arrange | The song timeline shows when each track function is called. Expand a parent to see its child calls. Selecting a call focuses the view. Copy call copies its source. Make Unique duplicates and retargets the selected call path. |
-| Tracker | Compact rows with a numbered beat grid and Note, Inst, Vel, Gate fields for each track. Opening from Arrange shows the whole song at the selected position and highlights that track. The playback row, edit cursor, and provisional recording have distinct states. |
+| Tracker | Vertical beats and one column per instrument. A cell shows a note or compact chord with length when it differs from the next onset. Open cell details for pitch, length, velocity, and source. Opening from Arrange retains the song position and highlights the instrument. |
 | Piano Roll and Event List | Piano Roll shows pitch and duration. Event List gives explicit beat, length and velocity values, including off-grid notes. Both use the same compiled song and source edit history. |
 | Instruments and Effects | A dedicated tab shows the resolved instrument, its uses, sampler controls, and song-wide effects. Editing updates the shared instrument. Duplication is explicit. |
 | Code | Resizable beside the visual panel on wide layouts. Narrow screens show the visual panel with a Code switch. Selecting a loop-produced note opens its shared source. |

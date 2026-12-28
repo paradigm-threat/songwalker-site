@@ -8,6 +8,7 @@ type Host = {
     tempo: () => number;
     commit: (target: Target, take: TimedNote[], shared: boolean) => boolean;
     keyPitch: (code: string) => number | undefined;
+    stepInput: (key: string, pitch: number, velocity: number, down: boolean) => boolean;
     monitor: (pitch: number, velocity: number, on: boolean, target?: Target) => void;
     preview: (target: Target | undefined, take: TimedNote[]) => void;
     recording: (active: boolean) => void;
@@ -238,6 +239,8 @@ export function mountMidiRecorder(host: Host) {
                 const key = group + ':' + pitch;
                 const at = event.timeStamp || performance.now();
                 const type = command & 240;
+                if (!active && !pending && (type === 144 || type === 128)
+                    && host.stepInput(key, pitch, velocity, type === 144 && velocity > 0)) return;
                 if (type === 144 && velocity > 0) noteOn(key, group, pitch, velocity, at);
                 else if (type === 128 || type === 144) noteOff(key, pitch, at);
                 else if (type === 176 && pitch === 64) pedal(group, velocity >= 64, at);

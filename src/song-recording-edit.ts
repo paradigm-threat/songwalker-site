@@ -1,12 +1,14 @@
 import { beatText, midiPitch, pitchName, plottedNotes, tracksOf, type Edit, type Inspection, type Placement } from './song-edit.ts';
 
 export type TimedNote = { beat: number; pitch: number; velocity: number; length: number };
-export type RecordingTarget = { track: string; placement: number };
+export type RecordingTarget = { track: string; placement: number; instrument?: string };
 
 const recordingMarker = '    // Recorded notes';
+const trackerMarker = '    // Tracker notes';
 
-function formatRecording(name: string, start: number, notes: readonly TimedNote[]) {
-    const lines: string[] = [recordingMarker];
+function formatRecording(name: string, start: number, notes: readonly TimedNote[], trackerInstrument?: string) {
+    const lines: string[] = [trackerInstrument === undefined ? recordingMarker : trackerMarker];
+    if (trackerInstrument) lines.push('    track.instrument = ' + trackerInstrument + ';');
     let time = start;
     for (const note of [...notes].sort((a, b) => a.beat - b.beat)) {
         const wait = note.beat - time;
@@ -23,16 +25,15 @@ ${lines.join('\n')}
 }
 
 export function recordedTrackNames(song: Inspection, source: string, offset: (byte: number) => number) {
-    return new Set(tracksOf(song).filter(track =>
-        source.slice(offset(track.span_start), offset(track.span_end))
-            .startsWith(`track ${track.name}() {
-${recordingMarker}
-`),
-    ).map(track => track.name));
+    return new Set(tracksOf(song).filter(track => {
+        const definition = source.slice(offset(track.span_start), offset(track.span_end));
+        return [recordingMarker, trackerMarker].some(marker =>
+            definition.startsWith('track ' + track.name + '() {\n' + marker + '\n'));
+    }).map(track => track.name));
 }
 
 export function recordNotes(source: string, song: Inspection, offset: (byte: number) => number,
-    target: RecordingTarget, notes: readonly TimedNote[]): Edit[] {
+    target: RecordingTarget, notes: readonly TimedNote[], tracker?: { instrument: string; wait?: number }): Edit[] {
     const call = song.placements[target.placement];
     const definitions = tracksOf(song);
     const definition = definitions.find(track => track.name === target.track);
@@ -42,8 +43,9 @@ export function recordNotes(source: string, song: Inspection, offset: (byte: num
     if (!notes.length || notes.length > 2048) throw Error('Record between 1 and 2,048 notes in one pass.');
 
     const recorded = recordedTrackNames(song, source, offset);
-    const priorIndex = song.placements.findIndex(placement =>
-        placement.parent === target.placement && placement.beat === call.beat && recorded.has(placement.track));
+    const priorIndex = tracker?.wait ? -1 : song.placements.findIndex(placement =>
+        placement.parent === target.placement && placement.beat === call.beat &&
+        (tracker ? placement.track.startsWith(definition.name + '_notes') : recorded.has(placement.track)));
     if (priorIndex !== -1) {
         const child = song.placements[priorIndex];
         const previous = definitions.find(track => track.name === child.track)!;
@@ -52,8 +54,8 @@ export function recordNotes(source: string, song: Inspection, offset: (byte: num
             beat: note.time, pitch: midiPitch(note.pitch), velocity: note.velocity, length: note.gate,
         }));
         // Preserve hand-written code and comments if the author changed the recording function.
-        if (source.slice(start, end) === formatRecording(child.track, call.beat, original)) {
-            return [{ start, end, text: formatRecording(child.track, call.beat, [...original, ...notes]) }];
+        if (source.slice(start, end) === formatRecording(child.track, call.beat, original, tracker?.instrument)) {
+            return [{ start, end, text: formatRecording(child.track, call.beat, [...original, ...notes], tracker?.instrument) }];
         }
     }
     const brace = offset(definition.span_end) - 1;
@@ -63,18 +65,16 @@ export function recordNotes(source: string, song: Inspection, offset: (byte: num
     if (insertion > brace || source[brace] !== '}') throw Error('Choose an editable track entry in Code.');
 
     const trackNames = new Set(definitions.map(track => track.name));
-    const base = definition.name + '_recorded';
+    const base = definition.name + (tracker ? '_notes' : '_recorded');
     let name = base;
     for (let index = 2; trackNames.has(name); index++) name = base + '_' + index;
-    // The child waits on its own clock and inherits the caller’s current instrument.
+    // Keep the original body clock and instrument separate from the child notes.
+    const wait = tracker?.wait ?? 0;
+    const padding = wait ? beatText(wait) + '\n    ' : '';
     return [
-        { start: insertion, end: insertion, text: `
-    ${name}();
-    ` },
-        { start: source.length, end: source.length, text: `
-
-${formatRecording(name, call.beat, notes)}
-` },
+        { start: insertion, end: insertion, text: '\n    ' + name + '();\n    ' + padding },
+        { start: source.length, end: source.length,
+            text: '\n\n' + formatRecording(name, call.beat - wait, notes, tracker?.instrument) + '\n' },
     ];
 }
 
@@ -125,6 +125,10 @@ export function validateOverdub(before: Inspection, after: Inspection, target: R
         if (parent === undefined || after.placements[parent].track !== target.track ||
             (copies.length === 1 && occurrenceKey(after.placements[parent], after) !== lane)) {
             throw Error('This edit would change another part of the song.');
+        }
+        const instrument = after.instruments[after.origins[index]?.instrument ?? 0]?.key;
+        if (target.instrument && target.instrument !== instrument) {
+            throw Error('These recorded notes would play a different instrument. Select the instrument in Code.');
         }
         const extra = key(event.time, note.pitch, note.gate, note.velocity);
         const remaining = added.get(extra) ?? 0;

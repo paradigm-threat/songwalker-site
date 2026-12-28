@@ -7,14 +7,17 @@ export type Expression = {
     FunctionCall?: { function: string; args: Expression[] };
     ObjectLit?: Array<[string, Expression]>;
 };
-export type Call = Span & { name: string; args: Expression[] };
+export type Duration = { Beats?: number; Inverse?: number; Fraction?: [number, number]; Dots?: number };
+export type Call = Span & {
+    name: string; args: Expression[]; step?: Duration; play_duration?: Duration;
+};
 export type Declaration = Span & { name: string; value: Expression };
 export type Statement = {
     TrackDef?: Track;
     TrackCall?: Call;
-    NoteEvent?: Span;
-    Chord?: Span;
-    Rest?: Span;
+    NoteEvent?: Span & { step_duration?: Duration };
+    Chord?: Span & { step_duration?: Duration };
+    Rest?: Span & { duration: Duration };
     Assignment?: Assignment;
     ConstDecl?: Declaration;
     ForLoop?: Span & { body: Statement[] };
