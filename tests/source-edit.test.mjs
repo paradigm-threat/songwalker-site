@@ -12,18 +12,46 @@ import { arrangeLanes } from '../src/arrangement.ts';
 import { playbackOptions, trackCalls } from '../src/track-playback.ts';
 import test from 'node:test';
 import {
-    applyEdits, codeLocationAt, DEFAULT_SONG, makeUnique, movePlacement, noteEdit, plottedNotes, removeNote, sourceOffsets,
+    applyEdits, codeLocationAt, DEFAULT_SONG, displayBeat, displayNoteName, makeUnique, movePlacement, noteEdit, plottedNotes, removeNote, sourceOffsets,
 } from '../src/song-edit.ts';
 
 import { recordedTrackNames, recordNotes, validateOverdub } from '../src/song-recording-edit.ts';
 import { impliedTrackerGates, planTrackerEdit, validateTrackerEdit } from '../src/tracker-edit.ts';
 import { instrumentKey, trackerCallAt, trackerColumns } from '../src/tracker-columns.ts';
+import { trackerRows } from '../src/tracker-rows.ts';
 
 const engine = process.env.SONGWALKER_JS_DIST
     ? pathToFileURL(resolve(process.env.SONGWALKER_JS_DIST, 'index.js'))
     : new URL('../node_modules/songwalker-js/dist/index.js', import.meta.url);
 const { inspect_song, initWasm, SongDocument, SongStream, PresetLoader, SongPresetPreparation, openSongArchive } = await import(engine);
 await initWasm({ module_or_path: await readFile(new URL('wasm/songwalker_core_bg.wasm', engine)) });
+
+test('beat and pitch labels use fractions and standard note names without changing the score', () => {
+    assert.deepEqual([9, 9.25, 9.5, 9.75, 9 + 1 / 3].map(displayBeat), ['9', '9¼', '9½', '9¾', '9⅓']);
+    assert.equal(displayBeat(9 + 1 / 16), '9 1⁄16');
+    assert.equal(displayBeat(9.333333), '9⅓');
+    assert.equal(displayBeat(9.333334), '9.333334');
+    assert.equal(displayBeat(9.1791), '9.1791');
+    const notes = plottedNotes(inspect_song('song.timing = "explicit"; part(); track part() { D2@0.5 0.25 F#2@0.5 1 C-1@1 1 }'));
+    assert.deepEqual(notes.map(displayNoteName), ['D2', 'F#2', 'C-1']);
+    assert.deepEqual(notes.map(note => note.time), [0, 0.25, 1.25]);
+});
+
+test('continuous Tracker rows address regular and off-grid beats across the old page boundary', () => {
+    const rows = trackerRows(16, 4, [0.19, 7.91, 7.91, 8, 8.125, -1, 16]);
+    assert.equal(rows.length, 67);
+    assert.equal(rows.rowAtOrAfter(8), 34);
+    assert.equal(rows.beatAt(33), 7.91);
+    assert.equal(rows.beatAt(35), 8.125);
+    assert.equal(rows.rowAtOrAfter(8.13), 36);
+    assert.equal(rows.beatAt(rows.length - 1), 15.75);
+    const triplets = trackerRows(16, 12, [1 / 12, 8 + 1 / 12]);
+    assert.equal(triplets.length, 192);
+    assert.equal(triplets.rowAtOrAfter(8 + 1 / 12), 97);
+    const long = trackerRows(1_000_000, 16, [1234.187505]);
+    assert.equal(long.length, 16_000_001);
+    assert.equal(long.beatAt(long.length - 1), 999999.9375);
+});
 
 test('release examples pin only their verified sampler files and reject changed bytes', async t => {
     const directory = await mkdtemp(join(tmpdir(), 'songwalker-release-catalog-'));

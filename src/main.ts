@@ -47,8 +47,8 @@ function loadSource(): string | null {
     try { return localStorage.getItem(STORAGE_KEY); } catch { return null; }
 }
 
-function saveSource(source: string): void {
-    try { localStorage.setItem(STORAGE_KEY, source); } catch { /* File save is still available. */ }
+function saveSource(source: string): boolean {
+    try { localStorage.setItem(STORAGE_KEY, source); return true; } catch { return false; }
 }
 
 // ── File API helpers ─────────────────────────────────────
@@ -82,7 +82,7 @@ async function openFile(): Promise<File | null> {
     }
 }
 
-async function saveFile(source: string | ArrayBuffer, name: string): Promise<void> {
+async function saveFile(source: string | ArrayBuffer, name: string): Promise<boolean> {
     const mime = typeof source === 'string' ? 'text/plain' : 'application/octet-stream';
     const extension = name.slice(name.lastIndexOf('.'));
     if (hasFileSystemAccess()) {
@@ -96,6 +96,7 @@ async function saveFile(source: string | ArrayBuffer, name: string): Promise<voi
             await writable.close();
         } catch (error) {
             if (!(error instanceof DOMException && error.name === 'AbortError')) throw error;
+            return false;
         }
     } else {
         const blob = new Blob([source], { type: mime });
@@ -106,6 +107,7 @@ async function saveFile(source: string | ArrayBuffer, name: string): Promise<voi
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
+    return true;
 }
 
 // ── Error location markers ───────────────────────────────
@@ -234,7 +236,10 @@ async function main() {
         const statusErrorsEl = document.getElementById('status-errors');
         if (statusErrorsEl) statusErrorsEl.textContent = msg;
         const statusEl = document.getElementById('status');
-        if (statusEl) statusEl.textContent = 'WASM Error';
+        if (statusEl) {
+            statusEl.removeAttribute('data-idle');
+            statusEl.textContent = 'WASM Error';
+        }
         console.error('[SongWalker] WASM init failed:', err);
         return; // can't continue without WASM
     }
@@ -339,6 +344,13 @@ async function main() {
     workspace.restoreFolding();
     enableRemoteNavigation();
 
+    const draftStatus = document.getElementById('song-draft-status')!;
+    const editVersion = () => editor.getModel()!.getAlternativeVersionId();
+    let savedArchiveVersion: number | undefined;
+    function updateDraftStatus(message: string) {
+        if (draftStatus.textContent !== message) draftStatus.textContent = message;
+    }
+
     // Auto-save on change
     editor.onDidChangeModelContent(() => {
         const source = editor.getValue();
@@ -353,7 +365,11 @@ async function main() {
                 saveBtn.textContent = openedArchive ? 'Download .swa' : 'Export .sw';
             }
         }
-        if (!openedArchive) saveSource(source);
+        if (openedArchive) {
+            updateDraftStatus(editVersion() === savedArchiveVersion ? '' : 'Unsaved archive changes');
+        } else {
+            updateDraftStatus(saveSource(source) ? '' : 'Draft could not be saved on this device');
+        }
     });
 
     // Listening gain is downstream of the song renderer. It does not affect exports.
@@ -387,7 +403,7 @@ async function main() {
     const playBtn = document.getElementById('play-btn')!;
     const stopBtn = document.getElementById('stop-btn')!;
     const seek = document.getElementById('song-seek') as HTMLInputElement;
-    const pauseBtn = document.getElementById('pause-btn') as HTMLButtonElement;
+    const playLabel = document.getElementById('song-play-label')!;
     const openBtn = document.getElementById('open-btn')!;
     const saveBtn = document.getElementById('save-btn')!;
     const exportBtn = document.getElementById('export-btn')!;
@@ -495,6 +511,12 @@ async function main() {
     const callBtn = document.querySelector<HTMLButtonElement>('#song-play-call')!;
     const loopBtn = document.querySelector<HTMLButtonElement>('#song-loop-call')!;
     const fromBtn = document.querySelector<HTMLButtonElement>('#song-play-from')!;
+    const fullMixBtn = document.querySelector<HTMLButtonElement>('#song-play-full')!;
+    const playbackOptionsMenu = fromBtn.closest('details')!;
+    function closePlaybackOptions() {
+        if (playbackOptionsMenu.contains(document.activeElement)) playbackOptionsMenu.querySelector('summary')?.focus();
+        playbackOptionsMenu.open = false;
+    }
     const backingSetting = 'songwalker_audition_backing';
     try { if (localStorage.getItem(backingSetting) === 'quieter') backing.value = 'quieter'; } catch { /* Session only. */ }
     const dependencyKey = (snapshot: Snapshot) => JSON.stringify([snapshot.song.required_presets, snapshot.song.libraries, snapshot.song.kit_bindings]);
@@ -559,6 +581,9 @@ track previewNotes() {
         auditionBtn.disabled = callBtn.disabled = loopBtn.disabled = !usable;
         fromBtn.disabled = !hasSong;
         const target = activeTarget;
+        const isolated = target?.mode === 'audition' || Boolean(target && 'audition' in target && target.audition);
+        if (!isolated && document.activeElement === fullMixBtn) closePlaybackOptions();
+        fullMixBtn.hidden = !isolated;
         loopBtn.setAttribute('aria-pressed', String(target?.mode === 'loop' && selectedCall?.lane === target.call.lane &&
             selectedCall?.occurrence === target.call.occurrence));
         if (!target || target.mode === 'song') {
@@ -804,6 +829,7 @@ track previewNotes() {
         const request = ++exampleRequest;
         const initialRevision = editor.getModel()?.getVersionId();
         try {
+            statusEl.removeAttribute('data-idle');
             statusEl.textContent = `Loading ${slug}…`;
             const archive = bundledExamples.has(slug);
             const url = new URL(`songs/${slug}.${archive ? 'swa' : 'sw'}`, document.baseURI);
@@ -818,10 +844,12 @@ track previewNotes() {
                 if (request === exampleRequest) replaceSource(source);
             }
             if (request !== exampleRequest) return;
+            statusEl.setAttribute('data-idle', '');
             statusEl.textContent = 'Ready';
             clearStatusErrors();
         } catch (e) {
             if (request !== exampleRequest) return;
+            statusEl.setAttribute('data-idle', '');
             statusEl.textContent = 'Ready';
             showStatusError(String(e));
         }
@@ -871,6 +899,7 @@ track previewNotes() {
 
     function replaceSource(source: string, archive?: OpenSongArchive, bytes?: Uint8Array) {
         workspace.closeConfiguration();
+        workspace.resetTracker();
         stop(false);
         muted.clear();
         instrumentControlsKey = '';
@@ -889,6 +918,8 @@ track previewNotes() {
             editor.executeEdits('songwalker-open', [{ range: model.getFullModelRange(), text: source }]);
             editor.pushUndoStop();
         }
+        savedArchiveVersion = archive ? editVersion() : undefined;
+        if (archive) updateDraftStatus('');
         workspace.refresh();
         workspace.restoreFolding();
         sampleControls?.reset();
@@ -937,26 +968,56 @@ track previewNotes() {
     });
     sampleControls.refresh();
 
+    function markCurrentDraftSaved(version: number) {
+        if (editVersion() !== version) return;
+        if (openedArchive) savedArchiveVersion = version;
+        updateDraftStatus('');
+    }
+
     mountLocalLibrary(
-        () => openedArchive ? { archive: openedArchive.save(editor.getValue()) } : { source: editor.getValue() },
-        saved => 'archive' in saved ? openArchive(saved.archive, saved.name) : openSource(saved.source, saved.name),
+        () => {
+            const version = editVersion();
+            const source = editor.getValue();
+            return { content: openedArchive ? { archive: openedArchive.save(source) } : { source },
+                persisted: () => markCurrentDraftSaved(version) };
+        },
+        saved => {
+            const opened = 'archive' in saved ? openArchive(saved.archive, saved.name) : openSource(saved.source, saved.name);
+            if (opened) showTab('editor', true);
+            return opened;
+        },
     );
 
+    function updatePlayControl(playing = player.isPlaying) {
+        playBtn.toggleAttribute('data-playing', playing);
+        playLabel.textContent = playing ? 'Pause' : paused ? 'Resume' : 'Play';
+    }
+
     playBtn.addEventListener('click', () => {
-        if (paused && editor.getValue() === playingSource) {
-            const snapshot = workspace.playbackSnapshot();
+        if (player.isPlaying) {
+            paused = true;
+            player.pause();
+        } else if (paused && editor.getValue() === playingSource) {
             paused = false;
             player.resume().then(() => {
-                if (snapshot.source === snapshot.playbackSource) highlighter.start();
-            }).catch(error => showStatusError(String(error)));
-        } else if (activeTarget && player.isPlaying) {
-            const beat = player.getCurrentBeat();
-            const target = activeTarget;
-            void compileAndPlay(target.mode === 'loop' || target.mode === 'call'
-                ? { ...target, audition: false } : { mode: 'song' }, beat);
+                if (activeSnapshot && activeSnapshot.source === activeSnapshot.playbackSource) highlighter.start();
+            }).catch(error => {
+                stop();
+                showStatusError(String(error));
+            });
         } else void compileAndPlay();
     });
-    fromBtn.addEventListener('click', () => void compileAndPlay(activeTarget ?? { mode: 'song' }, seek.valueAsNumber));
+    fromBtn.addEventListener('click', () => {
+        closePlaybackOptions();
+        void compileAndPlay(activeTarget ?? { mode: 'song' }, seek.valueAsNumber);
+    });
+    fullMixBtn.addEventListener('click', () => {
+        closePlaybackOptions();
+        const beat = player.getCurrentBeat();
+        const target = activeTarget;
+        void compileAndPlay(target?.mode === 'loop' || target?.mode === 'call'
+            ? { ...target, audition: false } : { mode: 'song' }, beat);
+    });
     auditionBtn.addEventListener('click', () => {
         if (!selectedCall) return;
         const target = activeTarget;
@@ -974,8 +1035,10 @@ track previewNotes() {
     }
     callBtn.addEventListener('click', () => playCall('call'));
     loopBtn.addEventListener('click', () => playCall('loop'));
-    pauseBtn.addEventListener('click', () => { paused = true; player.pause(); });
-    document.getElementById('new-btn')!.addEventListener('click', () => replaceSource(DEFAULT_SONG));
+    document.getElementById('new-btn')!.addEventListener('click', () => {
+        replaceSource(DEFAULT_SONG);
+        showTab('editor', true);
+    });
     stopBtn.addEventListener('click', () => stop());
 
     openBtn.addEventListener('click', async () => {
@@ -984,8 +1047,8 @@ track previewNotes() {
             const file = await openFile();
             if (!file) return;
             const contents = await readSongFile(file);
-            if (typeof contents === 'string') openSource(contents, file.name);
-            else openArchive(contents, file.name);
+            const opened = typeof contents === 'string' ? openSource(contents, file.name) : openArchive(contents, file.name);
+            if (opened) showTab('editor', true);
         } catch (error) {
             showStatusError(String(error));
         }
@@ -1021,9 +1084,11 @@ track previewNotes() {
         ++exampleRequest;
         try {
             const { contents } = convertedCopy;
-            if (typeof contents === 'string') replaceSource(contents);
-            else openArchive(contents);
-            migrationStatus.textContent = 'Opened the converted copy.';
+            const opened = typeof contents === 'string' ? openSource(contents, convertedCopy.name) : openArchive(contents);
+            if (opened) {
+                migrationStatus.textContent = 'Opened the converted copy.';
+                showTab('editor', true);
+            }
         } catch (error) {
             migrationStatus.textContent = 'Could not open the converted copy. ' + String(error);
         }
@@ -1038,8 +1103,11 @@ track previewNotes() {
     saveBtn.addEventListener('click', async () => {
         try {
             const source = editor.getValue();
-            if (openedArchive) await saveFile(openedArchive.save(source).slice().buffer, 'song.swa');
-            else await saveFile(source, 'song.sw');
+            const version = editVersion();
+            const saved = openedArchive
+                ? await saveFile(openedArchive.save(source).slice().buffer, 'song.swa')
+                : await saveFile(source, 'song.sw');
+            if (saved) markCurrentDraftSaved(version);
         } catch (error) {
             showStatusError(String(error));
         }
@@ -1077,8 +1145,7 @@ track previewNotes() {
     }
     player.onState((state) => {
         recorder.tick(performance.now());
-        playBtn.textContent = paused ? 'Resume' : 'Play song';
-        pauseBtn.disabled = !state.playing;
+        updatePlayControl(state.playing);
         bpmForSeek = state.bpm;
         seek.disabled = state.totalBeats <= 0 && (latestSong?.score.total_beats ?? 0) <= 0;
         seek.max = String(Math.max(.25, state.totalBeats || (latestSong?.score.total_beats ?? 0)));
@@ -1094,6 +1161,7 @@ track previewNotes() {
             playheadFrame = undefined;
             workspace.setPlayhead(paused && editor.getValue() === playingSource ? state.currentBeat : -1);
         }
+        statusEl.toggleAttribute('data-idle', !state.playing && !paused);
         if (state.playing) {
             statusEl.textContent = `▶ ${state.currentBeat.toFixed(1)} / ${state.totalBeats.toFixed(1)}  @${state.bpm} BPM`;
         } else {

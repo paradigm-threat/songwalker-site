@@ -12,7 +12,7 @@ import { planTrackerEdit, validateTrackerEdit } from './tracker-edit';
 import { instrumentKey, trackerAlias, trackerCallAt, trackerColumns, type TrackerColumn } from './tracker-columns';
 import { recordedTrackNames, recordNotes, validateOverdub, type RecordingTarget, type TimedNote } from './song-recording-edit';
 import {
-    addNote, applyEdits, beatText, codeLocationAt, insertPhrase, makeUnique, midiPitch, movePlacement, noteEdit,
+    addNote, applyEdits, beatText, codeLocationAt, displayBeat, displayNoteName, insertPhrase, makeUnique, midiPitch, movePlacement, noteEdit,
     pitchName, pitchSpan, plottedNotes, removeNote, rootPlacement, sourceOffsets, tracksOf,
     type CodeLocation, type Edit, type Inspection, type PlottedNote,
 } from './song-edit';
@@ -113,6 +113,12 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     const canvas = required('song-grid');
     const viewport = required('song-grid-scroll');
     const tracker = required('song-tracker');
+    const trackerScroll = required('tracker-scroll');
+    const trackerRangeHome = required('tracker-range-home');
+    const rangeHome = required('song-range-home');
+    const rangeTools = required('song-range-tools');
+    const rangeLabel = required('song-page-label');
+    const returnPlayhead = required<HTMLButtonElement>('tracker-return-playhead');
     const eventsList = required('song-events');
     const arrangement = required('song-arrange');
     const arrangeList = arrangement.querySelector<HTMLUListElement>('ul')!;
@@ -125,6 +131,12 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     const status = required('song-edit-status');
     const followPlayback = required<HTMLInputElement>('song-follow');
     const selection = required('song-selection');
+    const selectionTools = required<HTMLDetailsElement>('song-selection-tools');
+    const selectionSummary = selectionTools.querySelector('summary')!;
+    const trackerCellDetails = required<HTMLDetailsElement>('tracker-cell-details');
+    const trackActions = required('song-track-actions');
+    const arrangeActions = required('song-arrange-actions');
+    const noteActions = required('song-note-actions');
     const previewPanel = required('song-code-preview');
     const previewText = previewPanel.querySelector('pre')!;
     const events = new AbortController();
@@ -137,6 +149,33 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     const unique = required<HTMLButtonElement>('song-unique');
     const add = required<HTMLButtonElement>('song-add');
     const addPhrase = required<HTMLButtonElement>('song-new-phrase');
+    const advancedToggle = required<HTMLButtonElement>('song-advanced');
+    const advancedSections = [...shell.querySelectorAll<HTMLElement>('[data-editor-advanced]')];
+    const advancedPreference = 'songwalker.editor-advanced';
+    let advanced = false;
+    try { advanced = localStorage.getItem(advancedPreference) === 'true'; } catch { /* Session only. */ }
+
+    function showAdvanced(enabled: boolean) {
+        advanced = enabled;
+        advancedToggle.setAttribute('aria-pressed', String(enabled));
+        for (const section of advancedSections) {
+            if (!enabled && section.contains(document.activeElement)) advancedToggle.focus({ preventScroll: true });
+            section.hidden = !enabled;
+        }
+    }
+
+    showAdvanced(advanced);
+    advancedToggle.onclick = () => {
+        showAdvanced(!advanced);
+        try { localStorage.setItem(advancedPreference, String(advanced)); } catch { /* Session only. */ }
+    };
+    selectionTools.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || !selectionTools.open) return;
+        event.preventDefault();
+        event.stopPropagation();
+        selectionTools.open = false;
+        selectionSummary.focus();
+    });
     const compact = matchMedia('(max-width: 760px), (pointer: coarse) and (hover: none)');
     const narrow = () => compact.matches || isRemoteEditor();
 
@@ -169,9 +208,14 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     const expandedKits = new Set<string>();
     let trackerPosition = 0;
     let trackerReset = true;
+    let trackerFollowPaused = false;
     let recordingPreview: { target: RecordingTarget; take: TimedNote[] } | undefined;
     const trackerGrid = mountTrackerGrid({
         page: changePage,
+        browse: pauseTrackerFollow,
+        range: (first, last) => {
+            if (view.value === 'tracker') rangeLabel.textContent = 'Beats ' + displayBeat(first + 1) + '–' + displayBeat(last + 1);
+        },
         select: selectNote,
         toggleKit: group => {
             if (!expandedKits.delete(group)) expandedKits.add(group);
@@ -199,7 +243,6 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         const singlePanel = narrow();
         const codeOnly = singlePanel && narrowCode;
         toggle.hidden = !singlePanel;
-        toggle.setAttribute('aria-pressed', String(codeOnly));
         toggle.textContent = codeOnly ? 'Show visual editor' : 'Show Code';
         code.hidden = singlePanel && !codeOnly;
         stage.hidden = codeOnly;
@@ -319,7 +362,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
             afterEdit?.();
             if (noteFocus !== undefined) {
                 const focusIndex = moved ? selected : noteFocus;
-                ((view.value === 'events' ? eventsList : canvas).querySelector<HTMLElement>('[data-note-index="' + focusIndex + '"]') ?? selection).focus({ preventScroll: true });
+                ((view.value === 'events' ? eventsList : canvas).querySelector<HTMLElement>('[data-note-index="' + focusIndex + '"]') ?? view).focus({ preventScroll: true });
             }
             return true;
         } catch (error) {
@@ -357,17 +400,30 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     function renderControls() {
         const note = currentNote();
         const canEdit = editAllowed();
-        noteTools.disabled = !canEdit || !note || note.origin.generated;
+        const clip = placement === undefined ? undefined : song?.placements[placement];
+        const showCell = view.value === 'tracker' && Boolean(trackerLayout?.columns.length);
+        const focused = document.activeElement;
+        noteTools.hidden = !note || note.origin.generated;
+        noteTools.disabled = !canEdit || noteTools.hidden;
         reference.disabled = !note || !canEdit;
-        selection.textContent = note ? note.pitch + ' · beat ' + beatText(note.time + 1) +
-            (note.origin.generated ? ' · generated' : '') : 'Select a note';
+        noteActions.hidden = !note;
+        trackActions.hidden = !clip;
+        arrangeActions.hidden = !clip || view.value !== 'arrange';
+        trackerCellDetails.hidden = !showCell;
+        selectionTools.hidden = !note && !clip && !showCell && !selectionTools.open;
+        if (focused && selectionTools.contains(focused) && focused.closest('[hidden]')) {
+            (selectionTools.hidden ? view : selectionSummary).focus({ preventScroll: true });
+        }
+        selection.textContent = note
+            ? displayNoteName(note) + ' · beat ' + displayBeat(note.time + 1) +
+                (note.origin.generated ? ' · generated' : '')
+            : clip ? clip.track + ' · beat ' + displayBeat(clip.beat + 1) : '';
         if (note) {
             pitchField.value = String(midiPitch(note.pitch));
             beatField.value = beatText(note.time + 1);
             gateField.value = beatText(note.gate);
             velocityField.value = beatText(note.velocity);
         }
-        const clip = placement === undefined ? undefined : song?.placements[placement];
         let ancestor = clip;
         let generated = false;
         while (ancestor) {
@@ -392,7 +448,10 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         inspector.refresh();
         options.soundChanged?.();
         options.playbackChanged?.(revisionIsCurrent() ? song : undefined, playbackCall());
-        required('song-page-label').textContent = 'Beats ' + (page * beatsPerPage + 1) + '–' + ((page + 1) * beatsPerPage);
+        if (view.value !== 'tracker') {
+            rangeLabel.textContent = 'Beats ' + (page * beatsPerPage + 1) + '–' + ((page + 1) * beatsPerPage);
+        }
+        updateTrackerFollow();
     }
 
     function clearDrag(message?: string) {
@@ -466,7 +525,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
 
     function noteButton(note: PlottedNote, graphical = false) {
         let suppressClick = false;
-        const el = button(note.pitch, () => selectNote(note));
+        const el = button(displayNoteName(note), () => selectNote(note));
         el.onclick = event => {
             if (suppressClick && event.detail !== 0) {
                 suppressClick = false;
@@ -475,7 +534,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
             selectNote(note, note.origin.generated);
         };
         el.dataset.noteIndex = String(note.index);
-        el.setAttribute('aria-label', note.pitch + ', beat ' + beatText(note.time + 1) + ', length ' +
+        el.setAttribute('aria-label', displayNoteName(note) + ', beat ' + beatText(note.time + 1) + ', length ' +
             beatText(note.gate) + (note.origin.generated ? ', generated' : ''));
         el.setAttribute('aria-pressed', String(note.index === selected));
         if (!graphical) return el;
@@ -556,6 +615,9 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         tracker.hidden = visual !== 'tracker';
         eventsList.hidden = visual !== 'events';
         arrangement.hidden = visual !== 'arrange';
+        const controlsHome = visual === 'tracker' ? trackerRangeHome : rangeHome;
+        if (rangeTools.parentElement !== controlsHome) controlsHome.append(rangeTools);
+        required('song-lower').hidden = required('song-higher').hidden = visual === 'tracker';
         if (visual === 'piano') {
             const ruler = required('song-ruler');
             ruler.replaceChildren();
@@ -592,7 +654,8 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
             const focusedNote = currentNote() ?? notes.find(note => note.origin.placement === placement);
             const focused = focusedNote ? layout.lookup(focusedNote) : layout.columns.find(column =>
                 column.calls.some(call => call.index === placement))?.key;
-            trackerGrid.draw({ start, end, notes, lanes: layout.columns, focused: focused ?? '',
+            const trackerEnd = (Math.floor(song.score.total_beats / beatsPerPage) + 2) * beatsPerPage;
+            trackerGrid.draw({ start: 0, end: trackerEnd, notes, lanes: layout.columns, focused: focused ?? '',
                 position: trackerPosition, lookup: layout.lookup }, trackerReset);
             trackerReset = false;
             drawRecording();
@@ -602,9 +665,9 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
             table.replaceChildren();
             for (const note of displayed) {
                 const row = table.insertRow();
-                row.insertCell().textContent = beatText(note.time + 1);
+                row.insertCell().textContent = displayBeat(note.time + 1);
                 row.insertCell().append(noteButton(note));
-                row.insertCell().textContent = beatText(note.gate);
+                row.insertCell().textContent = displayBeat(note.gate);
                 row.insertCell().textContent = beatText(note.velocity);
                 row.insertCell().textContent = note.track || 'Song';
             }
@@ -687,9 +750,14 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     }
 
     function lastPage() {
-        return Math.floor((song?.score.total_beats ?? 0) / beatsPerPage) + (view.value === 'tracker' ? 1 : 0);
+        return Math.floor((song?.score.total_beats ?? 0) / beatsPerPage);
     }
     function changePage(amount: number) {
+        if (view.value === 'tracker') {
+            pauseTrackerFollow();
+            trackerGrid.jump(amount * beatsPerPage);
+            return;
+        }
         page = Math.max(0, Math.min(lastPage(), page + amount));
         render();
     }
@@ -699,17 +767,21 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         render();
     }
     function setPlayhead(beat: number) {
+        const wasPlaying = head >= 0;
         head = beat;
+        if (view.value === 'tracker') {
+            if (wasPlaying !== (beat >= 0)) updateTrackerFollow();
+            trackerGrid.playhead(beat, followPlayback.checked && !trackerFollowPaused &&
+                !trackerScroll.contains(document.activeElement) && !editor.hasTextFocus());
+            return;
+        }
         const livePage = Math.floor(beat / beatsPerPage);
         if (beat >= 0 && livePage !== page && view.value !== 'arrange' && followPlayback.checked &&
             !stage.contains(document.activeElement) && !editor.hasTextFocus() && !codeLocation && !drag) {
             page = livePage;
-            trackerPosition = beat;
-            trackerReset = true;
             render();
             return;
         }
-        if (view.value === 'tracker') trackerGrid.playhead(beat);
         const range = visibleRange();
         if (playhead && view.value === 'piano') {
             for (const { note, element } of pianoSounds) {
@@ -720,16 +792,44 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         }
     }
 
+    function updateTrackerFollow() {
+        returnPlayhead.hidden = view.value !== 'tracker' || !followPlayback.checked || !trackerFollowPaused;
+        returnPlayhead.disabled = head < 0;
+    }
+
+    function pauseTrackerFollow() {
+        if (view.value !== 'tracker' || head < 0 || !followPlayback.checked || trackerFollowPaused) return;
+        trackerFollowPaused = true;
+        updateTrackerFollow();
+    }
+
+    function resumeTrackerFollow() {
+        trackerFollowPaused = false;
+        updateTrackerFollow();
+        if (head >= 0) trackerGrid.playhead(head, true);
+    }
+
     reference.onclick = () => { const note = currentNote(); if (note) selectNote(note, true); };
     required<HTMLButtonElement>('song-prev').onclick = () => changePage(-1);
     required<HTMLButtonElement>('song-next').onclick = () => changePage(1);
     required<HTMLButtonElement>('song-lower').onclick = () => changeOctave(-12);
     required<HTMLButtonElement>('song-higher').onclick = () => changeOctave(12);
-    followPlayback.onchange = () => { if (followPlayback.checked) setPlayhead(head); };
+    followPlayback.onchange = () => {
+        if (view.value === 'tracker') {
+            if (followPlayback.checked) resumeTrackerFollow();
+            else updateTrackerFollow();
+        } else if (followPlayback.checked) setPlayhead(head);
+    };
+    returnPlayhead.onclick = () => {
+        followPlayback.focus({ preventScroll: true });
+        resumeTrackerFollow();
+    };
     trackList.onchange = () => { codeLocation = undefined; selected = noPosition; placement = undefined; laneScope = undefined; followPitch = true; render(); };
     let previousView = view.value;
     view.onchange = () => {
-        if (previousView !== 'tracker' && view.value === 'tracker') trackerReset = true;
+        if (previousView !== 'tracker' && view.value === 'tracker' && trackerReset && !codeLocation && placement === undefined) {
+            trackerPosition = page * beatsPerPage;
+        }
         previousView = view.value;
         render();
     };
@@ -1123,6 +1223,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         snapshot?.document.free();
     });
     return { setPlayhead, refresh, playbackSnapshot, playbackCall, isCurrent, configurationFolds, restoreFolding,
+        resetTracker: () => { trackerReset = true; trackerPosition = 0; trackerFollowPaused = false; },
         closeConfiguration: () => configuration?.close(false), assignTrackPreset, soundContext, recordingTarget, commitRecording,
         trackerKeyPitch: trackerGrid.keyPitch, trackerMidiStep: trackerGrid.chordInput, setTrackerRecording: trackerGrid.setRecording, showRecording, recordingInstrument };
 }

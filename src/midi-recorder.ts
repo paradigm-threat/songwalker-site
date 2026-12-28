@@ -17,6 +17,7 @@ type Held = { group: string; note: TimedNote; released?: boolean };
 
 export function mountMidiRecorder(host: Host) {
     const record = document.querySelector<HTMLButtonElement>('#song-record')!;
+    const recordLabel = document.getElementById('song-record-label')!;
     const apply = document.querySelector<HTMLButtonElement>('#song-record-apply')!;
     const discard = document.querySelector<HTMLButtonElement>('#song-record-discard')!;
     const destination = document.querySelector<HTMLButtonElement>('#song-record-destination')!;
@@ -42,8 +43,8 @@ export function mountMidiRecorder(host: Host) {
     let startBeat = 0;
 
     function updateButton() {
-        record.textContent = active ? 'Finish recording' : pending ? 'Cancel count-in' : 'Record';
-        record.setAttribute('aria-pressed', String(active || pending));
+        recordLabel.textContent = active ? 'Finish recording' : pending ? 'Cancel count-in' : 'Record';
+        record.toggleAttribute('data-recording', Boolean(active || pending));
         host.recording(active || pending);
         apply.hidden = discard.hidden = destination.hidden = active || pending || !take.length;
     }

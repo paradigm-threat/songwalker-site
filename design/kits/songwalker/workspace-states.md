@@ -1,41 +1,38 @@
 # Songwalker workspace states
 
-## Desktop editor
+See the [desktop and mobile boards](boards/track-editor.svg) for the layout.
 
-```text
-Editor │ Song Library │ Saved Songs │ Instruments and Effects │ Settings
-Play Pause Stop Record   Position ━━━●━━   Volume ━━●━
-Song  [Arrange / Tracker / Piano Roll / Event List]  ↔  Code
-Row / Beat      Workshop Kit        roundedBass        glassLead
-00 / 1          C-2 + F#2           D-2(0.8)           ···
-02 / 1.5        ···                 ···                F-4(0.64)
-```
+## Simple
 
-Tracker columns identify instruments, so two track functions using the same sound appear together. Compact chord cells expose individual notes on demand. Lengths in parentheses are in beats. Leave a length implicit only when the note ends at the next onset of that instrument. The playback row, Code cursor, and selection remain distinct.
+The Editor shows one Play/Pause/Resume button, Stop, and Record. Position and listening volume stay together. The Playback menu contains Play from here and playback-dependent actions. Songs combines Examples, Saved songs, and file tools. Sounds opens Instruments and Effects.
 
-Entering notes replaces the entire cell. Overlapping key presses make one chord and advance the step after release. Live recording still overdubs. A new instrument part starts at the beginning of the song and waits for its first note. When editing a shared function, changes appear at every call until the author chooses Make Unique.
+Wide screens show the visual editor and Code with a draggable, keyboard-adjustable divider. Phones open the visual editor by default. Show Code swaps panes and Show visual editor returns. The editor keeps the selection, scroll positions, and draft during the swap.
 
-## Narrow editor and TV
+Tracker scrolls continuously. The sticky Beat column shows `9`, `9¼`, `9½`, `9¾`, and `10`. Unusual off-grid positions show a decimal. Cell labels expose the precise beat. Use `D2` and `F#2` for note names and keep named drum hits. The playback row, Code cursor, and selection remain distinct.
 
-```text
-[Editor] [Song Library] [Saved Songs] [Instruments →]
-Play  Pause  Stop  Record       Position     Volume
-Song · Tracker                 [Show Code]
-(track headers and rows scroll inside the view)
-```
+## Selection
 
-The visual pane opens first. The tab row scrolls when it overflows and reveals a newly focused tab. Editor controls and transport remain reachable by directional navigation. A phone or TV can use the HTML grid even without hardware MIDI.
+Select a note or track call, then open Selection. Show only the available actions for that selection. Tracker cell details identifies the instrument and call, and allows choosing one note from a chord. A track call offers audition, play, loop, and Make Unique. Exact note edits use numeric fields. Escape closes Selection and returns focus to the disclosure. On phones, the panel uses the full editor width below the grid.
 
-## Recording and shared edits
+Tracker columns identify the instrument and callback. Overlapping calls to the same function use separate columns. Entering notes replaces the cell and overlapping key presses enter a chord. Live recording overdubs instead. Changes to a shared function appear in its calls. Make Unique explicitly duplicates the selected call path.
 
-| State | Transport and note view |
+## Advanced
+
+Advanced is off on a new device. Its switch remembers the last choice locally. It reveals track selection and creation, Redo, Tracker step entry and resolution, and Code folding. The current score, playhead, cursor, undo history, and draft stay in place when it changes. Beat jumps, the visible range, and Follow playback always remain below the Tracker grid.
+
+## Recording and feedback
+
+| State | What the editor shows |
 | --- | --- |
 | Idle | Record is available. Settings offers input selection and count-in. |
-| Counting in | Show the count and offer cancel. |
-| Recording | Show the target track and provisional notes. |
-| Stopped | Commit valid notes together. Undo removes the recording without undoing the rest of the song. |
-| Shared or unresolved destination | Retain pending notes. Offer an explicit shared rewrite, another selected destination, or discard. |
+| Counting in | Show the count and a cancel action. |
+| Recording | Show Finish recording, the target track, and provisional notes. |
+| Stopped | Commit valid notes together. One Undo removes the take. |
+| Shared or unresolved destination | Offer to apply to the shared function, choose another destination, or discard. |
+| Manual browsing during playback | Show Return to playhead beneath Tracker. The audio continues. |
+| Load in progress or invalid source | Keep playback status and source feedback available when switching tabs. |
+| Unsaved archive | Keep the archive change status visible until the current revision is saved. |
 
-## Source and function identity
+## Keyboard, touch, and remote
 
-Show the same function at each of its call positions. Copy call and Make Unique have different effects. Copy call lets the user place another invocation in Code. Make Unique forks the selected call path. Selecting a note repeated by a source loop goes to the shared source. Changing views or using audition and loop does not rewrite the song.
+Keep a visible focus indicator and meaningful control names. Keyboard navigation reaches each workspace tab, slider, and disclosure. Escape restores focus after closing Selection. On touch screens, use full-width panels and give transport and disclosure controls room to tap. The visual editor remains usable in HTML with a TV remote or when a hardware MIDI device is unavailable.

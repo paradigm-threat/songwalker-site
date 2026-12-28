@@ -73,6 +73,29 @@ const durationPattern = /^(?:\/\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)
 export const pitchNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 export const beatText = (beats: number) => String(Math.round(beats * 1_000_000) / 1_000_000);
 
+// Display labels only. Keep literal decimals in source, edit fields, and scheduling.
+const beatFractions: Readonly<Record<string, string>> = {
+    '1/2': '½', '1/3': '⅓', '2/3': '⅔', '1/4': '¼', '3/4': '¾',
+    '1/6': '⅙', '5/6': '⅚', '1/8': '⅛', '3/8': '⅜', '5/8': '⅝', '7/8': '⅞',
+};
+
+export function displayBeat(beat: number): string {
+    if (Number.isInteger(beat)) return String(beat);
+    const whole = Math.floor(beat);
+    const microbeats = Math.round((beat - whole) * 1_000_000);
+    for (const denominator of [2, 3, 4, 6, 8, 12, 16]) {
+        const numerator = Math.round((beat - whole) * denominator);
+        if (numerator <= 0 || numerator >= denominator || Math.round(numerator / denominator * 1_000_000) !== microbeats) continue;
+        const fraction = beatFractions[numerator + '/' + denominator] ?? `${numerator}⁄${denominator}`;
+        return whole === 0 ? fraction : whole + (fraction.includes('⁄') ? ' ' : '') + fraction;
+    }
+    return beatText(beat);
+}
+
+export function displayNoteName(note: PlottedNote): string {
+    return note.origin.alias ?? note.pitch;
+}
+
 export function midiPitch(value: string): number {
     const match = /^([A-Ga-g])([#b♯♭]?)([+-]?\d+)$/.exec(value);
     if (!match) return NaN;

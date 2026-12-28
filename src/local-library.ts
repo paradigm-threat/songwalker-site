@@ -44,7 +44,7 @@ async function readSongs() {
     }
 }
 
-export function mountLocalLibrary(readContent: () => SongContent, openContent: (content: SavedSong) => boolean) {
+export function mountLocalLibrary(readContent: () => { content: SongContent; persisted: () => void }, openContent: (content: SavedSong) => boolean) {
     const library = document.querySelector<HTMLElement>('#panel-saved')!;
     const name = library.querySelector<HTMLInputElement>('#song-project-name')!;
     const picker = library.querySelector<HTMLSelectElement>('#song-projects')!;
@@ -63,7 +63,7 @@ export function mountLocalLibrary(readContent: () => SongContent, openContent: (
     }
 
     picker.onchange = () => { open.disabled = busy || !picker.value; };
-    library.addEventListener('workspaceactivate', async () => {
+    library.closest('[role=tabpanel]')!.addEventListener('workspaceactivate', async () => {
         if (busy) return;
         try { songs = await readSongs(); render(); } catch { status.textContent = 'Saved songs could not be read.'; }
     });
@@ -72,7 +72,7 @@ export function mountLocalLibrary(readContent: () => SongContent, openContent: (
         busy = true;
         render();
         try {
-            const content = readContent();
+            const { content, persisted } = readContent();
             const existing = await readSongs();
             if (existing.length >= 50) throw Error('Storage limit reached. Export this song as a file.');
             const base = name.value.trim() || 'Song ' + (existing.length + 1);
@@ -82,6 +82,7 @@ export function mountLocalLibrary(readContent: () => SongContent, openContent: (
             const id = crypto.randomUUID();
             const song = { id, name: value, created: Date.now(), ...content };
             await withLibrary('readwrite', store => store.add(song));
+            persisted();
             songs = [song, ...existing];
             render(id);
             status.textContent = 'Saved ' + value + ' on this device.';
@@ -98,7 +99,7 @@ export function mountLocalLibrary(readContent: () => SongContent, openContent: (
             if (!song) return;
             status.textContent = openContent(song)
                 ? 'Opened ' + song.name + '.'
-                : 'A converted copy is ready in Song Library.';
+                : 'A converted copy is ready in Songs.';
         } catch (error) {
             status.textContent = 'Could not open song. ' + String(error);
         }
