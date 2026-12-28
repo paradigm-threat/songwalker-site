@@ -28,7 +28,7 @@ export type Instrument = {
 export type Note = {
     pitch: string; gate: number; velocity: number; source_start: number; source_end: number; instrument: Instrument;
 };
-export type Origin = { placement?: number; chord_member?: number; step?: number; generated: boolean };
+export type Origin = { placement?: number; instrument?: number; chord_member?: number; step?: number; generated: boolean };
 export type Placement = {
     track: string; source_start: number; source_end: number; beat: number; end_beat: number;
     parent?: number; generated: boolean;
@@ -41,6 +41,7 @@ export type Inspection = {
     libraries?: SampleLibrary[];
     origins: Origin[];
     placements: Placement[];
+    instruments: Array<{ key: string; name: string }>;
 };
 export type PlottedNote = Note & {
     index: number; time: number; track: string; origin: Origin;

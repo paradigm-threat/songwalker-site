@@ -2,6 +2,7 @@ import type { editor as monacoEditor } from 'monaco-editor';
 import { isRemoteEditor } from './tv-navigation';
 import { SongDocument, type NoteMove, type PresetDescriptor, type SampleLibrary } from 'songwalker-js';
 import { renderArrangement } from './arrangement';
+import { trackCalls, type TrackCall } from './track-playback';
 import { SoundSource, effectFields } from './sound-edit';
 import { mountSoundInspector } from './sound-inspector';
 import {
@@ -29,7 +30,7 @@ const button = (label: string, action: () => void) => {
     return el;
 };
 
-interface Snapshot {
+export interface Snapshot {
     document: SongDocument;
     song: Inspection;
     source: string;
@@ -81,6 +82,8 @@ type WorkspaceOptions = {
     startInArrange?: boolean;
     playbackSource?: (source: string) => string;
     soundChanged?: () => void;
+    playbackChanged?: (song: Inspection | undefined, call: TrackCall | undefined) => void;
+    revisionChanged?: (snapshot: Snapshot | undefined) => void;
     choosePreset: () => void;
     describePreset: (name: string, libraries?: SampleLibrary[]) => Promise<PresetDescriptor>;
 };
@@ -129,7 +132,8 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     let notes: PlottedNote[] = [];
     let selected = noPosition;
     let placement: number | undefined;
-    let noteScope: number | undefined;
+    let calls: TrackCall[] = [];
+    let laneScope: string | undefined;
     let sounds: SoundSource | undefined;
     let page = 0;
     let topPitch = 72;
@@ -158,11 +162,19 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
 
     function say(message: string) { status.textContent = message; }
     const currentNote = () => notes.find(note => note.index === selected);
-    const activeNotes = () => notes.filter(note => (trackList.value === '*' || note.track === trackList.value)
-        && (noteScope === undefined || note.origin.placement === noteScope));
+    const activeNotes = () => notes.filter(note => {
+        if (laneScope !== undefined) {
+            const lane = note.origin.placement === undefined ? undefined : calls[note.origin.placement]?.lane;
+            return lane === laneScope || lane?.startsWith(laneScope + '/');
+        }
+        return trackList.value === '*' || note.track === trackList.value;
+    });
     const visibleRange = () => ({ start: page * beatsPerPage, end: (page + 1) * beatsPerPage });
     const revisionIsCurrent = () => song !== undefined && model.getVersionId() === revision;
     const editAllowed = () => revisionIsCurrent() && snapshot?.source === snapshot?.playbackSource;
+    const playbackCall = () => revisionIsCurrent()
+        ? (placement === undefined ? calls.find(call => call.name === trackList.value) : calls[placement])
+        : undefined;
 
     function refresh(message = '', prepared?: Snapshot, moved?: MovedNote) {
         clearTimeout(timer);
@@ -173,6 +185,8 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
             snapshot?.document.free();
             snapshot = nextSnapshot;
             song = next;
+            calls = trackCalls(next.placements);
+            if (laneScope && !calls.some(call => call.lane === laneScope)) laneScope = undefined;
             source = latest;
             offset = sourceOffsets(source);
             revision = model.getVersionId();
@@ -197,14 +211,15 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
                 }
             } else if (!currentNote()) selected = noPosition;
             if (placement !== undefined && !next.placements[placement]) placement = undefined;
-            if (noteScope !== undefined && next.placements[noteScope]?.track !== trackList.value) noteScope = undefined;
             page = Math.min(page, Math.max(0, Math.floor(next.score.total_beats / beatsPerPage)));
             render();
+            options.revisionChanged?.(nextSnapshot);
             say(message || (nextSnapshot.source === nextSnapshot.playbackSource ? '' :
                 'This archive uses included tracks. Edit the entry source in Code.'));
         } catch (error) {
             clearDrag();
             renderControls();
+            options.revisionChanged?.(undefined);
             say(song ? 'Showing the last valid notes. ' + String(error) : String(error));
         }
     }
@@ -252,7 +267,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
 
     function selectNote(note: PlottedNote, jump = false) {
         selected = note.index;
-        if (song) placement = noteScope ?? rootPlacement(song, note.origin.placement);
+        if (song) placement = laneScope === undefined ? rootPlacement(song, note.origin.placement) : note.origin.placement;
         for (const item of stage.querySelectorAll<HTMLElement>('[data-note-index]')) {
             item.setAttribute('aria-pressed', String(Number(item.dataset.noteIndex) === selected));
         }
@@ -306,6 +321,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         }
         inspector.refresh();
         options.soundChanged?.();
+        options.playbackChanged?.(revisionIsCurrent() ? song : undefined, playbackCall());
         required('song-page-label').textContent = 'Beats ' + (page * beatsPerPage + 1) + '–' + ((page + 1) * beatsPerPage);
     }
 
@@ -443,7 +459,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
             const current = model.getVersionId() === active.revision && drag === active;
             clearDrag();
             if (!current || !preview?.edits.length) return;
-            if (song) placement = rootPlacement(song, note.origin.placement);
+            if (song) placement = laneScope === undefined ? rootPlacement(song, note.origin.placement) : note.origin.placement;
             run(() => preview.edits, `${note.pitch} at beat ${beatText(note.time + 1)} moved to ${preview.pitch} at beat ${beatText(preview.beat + 1)}.`,
                 undefined, { note, preview });
         };
@@ -511,7 +527,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
                 const clip = song?.placements[index];
                 if (!clip) return;
                 placement = index;
-                noteScope = undefined;
+                laneScope = calls[index]?.lane;
                 selected = noPosition;
                 trackList.value = clip.track;
                 page = Math.floor(clip.beat / beatsPerPage);
@@ -550,7 +566,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     required<HTMLButtonElement>('song-next').onclick = () => changePage(1);
     required<HTMLButtonElement>('song-lower').onclick = () => changeOctave(-12);
     required<HTMLButtonElement>('song-higher').onclick = () => changeOctave(12);
-    trackList.onchange = () => { selected = noPosition; placement = undefined; noteScope = undefined; followPitch = true; render(); };
+    trackList.onchange = () => { selected = noPosition; placement = undefined; laneScope = undefined; followPitch = true; render(); };
     view.onchange = () => render();
     required<HTMLButtonElement>('song-note-apply').onclick = () => {
         const note = currentNote();
@@ -580,9 +596,9 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     };
     add.onclick = () => run(score => [addNote(offset, findTrack(score)!, currentNote() ? midiPitch(currentNote()!.pitch) : 60)], 'Note added to the phrase.');
     function selectPhrase(name: string, beat?: number) {
+        laneScope = undefined;
         if (!name) return;
         trackList.value = name;
-        noteScope = undefined;
         selected = noPosition;
         followPitch = true;
         if (beat !== undefined) page = Math.floor(beat / beatsPerPage);
@@ -722,7 +738,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         if (placement === undefined || !song) return;
         const clip = song.placements[placement];
         if (!clip) return;
-        noteScope = placement;
+        laneScope = calls[placement]?.lane;
         page = Math.floor(clip.beat / beatsPerPage);
         followPitch = true;
         view.value = 'piano';
@@ -763,5 +779,5 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         clearTimeout(timer);
         snapshot?.document.free();
     });
-    return { setPlayhead, refresh, playbackSnapshot, isCurrent, configurationFolds, restoreFolding, assignTrackPreset, soundContext };
+    return { setPlayhead, refresh, playbackSnapshot, playbackCall, isCurrent, configurationFolds, restoreFolding, assignTrackPreset, soundContext };
 }

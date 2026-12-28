@@ -4,8 +4,9 @@ import { initWasm, core_version, SongPlayer, PresetLoader, PresetBrowser, setupF
 import * as songwalkerJs from 'songwalker-js';
 import { LANGUAGE_ID, registerSongwalkerLanguage } from 'songwalker-js/monaco';
 import * as monaco from 'monaco-editor';
-import { DEFAULT_SONG, noteBoundary } from './song-edit';
-import { mountSongWorkspace } from './song-workspace';
+import { beatText, DEFAULT_SONG, noteBoundary, type Inspection } from './song-edit';
+import { mountSongWorkspace, type Snapshot } from './song-workspace';
+import { playbackOptions, type PlaybackTarget, type TrackCall } from './track-playback';
 import { enableRemoteNavigation } from './tv-navigation';
 import { mountLocalLibrary } from './local-library';
 
@@ -687,9 +688,13 @@ async function main() {
     let activePins = '';
     const archiveRevisions = new Map<string, Uint8Array | undefined>();
     let sampleControls: ReturnType<typeof mountArchiveSampleControls> | undefined;
+    let workspacePlayback = (_song: Inspection | undefined, _call: TrackCall | undefined) => {};
+    let workspaceRevision = (_snapshot: Snapshot | undefined) => {};
     const workspace = mountSongWorkspace(editor, {
         playbackSource: source => openedArchive ? openedArchive.playbackSource(source) : source,
         soundChanged: () => sampleControls?.refresh(),
+        playbackChanged: (song, call) => workspacePlayback(song, call),
+        revisionChanged: snapshot => workspaceRevision(snapshot),
         startInArrange: editor.getValue() === EXAMPLE_SONG && !new URLSearchParams(location.search).has('example'),
         choosePreset: () => {
             choosingTrackPreset = true;
@@ -816,6 +821,25 @@ async function main() {
 
     let paused = false;
     let playingSource = '';
+    let activeTarget: PlaybackTarget | undefined;
+    let activeSnapshot: Snapshot | undefined;
+    let activeDependencies = '';
+    let instrumentControlsKey = '';
+    let instrumentSong: Inspection | undefined;
+    let selectedCall: TrackCall | undefined;
+    let latestSong: Inspection | undefined;
+    const muted = new Set<string>();
+    const backing = document.querySelector<HTMLSelectElement>('#song-backing')!;
+    const audibleStatus = document.getElementById('song-monitor-status')!;
+    const mutes = document.getElementById('song-monitor-instruments')!;
+    const auditionBtn = document.querySelector<HTMLButtonElement>('#song-audition')!;
+    const callBtn = document.querySelector<HTMLButtonElement>('#song-play-call')!;
+    const loopBtn = document.querySelector<HTMLButtonElement>('#song-loop-call')!;
+    const fromBtn = document.querySelector<HTMLButtonElement>('#song-play-from')!;
+    const backingSetting = 'songwalker_audition_backing';
+    try { if (localStorage.getItem(backingSetting) === 'quieter') backing.value = 'quieter'; } catch { /* Session only. */ }
+    const dependencyKey = (snapshot: Snapshot) => JSON.stringify([snapshot.song.required_presets, snapshot.song.libraries]);
+    const mixOptions = (song: Inspection, mode: PlaybackTarget) => playbackOptions(song, mode, muted, backing.value === 'quieter');
     let pendingPreparation: AbortController | undefined;
 
     function beginPreparation(): AbortController {
@@ -868,10 +892,75 @@ track previewNotes() {
         }
     });
 
-    async function compileAndPlay() {
+    function updateMonitorControls() {
+        const usable = selectedCall !== undefined && selectedCall.end > selectedCall.start;
+        const hasSong = (latestSong?.score.total_beats ?? 0) > 0;
+        auditionBtn.disabled = callBtn.disabled = loopBtn.disabled = !usable;
+        fromBtn.disabled = !hasSong;
+        const target = activeTarget;
+        loopBtn.setAttribute('aria-pressed', String(target?.mode === 'loop' && selectedCall?.lane === target.call.lane &&
+            selectedCall?.occurrence === target.call.occurrence));
+        if (!target || target.mode === 'song') {
+            audibleStatus.textContent = '';
+        } else if (target.mode === 'audition') {
+            audibleStatus.textContent = 'Auditioning ' + target.lane.split('/').join(' › ');
+        } else if (activeSnapshot) {
+            const range = mixOptions(activeSnapshot.song, target).range!;
+            const name = target.call.lane.split('/').join(' › ');
+            audibleStatus.textContent = `${target.mode === 'loop' ? 'Loop' : 'Call'} · ${name} · beats ${beatText(range.start + 1)}–${beatText(range.end + 1)}`;
+        }
+    }
+
+    function changeMonitorMix() {
+        if (activeTarget && activeSnapshot) {
+            const mix = mixOptions(activeSnapshot.song, activeTarget).mix ?? {};
+            void player.setMonitorMix(mix).catch(error => showStatusWarning(String(error)));
+        }
+    }
+
+    workspacePlayback = (song, call) => {
+        latestSong = song;
+        selectedCall = call;
+        updateMonitorControls();
+        if (!player.isPlaying && !paused && song) {
+            seek.max = String(Math.max(0.25, song.score.total_beats));
+            seek.disabled = song.score.total_beats <= 0;
+        }
+        if (!song || song === instrumentSong) return;
+        instrumentSong = song;
+        const used = new Set(song.origins.filter((_, index) => song.score.events[index]?.kind.Note)
+            .map(origin => origin.instrument));
+        const instruments = song.instruments.filter((_, index) => used.has(index));
+        const key = JSON.stringify(instruments);
+        if (key === instrumentControlsKey) return;
+        instrumentControlsKey = key;
+        mutes.replaceChildren(...instruments.map(instrument => {
+            const label = document.createElement('label');
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.checked = muted.has(instrument.key);
+            input.addEventListener('change', () => {
+                if (input.checked) muted.add(instrument.key);
+                else muted.delete(instrument.key);
+                changeMonitorMix();
+            });
+            label.append(input, ' Mute ' + instrument.name);
+            return label;
+        }));
+        if (!instruments.length) mutes.textContent = 'No instruments are used in this song.';
+    };
+
+    backing.addEventListener('change', () => {
+        try { localStorage.setItem(backingSetting, backing.value); } catch { /* Session only. */ }
+        changeMonitorMix();
+    });
+
+    async function compileAndPlay(target: PlaybackTarget = { mode: 'song' }, startBeat?: number) {
         const request = beginPreparation();
         try {
             const snapshot = workspace.playbackSnapshot();
+            const options = mixOptions(snapshot.song, target);
+            if (startBeat !== undefined) options.startBeat = startBeat;
             await player.unlock();
             if (request.signal.aborted) return;
             const presetsJson = await preparePresets(snapshot.song.required_presets, request, snapshot.song.libraries, openedArchive);
@@ -882,15 +971,63 @@ track previewNotes() {
             }
             paused = false;
             playingSource = snapshot.source;
-            await player.playDocument(snapshot.document, presetsJson);
+            activeSnapshot = snapshot;
+            activeTarget = target;
+            activeDependencies = dependencyKey(snapshot);
+            updateMonitorControls();
+            options.mix = mixOptions(snapshot.song, target).mix;
+            await player.playDocument(snapshot.document, presetsJson, options);
             if (!request.signal.aborted) {
+                changeMonitorMix();
                 visualiser.start();
                 if (snapshot.source === snapshot.playbackSource) highlighter.start();
             }
         } catch (error) {
-            if (!request.signal.aborted) showStatusError(String(error));
+            if (!request.signal.aborted) {
+                stop();
+                showStatusError(String(error));
+            }
         }
     }
+
+    workspaceRevision = snapshot => {
+        if (!activeTarget || paused || !playingSource || playingSource === snapshot?.source && activeSnapshot === snapshot) return;
+        if (!snapshot) {
+            if (player.isPlaying) { stop(); showStatusWarning('Playback stopped until the source is valid.'); }
+            return;
+        }
+        const target = activeTarget;
+        const position = player.isPlaying ? player.getCurrentBeat() : undefined;
+        const request = beginPreparation();
+        void (async () => {
+            try {
+                const options = mixOptions(snapshot.song, target);
+                const dependencies = dependencyKey(snapshot);
+                const presets = dependencies === activeDependencies && player.isPlaying ? undefined
+                    : await preparePresets(snapshot.song.required_presets, request, snapshot.song.libraries, openedArchive);
+                if (request.signal.aborted || !workspace.isCurrent(snapshot)) return;
+                playingSource = snapshot.source;
+                activeSnapshot = snapshot;
+                activeDependencies = dependencies;
+                options.mix = mixOptions(snapshot.song, target).mix;
+                updateMonitorControls();
+                if (player.isPlaying) await player.replaceDocument(snapshot.document, options, presets);
+                else if (presets !== undefined) await player.playDocument(snapshot.document, presets, {
+                    ...options, startBeat: position ?? options.startBeat,
+                });
+                if (request.signal.aborted) return;
+                changeMonitorMix();
+                visualiser.start();
+                if (snapshot.source === snapshot.playbackSource) highlighter.start();
+            } catch (error) {
+                if (!request.signal.aborted) {
+                    stop();
+                    showStatusWarning(String(error));
+                }
+            }
+        })();
+    };
+    workspace.refresh();
 
     const migrationTools = document.querySelector<HTMLDetailsElement>('#song-tools')!;
     const migrationStatus = document.getElementById('song-migrate-status')!;
@@ -1020,13 +1157,20 @@ track previewNotes() {
         clearStatusErrors();
         paused = false;
         playingSource = '';
+        activeTarget = undefined;
+        activeSnapshot = undefined;
+        seek.value = '0';
         player.stop();
+        updateMonitorControls();
         visualiser.stop();
         highlighter.stop();
     }
 
     function replaceSource(source: string, archive?: OpenSongArchive, bytes?: Uint8Array) {
         stop();
+        muted.clear();
+        instrumentControlsKey = '';
+        instrumentSong = undefined;
         const resetHistory = archiveRevisions.size > 0 || archive !== undefined;
         archiveRevisions.clear();
         activePins = sourcePins(source);
@@ -1101,10 +1245,31 @@ track previewNotes() {
                 visualiser.start();
                 if (snapshot.source === snapshot.playbackSource) highlighter.start();
             }).catch(error => showStatusError(String(error)));
-        } else {
-            void compileAndPlay();
-        }
+        } else if (activeTarget && player.isPlaying) {
+            const beat = player.getCurrentBeat();
+            const target = activeTarget;
+            void compileAndPlay(target.mode === 'loop' || target.mode === 'call'
+                ? { ...target, audition: false } : { mode: 'song' }, beat);
+        } else void compileAndPlay();
     });
+    fromBtn.addEventListener('click', () => void compileAndPlay(activeTarget ?? { mode: 'song' }, seek.valueAsNumber));
+    auditionBtn.addEventListener('click', () => {
+        if (!selectedCall) return;
+        const target = activeTarget;
+        if (player.isPlaying && target?.mode === 'loop' && selectedCall.lane === target.call.lane) {
+            void compileAndPlay({ ...target, audition: true }, player.getCurrentBeat());
+        } else void compileAndPlay({ mode: 'audition', lane: selectedCall.lane });
+    });
+    function playCall(mode: 'call' | 'loop') {
+        if (!selectedCall) return;
+        const target = activeTarget;
+        const audition = target?.mode === 'audition' || Boolean(target && 'audition' in target && target.audition);
+        if (mode === 'loop' && loopBtn.getAttribute('aria-pressed') === 'true') {
+            void compileAndPlay(audition ? { mode: 'audition', lane: selectedCall.lane } : { mode: 'song' }, player.getCurrentBeat());
+        } else void compileAndPlay({ mode, call: selectedCall, audition });
+    }
+    callBtn.addEventListener('click', () => playCall('call'));
+    loopBtn.addEventListener('click', () => playCall('loop'));
     pauseBtn.addEventListener('click', () => { paused = true; player.pause(); });
     document.getElementById('new-btn')!.addEventListener('click', () => replaceSource(DEFAULT_SONG));
     stopBtn.addEventListener('click', stop);
@@ -1181,13 +1346,21 @@ track previewNotes() {
 
     // Display playback state + stop visualisers when done
     let bpmForSeek = 120;
-    seek.addEventListener('change', () => player.seekToSeconds(seek.valueAsNumber * 60 / bpmForSeek));
+    seek.addEventListener('change', () => {
+        player.seekToSeconds(seek.valueAsNumber * 60 / bpmForSeek);
+        if (!player.isPlaying) workspace.setPlayhead(seek.valueAsNumber);
+    });
     player.onState((state) => {
+        playBtn.textContent = paused ? 'Resume' : 'Play song';
         pauseBtn.disabled = !state.playing;
         bpmForSeek = state.bpm;
-        seek.disabled = state.totalBeats <= 0;
-        seek.max = String(Math.max(.25, state.totalBeats));
-        if (document.activeElement !== seek) seek.value = String(Math.max(0, state.currentBeat));
+        seek.disabled = state.totalBeats <= 0 && (latestSong?.score.total_beats ?? 0) <= 0;
+        seek.max = String(Math.max(.25, state.totalBeats || (latestSong?.score.total_beats ?? 0)));
+        if (state.totalBeats > 0 && document.activeElement !== seek) seek.value = String(Math.max(0, state.currentBeat));
+        if (!state.playing && !paused && state.totalBeats > 0) {
+            activeTarget = undefined;
+            updateMonitorControls();
+        }
         workspace.setPlayhead(editor.getValue() === playingSource && (state.playing || paused) ? state.currentBeat : -1);
         if (state.playing) {
             statusEl.textContent = `▶ ${state.currentBeat.toFixed(1)} / ${state.totalBeats.toFixed(1)}  @${state.bpm} BPM`;

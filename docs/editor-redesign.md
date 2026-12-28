@@ -110,3 +110,20 @@ The current syntax is a standalone duration such as `0.5`, `1/4`, or `.`.
 After a note, chord, or call, start a new line or add a semicolon before the
 rest duration. For example, `A4@0.25 1; 1/4 C5` leaves a quarter-beat rest
 after A4's one-beat step.
+
+### Rehearse a track call
+
+Select a clip in Arrange to focus its lane. **Audition track** starts at that
+lane's first call and continues on the song timeline. **Play call** plays the
+selected call once. **Loop call** repeats the selected call from entry to end.
+Choose **Play song** or **Audition track** during a loop to switch what you hear.
+Use **Play from here** to start at the position slider.
+
+Under **Tools and settings**, **Track audition** offers **Selected track only**
+and **Quieter backing**. Under **Mute instruments**, muting a shared instrument
+silences every track using it. These controls affect monitoring. Saved songs
+and exports use the song's original instrument assignments and mix.
+
+A committed edit updates the song in memory. While stopped, choose **Play
+from here** or **Loop call** to hear the edit in context. A playing loop
+updates to the latest valid song revision.

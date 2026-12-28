@@ -105,6 +105,11 @@ try {
       track tone(inst) { track.instrument = inst; [A3, C#4]*6@4 4 }`;
     const denseSong = Array.from({ length: 360 }, () => 'phrase() 4;').join('\n') +
         '\ntrack phrase() { track.instrument = "sine"; A4@0.4 1 G4@0.4 1 F4@0.4 1 E4@0.4 1 }';
+    const auditionSong = `track.beatsPerMinute = 120;
+      const shared = Oscillator({type: 'sine'});
+      intro(shared) 2; verse(shared) 4; verse(shared) 4;
+      track intro(inst) { track.instrument = inst; C4 1 }
+      track verse(inst) { track.instrument = inst; E4 1 G4 1 }`;
     await send('Page.enable');
     await send('Page.addScriptToEvaluateOnNewDocument', {
         source: `window.audioChunks = [];
@@ -114,6 +119,7 @@ try {
               else if (location.search === '?sample-new') localStorage.removeItem(${storageKey});
               else if (location.search === '?drag-test') localStorage.setItem(${storageKey}, ${JSON.stringify(denseSong)});
               else if (location.search === '?completion-test') localStorage.setItem(${storageKey}, 'track.no');
+              else if (location.search === '?audition-test') localStorage.setItem(${storageKey}, ${JSON.stringify(auditionSong)});
               else localStorage.setItem(${storageKey}, ${JSON.stringify(source)});
           } catch {}
           window.songSaves = 0;
@@ -150,6 +156,63 @@ try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await until(() => evalJs(`localStorage.getItem(${storageKey}) === 'track.noteLength = 1/4;'`),
         'Completing a qualified property did not replace the full name');
+    await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?audition-test' });
+    await until(() => evalJs('window.musicPlayAttached'), 'The editor did not initialize for track playback');
+    await evalJs(`const view = document.querySelector('#song-view');
+        view.value = 'arrange'; view.dispatchEvent(new Event('change'));
+        document.querySelector('[data-placement="2"]').click();`);
+    assert.equal(await evalJs('window.audioChunks.length'), 0, 'Focusing a placed track must be silent');
+    assert.equal(await evalJs('document.querySelector("#song-audition").disabled'), false);
+    await evalJs('document.querySelector("#song-audition").focus()');
+    await send('Input.dispatchKeyEvent', { type:'keyDown', key:' ', code:'Space', windowsVirtualKeyCode:32, text:' ' });
+    await send('Input.dispatchKeyEvent', { type:'keyUp', key:' ', code:'Space', windowsVirtualKeyCode:32 });
+    try {
+        await until(() => evalJs('document.querySelector("#status").textContent.startsWith("▶ 2.")'),
+            'Audition did not start where the verse first enters');
+    } catch (error) {
+        throw Error(error.message + ': ' + await evalJs(`JSON.stringify({
+            state: document.querySelector('#status').textContent,
+            monitor: document.querySelector('#song-monitor-status').textContent,
+            errors: document.querySelector('#status-errors').textContent,
+            warnings: document.querySelector('#status-warnings').textContent,
+            active: document.activeElement.id
+        })`));
+    }
+    await evalJs('document.querySelector("#stop-btn").click(); document.querySelector("#song-add").click()');
+    await until(() => evalJs('document.querySelector("#song-edit-status").textContent.includes("Note added")'), 'Adding a note did not update the song');
+    const stoppedChunks = await evalJs('window.audioChunks.length');
+    await evalJs('document.querySelector("#song-loop-call").click()');
+    await until(() => evalJs(`window.audioChunks.length > ${stoppedChunks} && document.querySelector("#song-loop-call").getAttribute("aria-pressed") === "true"`),
+        'The selected call did not loop');
+    assert.match(await evalJs('document.querySelector("#song-monitor-status").textContent'), /Loop · verse · beats 7/);
+    await evalJs(`const mutes = document.querySelector('#song-monitor-instruments');
+        mutes.closest('details').open = true;
+        mutes.querySelector('input').focus();`);
+    await send('Input.dispatchKeyEvent', { type:'keyDown', key:' ', code:'Space', windowsVirtualKeyCode:32, text:' ' });
+    await send('Input.dispatchKeyEvent', { type:'keyUp', key:' ', code:'Space', windowsVirtualKeyCode:32 });
+    assert.equal(await evalJs('document.querySelector("#song-monitor-instruments input").checked'), true);
+    const beforeLoopEdit = await evalJs(`localStorage.getItem(${storageKey})`);
+    await evalJs('document.querySelector("#song-add").click()');
+    await until(() => evalJs(`localStorage.getItem(${storageKey}) !== ${JSON.stringify(beforeLoopEdit)} &&
+        document.querySelector('#song-loop-call').getAttribute('aria-pressed') === 'true' &&
+        document.querySelector('#status').textContent.startsWith('▶')`),
+        'The active call loop did not pick up a committed note edit');
+    await evalJs('document.querySelector("#stop-btn").click()');
+    console.log('Chrome verified track focus, keyboard audition at the first call, looping a later call, and instrument mute.');
+    await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?drag-test' });
+    await until(() => evalJs('window.musicPlayAttached'), 'The long score did not initialize');
+    const late = await evalJs(`(() => {
+        const view = document.querySelector('#song-view');
+        view.value = 'arrange'; view.dispatchEvent(new Event('change'));
+        document.querySelector('[data-placement="359"]').click();
+        const start = performance.now();
+        document.querySelector('#song-loop-call').click();
+        return start;
+    })()`);
+    await until(() => evalJs('document.querySelector("#status").textContent.startsWith("▶ 143")'),
+        'The final call on a 360-placement score could not start');
+    console.log('Chrome measured a loop starting at beat 1437:', Math.round(await evalJs('performance.now()') - late), 'ms');
+    await evalJs('document.querySelector("#stop-btn").click()');
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/' });
     await until(() => evalJs('window.musicPlayAttached && document.querySelector(".monaco-editor")'), 'Songwalker editor did not load');
     assert.equal(await evalJs('document.querySelector("h1").textContent.trim()'), isSnesology ? 'SNESology' : 'Songwalker');

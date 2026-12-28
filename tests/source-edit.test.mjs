@@ -5,6 +5,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { homepageExamples } from '../scripts/homepage-choir.mjs';
 import { SoundSource } from '../src/sound-edit.ts';
 import { arrangeLanes } from '../src/arrangement.ts';
+import { playbackOptions, trackCalls } from '../src/track-playback.ts';
 import test from 'node:test';
 import {
     applyEdits, capturePhrase, makeUnique, movePlacement, noteEdit, plottedNotes, removeNote, sourceOffsets,
@@ -140,6 +141,27 @@ test('all published examples compile and have playable notes', async () => {
             assert.ok(plottedNotes(inspect_song(source)).length > 0);
         }, name);
     }
+});
+
+test('audition follows the selected lane and a call loop uses its own compiled extent', () => {
+    const song = inspect_song(`
+        const shared = Oscillator({type: 'sine'});
+        verse(shared) 4;
+        verse(shared) 8;
+        chorus(shared);
+        track verse(inst) { melody(inst) }
+        track chorus(inst) { melody(inst) }
+        track melody(inst) { track.instrument = inst; A4@1.5 2 }
+    `);
+    const calls = trackCalls(song.placements);
+    const verse = calls[3];
+    const audition = playbackOptions(song, { mode: 'audition', lane: verse.lane }, new Set(['const:shared']), true);
+    assert.deepEqual(audition, { startBeat: 0, mix: { placements: [1, 3], mutedInstruments: [1], backing: 0.25 } });
+    const loop = playbackOptions(song, { mode: 'loop', call: verse, audition: false }, new Set(), false);
+    assert.deepEqual(loop.range, { start: 4, end: 6, repeat: true });
+    assert.deepEqual(loop.mix, { mutedInstruments: [] });
+    assert.throws(() => playbackOptions(song, { mode: 'loop', call: { ...verse, count: 1 }, audition: false }, new Set(), false),
+        /no longer has a playable range/);
 });
 
 test('a drag snaps at both timing boundaries and keeps preview text identical to the applied patch', () => {
