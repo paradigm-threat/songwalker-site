@@ -1,10 +1,12 @@
 {
-  "editor": "397889eac73806058f23b0b7c5d9bcd6755d158c",
-  "sdk": "6ff9948d2a66ee344a91c146f5c2867f14fa49f6",
-  "core": "f2f513e6c8de8aad5c3e5325fca2b797872bebfe",
+  "editor": "34c5825017487c274e2af62b482b8d80c02b8783",
+  "sdk": "dae69c7e8e70afd2f7a77938e6f3b2aed56987a1",
   "site": "songwalker-web",
   "archiveFormat": 1,
   "sampleEditor": 1,
   "restMigration": 1,
-  "legacyRestPlayback": false
+  "legacyRestPlayback": false,
+  "coreWasmSha256": "e6792db5a9307b336e12416dba2fef46e39dc7acb8195b70153281182d9a6d80",
+  "codeCursor": 1,
+  "firstGrooveSha256": "8ff6cf367839bde7848fe6f3f2b62b27194e0854730bd98d1fffd71480731852"
 }
