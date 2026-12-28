@@ -605,6 +605,47 @@ try {
     assert.equal(await evalJs('document.querySelector("#status-warnings").textContent'), '');
     assert.deepEqual(drumRequests, [], 'Embedded drums must play without separate HTTP requests');
     console.log('Chrome opened a published .swa, preserved the plain draft, and played its embedded drums.');
+    await evalJs('document.querySelector("#stop-btn").click()');
+    await evalJs(`(() => {
+        const view = document.querySelector('#song-view');
+        view.value = 'arrange';
+        view.dispatchEvent(new Event('change'));
+        const disclosure = document.querySelector('.arrange-disclosure');
+        if (disclosure?.getAttribute('aria-expanded') === 'false') disclosure.click();
+    })()`);
+    await until(() => evalJs(`[...document.querySelectorAll('.arrange-clip')].filter(clip => clip.textContent === 'melody').length === 2`),
+        'The two demo lead calls were not visible');
+    await evalJs(`[...document.querySelectorAll('.arrange-clip')].filter(clip => clip.textContent === 'melody')[1].click();
+        document.querySelector('#song-clip-notes').click();
+        document.querySelector('.piano-roll-note').click();
+        document.querySelector('#song-note-source').click();`);
+    const seekBeforeCaret = await evalJs('document.querySelector("#song-seek").value');
+    for (const [key, keyCode] of [['ArrowLeft', 37], ['ArrowRight', 39]]) {
+        await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code: key, windowsVirtualKeyCode: keyCode });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: keyCode });
+    }
+    assert.equal(await evalJs(`document.activeElement.matches(${codeInput})`), true);
+    assert.match(await evalJs('document.querySelector(".piano-roll-note[data-code-cursor]")?.getAttribute("aria-label")'), /F4, beat 9.5/);
+    assert.equal(await evalJs('document.querySelector("#song-seek").value'), seekBeforeCaret);
+    await evalJs(`const mode = document.querySelector('#song-view'); mode.value = 'tracker'; mode.dispatchEvent(new Event('change'));`);
+    assert.match(await evalJs('document.querySelector("#tracker-grid td[data-code-cursor]")?.getAttribute("aria-label")'), /Beat 9.5, section\/melody, Note/);
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 });
+    assert.equal(await evalJs('document.querySelector("#tracker-grid [data-code-cursor]") === null'), true);
+    console.log('Chrome kept the Code caret, Piano Roll and Tracker on the same repeated track call.');
+    await evalJs('document.querySelector("#new-btn").click()');
+    await until(() => evalJs('document.querySelector("#save-btn").textContent === "Export .sw"'),
+        'New Song did not open the plain starter');
+    assert.match(await saved(), /track melody\(\)/);
+    await evalJs(`(() => {
+        const example = document.querySelector('#song-select');
+        example.value = 'first-groove';
+        example.dispatchEvent(new Event('change'));
+    })()`);
+    await until(() => evalJs('document.querySelector("#save-btn").textContent === "Download .swa"'),
+        'Examples did not reopen the archive');
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?sample-new' });
     await until(() => evalJs('window.musicPlayAttached && document.querySelector("#save-btn").textContent === "Download .swa" && document.querySelectorAll(".arrange-clip").length === 8'), 'First visit did not load the packaged demo in Arrange');
     const samplePath = join(root, 'songwalker-drums', 'kick.wav');

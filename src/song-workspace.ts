@@ -9,9 +9,9 @@ import { mountPanelResize } from './panel-resize';
 import { mountTrackerGrid } from './tracker-grid';
 import { recordedTrackNames, recordNotes, validateOverdub, type RecordingTarget, type TimedNote } from './song-recording-edit';
 import {
-    addNote, applyEdits, beatText, insertPhrase, makeUnique, midiPitch, movePlacement, noteEdit,
+    addNote, applyEdits, beatText, codeLocationAt, insertPhrase, makeUnique, midiPitch, movePlacement, noteEdit,
     pitchName, pitchSpan, plottedNotes, removeNote, rootPlacement, sourceOffsets, tracksOf,
-    type Edit, type Inspection, type PlottedNote,
+    type CodeLocation, type Edit, type Inspection, type PlottedNote,
 } from './song-edit';
 
 const beatsPerPage = 8;
@@ -153,6 +153,8 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     let followPitch = true;
     let drag: Drag | undefined;
     let playhead: HTMLSpanElement | undefined;
+    let codeMarker: HTMLSpanElement | undefined;
+    let codeLocation: CodeLocation | undefined;
     let pianoSounds: Array<{ note: PlottedNote; element: HTMLButtonElement }> = [];
     let recordingOwners: Array<number | undefined> = [];
     let trackerPosition = 0;
@@ -243,6 +245,10 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
             } else if (!currentNote()) selected = noPosition;
             if (placement !== undefined && !next.placements[placement]) placement = undefined;
             page = Math.min(page, Math.max(0, Math.floor(next.score.total_beats / beatsPerPage)));
+            if (editor.hasTextFocus() && !moved) {
+                const cursor = editor.getPosition();
+                if (cursor) syncCodeCursor(model.getOffsetAt(cursor));
+            }
             render();
             options.revisionChanged?.(nextSnapshot);
             say(message || (nextSnapshot.source === nextSnapshot.playbackSource ? '' :
@@ -301,6 +307,8 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     }
 
     function selectNote(note: PlottedNote, jump = false) {
+        codeLocation = undefined;
+        paintCodeCursor();
         selected = note.index;
         if (song) placement = recordingOwners[note.origin.placement ?? -1] ?? (laneScope === undefined ? rootPlacement(song, note.origin.placement) : note.origin.placement);
         for (const item of stage.querySelectorAll<HTMLElement>('[data-note-index]')) {
@@ -546,6 +554,10 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
             playhead.className = 'editor-playhead';
             playhead.setAttribute('aria-hidden', 'true');
             canvas.append(playhead);
+            codeMarker = document.createElement('span');
+            codeMarker.className = 'editor-code-cursor';
+            codeMarker.setAttribute('aria-hidden', 'true');
+            canvas.append(codeMarker);
             setPlayhead(head);
             drawRecording();
         }
@@ -584,6 +596,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
             renderArrangement(arrangeList, arrangeRuler, song, placement, collapsedLanes, index => {
                 const clip = song?.placements[index];
                 if (!clip) return;
+                codeLocation = undefined;
                 placement = index;
                 laneScope = calls[index]?.lane;
                 selected = noPosition;
@@ -594,7 +607,57 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
                 renderControls();
             });
         }
+        paintCodeCursor();
         renderControls();
+    }
+
+    function paintCodeCursor() {
+        const index = codeLocation?.placement;
+        if (view.value === 'tracker') {
+            trackerGrid.codeCursor(codeLocation?.beat, index === undefined ? undefined : calls[recordingOwners[index] ?? index]?.lane);
+        }
+        if (view.value !== 'piano' || !codeMarker) return;
+        const { start, end } = visibleRange();
+        const beat = codeLocation?.beat;
+        codeMarker.hidden = beat === undefined || beat < start || beat >= end;
+        if (beat !== undefined) codeMarker.style.left = (beat - start) * beatWidth + 'px';
+        const indices = codeLocation?.notes ?? [];
+        for (const { note, element } of pianoSounds) {
+            element.toggleAttribute('data-code-cursor', indices.includes(note.index));
+        }
+    }
+
+    function syncCodeCursor(character: number) {
+        const prior = codeLocation;
+        const next = song && editAllowed() ? codeLocationAt(source, offset, song, notes, character, placement, selected) : undefined;
+        if (!next) {
+            if (prior?.notes.includes(selected)) selected = noPosition;
+            codeLocation = undefined;
+            return false;
+        }
+        codeLocation = next;
+        const note = notes.find(item => item.index === next.notes[0]);
+        if (laneScope === undefined && next.placement !== undefined) {
+            placement = song && rootPlacement(song, next.placement);
+        }
+        const previousPage = page;
+        page = Math.floor(next.beat / beatsPerPage);
+        trackerPosition = next.beat;
+        if (!note) {
+            selected = noPosition;
+            return page !== previousPage;
+        }
+        selected = note.index;
+        const hiddenByTrack = !activeNotes().includes(note);
+        if (hiddenByTrack) {
+            laneScope = undefined;
+            trackList.value = '*';
+            placement = song && rootPlacement(song, next.placement);
+        }
+        const pitch = midiPitch(note.pitch);
+        const hiddenByPitch = pitch > topPitch || pitch <= topPitch - pitchesPerPage;
+        if (hiddenByPitch) topPitch = Math.max(pitchesPerPage - 1, Math.min(127, pitch + 5));
+        return page !== previousPage || hiddenByTrack || hiddenByPitch;
     }
 
     function findTrack(score: Inspection) {
@@ -616,7 +679,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         head = beat;
         const livePage = Math.floor(beat / beatsPerPage);
         if (beat >= 0 && livePage !== page && view.value !== 'arrange' && followPlayback.checked &&
-            !stage.contains(document.activeElement) && !drag) {
+            !stage.contains(document.activeElement) && !editor.hasTextFocus() && !codeLocation && !drag) {
             page = livePage;
             trackerPosition = beat;
             trackerReset = true;
@@ -640,7 +703,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     required<HTMLButtonElement>('song-lower').onclick = () => changeOctave(-12);
     required<HTMLButtonElement>('song-higher').onclick = () => changeOctave(12);
     followPlayback.onchange = () => { if (followPlayback.checked) setPlayhead(head); };
-    trackList.onchange = () => { selected = noPosition; placement = undefined; laneScope = undefined; followPitch = true; render(); };
+    trackList.onchange = () => { codeLocation = undefined; selected = noPosition; placement = undefined; laneScope = undefined; followPitch = true; render(); };
     let previousView = view.value;
     view.onchange = () => {
         if (previousView !== 'tracker' && view.value === 'tracker') trackerReset = true;
@@ -809,21 +872,24 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     editor.onDidChangeModelContent(() => {
         clearDrag('Move canceled because the source changed.');
         clearTimeout(timer);
+        if (codeLocation?.notes.includes(selected)) selected = noPosition;
+        codeLocation = undefined;
+        paintCodeCursor();
         if (!fromVisual) {
             renderControls();
             timer = setTimeout(() => refresh(), 130);
         }
     });
     editor.onDidChangeCursorPosition(event => {
-        if (fromVisual || !editAllowed() || !editor.hasTextFocus()) return;
-        const position = model.getOffsetAt(event.position);
-        const next = activeNotes().find(note => offset(note.source_start) <= position && position < offset(note.source_end));
-        if (next && next.index !== selected) {
-            selected = next.index;
-            page = Math.floor(next.time / beatsPerPage);
-            const pitch = midiPitch(next.pitch);
-            if (pitch > topPitch || pitch <= topPitch - pitchesPerPage) topPitch = Math.min(127, pitch + 5);
+        if (fromVisual || !editor.hasTextFocus()) return;
+        if (syncCodeCursor(model.getOffsetAt(event.position))) {
             render();
+        } else {
+            for (const item of stage.querySelectorAll<HTMLElement>('[data-note-index]')) {
+                item.setAttribute('aria-pressed', String(Number(item.dataset.noteIndex) === selected));
+            }
+            paintCodeCursor();
+            renderControls();
         }
     });
     function playbackSnapshot() {

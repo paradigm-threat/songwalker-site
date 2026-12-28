@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readFile, readdir } from 'node:fs/promises';
-import { homepageExamples } from '../scripts/homepage-choir.mjs';
+import { homepageExamples, homepageExamplesPlugin } from '../scripts/homepage-choir.mjs';
 import { SoundSource } from '../src/sound-edit.ts';
 import { arrangeLanes } from '../src/arrangement.ts';
 import { playbackOptions, trackCalls } from '../src/track-playback.ts';
 import test from 'node:test';
 import {
-    applyEdits, makeUnique, movePlacement, noteEdit, plottedNotes, removeNote, sourceOffsets,
+    applyEdits, codeLocationAt, makeUnique, movePlacement, noteEdit, plottedNotes, removeNote, sourceOffsets,
 } from '../src/song-edit.ts';
 
 import { recordNotes, validateOverdub } from '../src/song-recording-edit.ts';
@@ -16,7 +18,7 @@ import { recordNotes, validateOverdub } from '../src/song-recording-edit.ts';
 const engine = process.env.SONGWALKER_JS_DIST
     ? pathToFileURL(resolve(process.env.SONGWALKER_JS_DIST, 'index.js'))
     : new URL('../node_modules/songwalker-js/dist/index.js', import.meta.url);
-const { inspect_song, initWasm, SongDocument, SongStream, PresetLoader, SongPresetPreparation } = await import(engine);
+const { inspect_song, initWasm, SongDocument, SongStream, PresetLoader, SongPresetPreparation, openSongArchive } = await import(engine);
 await initWasm({ module_or_path: await readFile(new URL('wasm/songwalker_core_bg.wasm', engine)) });
 
 function withMove(source, index, action) {
@@ -38,6 +40,26 @@ track pulse() {
     G4@0.4 2
 }
 `;
+
+test('the source cursor resolves chord members, shared invocations and whole calls', () => {
+    const source = `// 🎵 before all source locations
+section() 8;
+section() 8;
+track section() { pulse() 0; }
+track pulse() { [C♯4, E4]@0.5 1; G4 1 }
+`;
+    const score = inspect_song(source);
+    const notes = plottedNotes(score);
+    const location = (text, occurrence, within = 0) => codeLocationAt(
+        source, sourceOffsets(source), score, notes, source.indexOf(text) + within, occurrence);
+    const e = location('E4', 2);
+    assert.equal(e.beat, 8);
+    assert.deepEqual(e.notes.map(index => notes.find(note => note.index === index).pitch), ['E4']);
+    assert.equal(location('C♯4').beat, 0);
+    assert.equal(location('[C♯4', 2).notes.length, 2);
+    assert.equal(location('pulse() 0', 2).beat, 8);
+    assert.equal(location('before', 2), undefined);
+});
 
 test('a shared chord member changes without rewriting comments, gate, step, or the first tone', () => {
     const inspection = inspect_song(original);
@@ -260,11 +282,25 @@ test('First Groove uses explicit nested sibling parts and preserves each part on
 });
 
 test('First Groove prepares its pinned original drums and each lead, bass, and percussion part sounds', async t => {
-    const { source, assets } = homepageExamples();
-    t.mock.method(globalThis, 'fetch', async url => {
-        const asset = assets.get(new URL(url).pathname.slice(1));
-        return asset ? new Response(asset[1]) : new Response('', { status: 404 });
-    });
+    const examples = homepageExamples();
+    const { source, assets } = examples;
+    await homepageExamplesPlugin(examples, fileURLToPath(new URL('.', engine)), false);
+    const bytes = assets.get('songs/first-groove.swa')[1];
+    assert.ok(bytes.length < 5_000_000);
+    const archive = openSongArchive(bytes);
+    t.after(() => archive.free());
+    assert.equal(archive.source(), source);
+    assert.deepEqual(archive.manifest.files.map(file => file.path).sort(), [
+        'first-groove.sw', 'songwalker-drums/hat.wav', 'songwalker-drums/index.json',
+        'songwalker-drums/kick.wav', 'songwalker-drums/kit.json', 'songwalker-drums/snare.wav',
+    ]);
+    for (const file of archive.manifest.files) {
+        assert.ok('embedded' in file.storage);
+        assert.equal(createHash('sha256').update(archive.embeddedFile(file.path)).digest('hex'), file.sha256);
+    }
+    const reopened = openSongArchive(archive.save(source));
+    t.after(() => reopened.free());
+    const fetch = t.mock.method(globalThis, 'fetch', () => { throw Error('The archive must resolve all drum assets internally'); });
     const loader = new PresetLoader('https://songwalker.test');
     loader.setAudioContext({
         async decodeAudioData(input) {
@@ -276,9 +312,11 @@ test('First Groove prepares its pinned original drums and each lead, bass, and p
         },
     });
     const app = new SongPresetPreparation(loader);
-    const doc = new SongDocument(source);
-    const ready = await app.preparePackage(doc.package_bytes(), { baseUrl: 'https://songwalker.test/' });
+    const doc = new SongDocument(reopened.playbackSource());
+    t.after(() => doc.free());
+    const ready = await app.preparePackage(doc.package_bytes(), { ...reopened.assetOptions(), fallback: 'error' });
     assert.deepEqual(ready.substitutions, []);
+    assert.equal(fetch.mock.calls.length, 0);
     const plays = ['percussion(kit)', 'bassline(roundedBass)', 'melody(glassLead)'];
     for (const invocation of plays) {
         const solo = source.replace(/section\(kit, roundedBass, glassLead\) 8;\nsection\(kit, roundedBass, glassLead\) 8;/,
@@ -289,7 +327,17 @@ test('First Groove prepares its pinned original drums and each lead, bass, and p
         assert.ok(peak > 0.01 && peak < 0.9, invocation + ' must produce clean audio');
         stream.free();
     }
-    doc.free();
+    for (const pitch of ['C2', 'D2', 'F#2']) {
+        const drum = source.replace(/section\(kit, roundedBass, glassLead\) 8;\nsection\(kit, roundedBass, glassLead\) 8;/,
+            `hit(kit); track hit(inst) { track.instrument = inst; ${pitch}*80@1 1 }`);
+        const stream = new SongStream(drum, 8000, ready.json);
+        try {
+            const peak = stream.next_stereo(4096).reduce((max, sample) => Math.max(max, Math.abs(sample)), 0);
+            assert.ok(peak > 0.005 && peak < 0.9, pitch + ' must trigger its sampled drum');
+        } finally {
+            stream.free();
+        }
+    }
 });
 
 test('editing a named sound updates every use; explicit duplication rebinds only the selected track call', () => {

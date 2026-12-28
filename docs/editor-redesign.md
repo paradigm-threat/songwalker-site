@@ -66,6 +66,8 @@ Arrange groups the compiler’s placement tree into collapsible track lanes. A c
 
 The Instrument and effects inspector applies normal source edits through the editor’s existing Undo transaction. A named instrument edit updates its declaration, and its references keep sharing the sound. Duplicate for this track creates another declaration and changes the selected call-site binding. If that call sits in a repeated definition, all invocations of that call site use the new binding. To isolate a single nested placement, use Make Unique before duplicating the sound. Preset graphs can be inspected without editing their pinned source.
 
+Moving the Code caret onto a note shows its beat and pitch in Piano Roll or its row and lane in Tracker. The dashed source marker is independent of audio playback. When a function repeats, the editor keeps the selected invocation in view when its source matches. Go to source moves focus explicitly.
+
 The Code pane can fold multiline oscillator options and the contiguous Song Effects section. Folding changes the editor view and has no effect on the text, score, or export. See the [versioned kit](../design/kits/songwalker/README.md) for the arrangement, inspector, and responsive layouts.
 
 ### Shared Songwalker and SNESology releases
@@ -95,7 +97,7 @@ See the [archive byte format](https://gitlab.com/clevertree/songwalker-core/-/bl
 
 ### Add samples to First Groove
 
-A fresh browser opens First Groove as an archive. In Arrange, select the
+A fresh browser opens First Groove as an archive. New Song opens the plain starter, and Examples can reopen First Groove. In Arrange, select the
 percussion clip and open its instrument panel to see the Workshop sampler.
 The lead and bass use oscillators.
 
