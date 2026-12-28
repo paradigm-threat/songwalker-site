@@ -4,12 +4,12 @@ const bass = loadPreset("FluidR3_GM/Slap Bass 1")
 const drums = loadPreset("FluidR3_GM/Standard")
 track.beatsPerMinute = 100
 
-clavinet(clav)
-slap_bass(bass)
-groove(drums)
+clavinet()
+slap_bass()
+groove()
 
-track clavinet(inst) {
-    track.instrument = inst
+track clavinet() {
+    track.instrument = clav
     track.noteLength = 1/8
 
     // Funky clavinet riff
@@ -21,8 +21,8 @@ track clavinet(inst) {
     }
 }
 
-track slap_bass(inst) {
-    track.instrument = inst
+track slap_bass() {
+    track.instrument = bass
     track.noteLength = 1/8
 
     for (let i = 0; i < 2; i++) {
@@ -33,8 +33,8 @@ track slap_bass(inst) {
     }
 }
 
-track groove(kit) {
-    track.instrument = kit
+track groove() {
+    track.instrument = drums
     track.noteLength = 1/8
 
     // C2=Kick, F#2=HiHat, D2=Snare (GM drum map)

@@ -4,11 +4,11 @@ const bowl = loadPreset("FluidR3_GM/Pad 2 (warm)")
 track.beatsPerMinute = 60
 track.tuningPitch = 432
 
-drone(pad)
-texture(bowl)
+drone()
+texture()
 
-track drone(inst) {
-    track.instrument = inst
+track drone() {
+    track.instrument = pad
     track.noteLength = 2
 
     // Long sustained tones — A=432 Hz tuning
@@ -19,8 +19,8 @@ track drone(inst) {
     A3 /4
 }
 
-track texture(inst) {
-    track.instrument = inst
+track texture() {
+    track.instrument = bowl
     track.noteLength = 1
 
     // Gentle melodic movement

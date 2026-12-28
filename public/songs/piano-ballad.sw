@@ -4,11 +4,11 @@ track.beatsPerMinute = 72
 track.tuningPitch = 440
 song.roomMix = 0.18
 
-melody(piano)
-chords(piano)
+melody()
+chords()
 
-track melody(inst) {
-    track.instrument = inst
+track melody() {
+    track.instrument = piano
     track.noteLength = 1/4
 
     // Phrase 1
@@ -30,8 +30,8 @@ track melody(inst) {
     C5 /1
 }
 
-track chords(inst) {
-    track.instrument = inst
+track chords() {
+    track.instrument = piano
     track.noteLength = 1
 
     // I - IV - V - I

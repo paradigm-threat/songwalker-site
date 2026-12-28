@@ -4,12 +4,12 @@ const flute = loadPreset("FluidR3_GM/Flute")
 const bass = loadPreset("FluidR3_GM/Acoustic Bass")
 track.beatsPerMinute = 105
 
-rhythm_guitar(guitar)
-flute_melody(flute)
-bass_line(bass)
+rhythm_guitar()
+flute_melody()
+bass_line()
 
-track rhythm_guitar(inst) {
-    track.instrument = inst
+track rhythm_guitar() {
+    track.instrument = guitar
     track.noteLength = 1/4
 
     // Bossa-nova style pattern
@@ -25,8 +25,8 @@ track rhythm_guitar(inst) {
     }
 }
 
-track flute_melody(inst) {
-    track.instrument = inst
+track flute_melody() {
+    track.instrument = flute
     track.noteLength = 1/4
 
     1/2
@@ -46,8 +46,8 @@ track flute_melody(inst) {
     1/1
 }
 
-track bass_line(inst) {
-    track.instrument = inst
+track bass_line() {
+    track.instrument = bass
     track.noteLength = 1/4
 
     for (let i = 0; i < 2; i++) {

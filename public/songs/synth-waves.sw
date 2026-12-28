@@ -4,12 +4,12 @@ const pad = Oscillator({type: 'triangle', gain: 0.3, attack: 0.5, release: 1.0})
 const sub = Oscillator({type: 'sine', gain: 0.5})
 track.beatsPerMinute = 128
 
-synth_lead(lead)
-synth_pad(pad)
-sub_bass(sub)
+synth_lead()
+synth_pad()
+sub_bass()
 
-track synth_lead(inst) {
-    track.instrument = inst
+track synth_lead() {
+    track.instrument = lead
     track.noteLength = 1/8
 
     // Arpeggiated pattern
@@ -21,8 +21,8 @@ track synth_lead(inst) {
     F4 Ab4 C5 Eb5 C5 Ab4 F4; .
 }
 
-track synth_pad(inst) {
-    track.instrument = inst
+track synth_pad() {
+    track.instrument = pad
     track.noteLength = 1
 
     // Sustained chords
@@ -32,8 +32,8 @@ track synth_pad(inst) {
     [C3, Eb3, G3] /2
 }
 
-track sub_bass(inst) {
-    track.instrument = inst
+track sub_bass() {
+    track.instrument = sub
     track.noteLength = 1/2
 
     C2 /2; 1/2

@@ -304,8 +304,9 @@
                 <div class="feature">
                     <h3>Tracks &amp; Parallel Voices</h3>
                     <p>Define named <code>track</code> blocks that play simultaneously.
-                        Each track can use its own instrument, tempo, and note sequence. Tracks
-                        are mixed automatically.</p>
+                        Declare each instrument once with a song-level <code>const</code>. Set
+                        <code>track.instrument</code> at the start of the track that plays it.
+                        The song sets the tempo and mixes the tracks.</p>
                 </div>
                 <div class="feature">
                     <h3>Loops &amp; Control Flow</h3>

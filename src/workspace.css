@@ -291,6 +291,7 @@
 #tracker-grid :is(th, td) { padding: .15rem .45rem; border-inline-end: 1px solid var(--border); white-space: nowrap; text-align: start; height: 24px; }
 #tracker-grid thead { position: sticky; inset-block-start: 0; z-index: 2; background: var(--surface); }
 #tracker-grid [scope="row"] { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--surface); color: var(--subtext); }
+#tracker-grid thead th:first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--surface); }
 #tracker-grid .tracker-beat > * { border-block-start: 1px solid var(--border); }
 #tracker-grid td[data-track-focus] { background: var(--surface); }
 #tracker-grid tr[data-playing] > * { background: #3d325b; }

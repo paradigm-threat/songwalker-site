@@ -10,11 +10,11 @@ Selecting a track call in Arrange and opening Tracker shows the whole song at th
 
 ## Recording and keyboard editing
 
-Record next to Play and Stop accepts connected MIDI devices and the computer note keys from the selected Tracker profile. Choose an editable track and set the song position. Provisional notes appear in the visual editor. Stop merges the recording as one undoable edit without erasing notes. Listen volume applies after the renderer and leaves saved source and exports intact.
+Record next to Play and Stop accepts connected MIDI devices and the computer note keys from the selected Tracker profile. Choose an editable track and set the song position. In Tracker, the selected column and playback position choose the exact call for the take. Provisional notes appear in the visual editor. Stop merges the recording as one undoable edit without erasing notes. Listen volume applies after the renderer and leaves saved source and exports intact.
 
 The editor writes note data into a parallel function that owns the recording's timing and inherits the target instrument. Its notes appear under the parent track. Repeated calls are shared by design. Where the source is ambiguous or the function is shared, retain the pending recording for an explicit shared edit, a selected unique destination, or discard. A Take is not an audio file.
 
-ModPlug/OpenMPT is the default Tracker keyboard profile. Impulse Tracker is selectable in Settings. Use arrows to navigate, Shift to extend a selection, and Tab to move by track when step entry is active. Escape exits step entry. The Settings tab lists implemented shortcuts and adapted bindings. In Piano Roll, arrows move a focused note in pitch or time, Shift with vertical arrows changes octave, Delete removes it, and F2 opens the source. Numeric fields provide exact edits.
+ModPlug/OpenMPT is the default Tracker keyboard profile. Impulse Tracker is selectable in Settings. Use arrows to navigate, Shift to extend a selection, and Tab to move by column when step entry is active. Escape exits step entry. The Settings tab lists implemented shortcuts and adapted bindings. In Piano Roll, arrows move a focused note in pitch or time, Shift with vertical arrows changes octave, Delete removes it, and F2 opens the source. Numeric fields provide exact edits.
 
 HTML remains the editable rendering path. Tracker uses visible beat ranges and the same playback clock as Piano Roll. Use an accelerated surface only if profiling shows a device-level bottleneck and parity can be verified.
 
@@ -60,11 +60,17 @@ The source suite exercises UTF-16 offsets, both snap boundaries, repeated phrase
 
 ## Arrangement and sound editing
 
-First Groove uses a parent section that calls percussion, bassline, and melody on the same beat. The next section starts eight beats later. The demo includes a small, original Workshop Kit with pinned assets. The older Evening Choir demo is still selectable.
+Declare each instrument once as a song-level const. At the start of each playable track, assign that constant to the track's instrument before any notes or waits. Call those tracks without instrument arguments by default. Use instrument parameters when a phrase genuinely needs to play with different sounds.
 
-Arrange groups the compiler’s placement tree into collapsible track lanes. A clip is one invocation of a track definition. Open notes shows only the events for that invocation in the Piano Roll, and the same scope carries to Tracker. Go to track call reveals the precise source line. Make Unique on a nested clip clones its parent call path, with its instruments still shared.
+First Groove uses a parent section that calls percussion, bassline, and melody on the same beat. Each child sets its own instrument from the song-level declarations. The next section starts eight beats later. The demo includes a small, original Workshop Kit with pinned assets. The older Evening Choir demo is still selectable.
 
-The Instrument and effects inspector applies normal source edits through the editor’s existing Undo transaction. A named instrument edit updates its declaration, and its references keep sharing the sound. Duplicate for this track creates another declaration and changes the selected call-site binding. If that call sits in a repeated definition, all invocations of that call site use the new binding. To isolate a single nested placement, use Make Unique before duplicating the sound. Preset graphs can be inspected without editing their pinned source.
+Arrange groups the compiler’s placement tree into collapsible track lanes. A clip is one invocation of a track definition. Open notes shows the events for that invocation in the Piano Roll. Tracker keeps the song position and groups notes by their resolved instrument and track function. Go to track call reveals the precise source line. Make Unique on a nested clip clones its parent call path, with its instruments still shared.
+
+The Instrument and effects inspector applies normal source edits through the editor’s existing Undo transaction. A named instrument edit updates its declaration, and its references keep sharing the sound. Duplicate for this track creates another declaration and updates the assignment in that track. All calls of the track use the new sound. A reusable track that takes an instrument argument instead can be rebound at the call. Use Make Unique first to isolate a single nested placement. Preset graphs can be inspected without editing their pinned source.
+
+In Tracker, a track that switches instruments has one column for each resolved pairing. Repeated calls that run at separate times share a column. Calls that overlap have adjacent columns, even over rows with no notes. The cell label shows the call’s starting beat. The beat labels stay visible during horizontal scroll.
+
+Entering a note or chord replaces the contents of the selected cell. Empty cells use the call assigned to their column and beat. Inserting into an unused named instrument creates a callback at the start of the song. Editing shared source still updates every call of that function. Select the call in Tracker and use Make Unique to isolate an edit.
 
 Moving the Code caret onto a note shows its beat and pitch in Piano Roll or its row and lane in Tracker. The dashed source marker is independent of audio playback. When a function repeats, the editor keeps the selected invocation in view when its source matches. Go to source moves focus explicitly.
 

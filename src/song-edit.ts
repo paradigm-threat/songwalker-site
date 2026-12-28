@@ -50,12 +50,13 @@ export type PlottedNote = Note & {
     index: number; time: number; track: string; origin: Origin;
 };
 export type Edit = { start: number; end: number; text: string };
-export const DEFAULT_SONG = `track.beatsPerMinute = 100;
+export const DEFAULT_SONG = `const melodyTone = Oscillator({ type: "triangle" });
+track.beatsPerMinute = 100;
 
 melody();
 
 track melody() {
-    track.instrument = Oscillator({ type: "triangle" });
+    track.instrument = melodyTone;
     track.noteLength = 1/2;
 }
 `;

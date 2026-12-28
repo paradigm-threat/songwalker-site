@@ -6,6 +6,13 @@ A song can declare a library by alias, index URL, and SHA-256 digest. Optional m
 library("Voices", "https://samples.example/choir/v1/index.json", "<index SHA-256>",
         "https://mirror.example/choir/v1/index.json");
 const choir = loadPreset("Voices/Soft Choir");
+
+chorus();
+
+track chorus() {
+    track.instrument = choir;
+    A3@1 1
+}
 ```
 
 Keep the existing Songwalker v1 index format. Add an `integrity` object to the root index with a SHA-256 digest for each referenced sub-index, preset descriptor, and external asset. Keys are URL paths relative to the root index directory. Resolve preset paths relative to their own index and sample paths relative to the preset descriptor. Mirrored files use the same paths relative to each mirror index. Archives are verified before expansion. A published index or sample URL may move between mirrors if the bytes stay identical.
