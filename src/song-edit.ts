@@ -6,6 +6,7 @@ export type Expression = {
     Identifier?: string; StringLit?: string; Number?: number;
     FunctionCall?: { function: string; args: Expression[] };
     ObjectLit?: Array<[string, Expression]>;
+    Array?: Expression[];
 };
 export type Duration = { Beats?: number; Inverse?: number; Fraction?: [number, number]; Dots?: number };
 export type Call = Span & {
@@ -26,6 +27,8 @@ export type Assignment = Span & { target: string; value: Expression };
 export type Instrument = {
     waveform: string;
     preset_ref?: string;
+    partials?: number[]; brightness?: number; lowpass?: number; highpass?: number;
+    tremolo_rate?: number; tremolo_depth?: number;
     attack?: number; decay?: number; sustain?: number; release?: number; detune?: number; mixer?: number;
 };
 export type Note = {
@@ -276,6 +279,11 @@ export function makeUnique(source: string, model: Inspection, offset: (byte: num
 export function instrumentSource(instrument: Instrument): string {
     if (instrument.preset_ref) return 'loadPreset(' + JSON.stringify(instrument.preset_ref) + ')';
     const properties = ['type: ' + JSON.stringify(instrument.waveform)];
+    if (instrument.partials) properties.push('partials: ' + JSON.stringify(instrument.partials));
+    for (const [field, value] of Object.entries({
+        brightness: instrument.brightness, lowpass: instrument.lowpass, highpass: instrument.highpass,
+        tremoloRate: instrument.tremolo_rate, tremoloDepth: instrument.tremolo_depth,
+    })) if (value != null) properties.push(field + ': ' + beatText(value));
     for (const key of ['attack', 'decay', 'sustain', 'release', 'detune', 'mixer'] as const) {
         const value = instrument[key];
         if (value != null) properties.push(key + ': ' + value);

@@ -3,7 +3,7 @@ import { isRemoteEditor } from './tv-navigation';
 import { SongDocument, type IndexEntry, type NoteMove, type PresetDescriptor, type SampleLibrary } from 'songwalker-js';
 import { renderArrangement } from './arrangement';
 import { trackCalls, type TrackCall } from './track-playback';
-import { SoundSource, effectFields } from './sound-edit';
+import { SoundSource, effectFields, type EffectKey } from './sound-edit';
 import { mountSoundInspector } from './sound-inspector';
 import { mountConfigurationEditor } from './configuration-editor';
 import { mountPanelResize } from './panel-resize';
@@ -1214,6 +1214,22 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         run(() => context.source.replacePreset(context.binding!, name), 'Preset updated.');
     }
 
+    function factoryPresetEdits(library: SampleLibrary, preset: string): Edit[] {
+        const context = soundContext();
+        if (!editAllowed() || !context?.binding) throw Error('Select a sounding part before applying the preset.');
+        return context.source.addPinnedPreset(context.binding, library, preset);
+    }
+
+    function applyFactoryPreset(library: SampleLibrary, preset: string) {
+        return run(() => factoryPresetEdits(library, preset), 'Preset updated.');
+    }
+
+    function applyFactoryMix(mix: Partial<Record<EffectKey, number>>) {
+        const context = soundContext();
+        if (!context) return false;
+        return run(() => context.source.applyMix(mix), 'Mix updated.');
+    }
+
     showCode();
     refresh();
     editor.onDidDispose(() => {
@@ -1224,6 +1240,6 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     });
     return { setPlayhead, refresh, playbackSnapshot, playbackCall, isCurrent, configurationFolds, restoreFolding,
         resetTracker: () => { trackerReset = true; trackerPosition = 0; trackerFollowPaused = false; },
-        closeConfiguration: () => configuration?.close(false), assignTrackPreset, soundContext, recordingTarget, commitRecording,
+        closeConfiguration: () => configuration?.close(false), assignTrackPreset, factoryPresetEdits, applyFactoryPreset, applyFactoryMix, soundContext, recordingTarget, commitRecording,
         trackerKeyPitch: trackerGrid.keyPitch, trackerMidiStep: trackerGrid.chordInput, setTrackerRecording: trackerGrid.setRecording, showRecording, recordingInstrument };
 }

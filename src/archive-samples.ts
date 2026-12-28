@@ -130,7 +130,7 @@ export function projectSample(archive: OpenSongArchive, libraries: SampleLibrary
     return { label: item.name, bytes: assetAt(archive, zone.audio.path, presetAsset.url).bytes, rate: zone.sampleRate };
 }
 
-function writeArchive(source: string, archive: OpenSongArchive | undefined, edited: Asset[]) {
+export function writeArchive(source: string, archive: OpenSongArchive | undefined, edited: Asset[]) {
     const entry = archive?.manifest.entry ?? 'song.sw';
     const builder = new SongArchiveBuilder(entry);
     try {

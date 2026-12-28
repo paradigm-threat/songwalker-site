@@ -103,11 +103,19 @@ export const instrumentFields = [
     { key: 'sustain', label: 'Sustain', value: 0.7, min: 0, max: 1 },
     { key: 'release', label: 'Release (s)', value: 0.3, min: 0, max: 120 },
     { key: 'detune', label: 'Detune (cents)', value: 0, min: -1200, max: 1200 },
+    { key: 'lowpass', label: 'Low-pass cutoff (Hz)', value: 20_000, min: 20, max: 20_000, advanced: true },
+    { key: 'highpass', label: 'High-pass cutoff (Hz)', value: 20, min: 20, max: 20_000, advanced: true },
+    { key: 'tremoloRate', label: 'Tremolo rate (Hz)', value: 1, min: 0.01, max: 20, advanced: true, config: 'tremolo_rate' },
+    { key: 'tremoloDepth', label: 'Tremolo amount', value: 0, min: 0, max: 1, advanced: true, config: 'tremolo_depth' },
+    { key: 'brightness', label: 'Harmonic brightness', value: 1, min: 0, max: 1, advanced: true },
+    { key: 'partials', label: 'Partial gains', value: '' },
 ] as const;
 
 export const effectFields = [
     { key: 'song.chorusMix', label: 'Chorus mix', min: 0, max: 1, value: 0 },
     { key: 'song.delayMix', label: 'Delay mix', min: 0, max: 1, value: 0 },
+    { key: 'song.delayBeats', label: 'Delay length (beats)', min: 0.03125, max: 4, value: 0.5 },
+    { key: 'song.delayFeedback', label: 'Delay feedback', min: 0, max: 0.85, value: 0.25 },
     { key: 'song.roomMix', label: 'Room mix', min: 0, max: 1, value: 0 },
     { key: 'song.compressorThreshold', label: 'Compressor threshold (dBFS)', min: -60, max: 0, value: -24 },
 ] as const;
@@ -317,11 +325,13 @@ export class SoundSource {
             const declarations = object?.ObjectLit?.filter(([name]) => name === key || (key === 'mixer' && name === 'gain'));
             if ((declarations?.length ?? 0) > 1) return false;
             const value = fields.get(key) ?? (key === 'mixer' ? fields.get('gain') : undefined);
-            return !value || (key === 'type' ? value.StringLit !== undefined : value.Number !== undefined);
+            if (!value) return true;
+            if (key === 'partials') return value.Array?.every(partial => partial.Number !== undefined) === true;
+            return key === 'type' ? value.StringLit !== undefined : value.Number !== undefined;
         }).map(field => field.key));
     }
 
-    configureOscillator(binding: SoundBinding, values: ReadonlyMap<InstrumentKey, string | number>): Edit[] {
+    configureOscillator(binding: SoundBinding, values: ReadonlyMap<InstrumentKey, string | number | number[]>): Edit[] {
         const editable = this.oscillatorFields(binding);
         const merged = new Map<string, Edit>();
         for (const [key, value] of values) {
@@ -382,7 +392,7 @@ export class SoundSource {
         });
     }
 
-    changeInstrument(binding: SoundBinding, key: InstrumentKey, value: string | number): Edit[] {
+    changeInstrument(binding: SoundBinding, key: InstrumentKey, value: string | number | number[]): Edit[] {
         if (binding.preset) throw Error('Choose or replace the preset before editing oscillator values.');
         const serialized = JSON.stringify(value);
         if (!binding.resolved) {
@@ -561,6 +571,36 @@ export class SoundSource {
     effectsValue(key: EffectKey): number | undefined {
         const literal = this.song.score.events.find(event => event.kind.SetProperty?.target === key)?.kind.SetProperty?.value;
         return literal === undefined ? undefined : Number(literal);
+    }
+
+    addPinnedPreset(binding: SoundBinding, library: SampleLibrary, preset: string): Edit[] {
+        if (Object.keys(this.kitAliases(binding)).length) throw Error('Preserve the kit’s named hits through its upgrade tool.');
+        const current = this.song.libraries?.find(entry => entry.alias === library.alias);
+        if (current && (current.sha256 !== library.sha256 || current.index !== library.index)) {
+            throw Error('This song already pins a different revision of the library.');
+        }
+        const edits = this.replacePreset(binding, library.alias + '/' + preset);
+        if (!current) {
+            const at = this.timingHeaderEnd();
+            const args = [library.alias, library.index, library.sha256].map(value => JSON.stringify(value));
+            edits.push({ start: at, end: at, text: (at ? '\n' : '') + `library(${args.join(', ')});\n` });
+        }
+        return edits;
+    }
+
+    applyMix(values: Partial<Record<EffectKey, number>>): Edit[] {
+        const edits: Edit[] = [];
+        for (const { key } of effectFields) {
+            const value = values[key];
+            if (value === undefined) continue;
+            for (const edit of this.changeEffect(key, value)) {
+                const same = edits.find(existing => edit.start === edit.end
+                    && edit.start === existing.start && existing.start === existing.end);
+                if (same) same.text += edit.text;
+                else edits.push(edit);
+            }
+        }
+        return edits;
     }
 
     changeEffect(key: EffectKey, value: number | undefined): Edit[] {
