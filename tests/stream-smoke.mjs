@@ -155,6 +155,11 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?completion-test' });
     const codeInput = JSON.stringify('.monaco-editor :is(.native-edit-context, .inputarea)');
+    const tabsAboveTransport = () => evalJs(`(() => {
+        const tabs = document.querySelector('.workspace-tabs').getBoundingClientRect();
+        const transport = document.querySelector('.toolbar').getBoundingClientRect();
+        return tabs.height > 0 && tabs.bottom <= transport.top;
+    })()`);
     await until(() => evalJs(`window.musicPlayAttached && document.querySelector(${codeInput})`),
         'The source editor was unavailable for the keyboard completion test').catch(error => {
         throw Error(error.message + ': ' + pageErrors.slice(-5).join('\n'));
@@ -201,9 +206,14 @@ try {
 
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?recording-test' });
     await until(() => evalJs('window.musicPlayAttached'), 'The editor did not initialize for recording');
+    assert.equal(await tabsAboveTransport(), true, 'Workspace tabs must appear above playback on desktop');
     await evalJs(`document.querySelector('#tab-editor').focus()`);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
     assert.equal(await evalJs('document.activeElement.id'), 'tab-library');
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    assert.equal(await evalJs('document.activeElement.id'), 'play-btn', 'Tab should move from workspace tabs to playback');
     await evalJs(`document.querySelector('#tab-editor').click();
         const view = document.querySelector('#song-view');
         view.value = 'tracker'; view.dispatchEvent(new Event('change'));
@@ -383,6 +393,17 @@ try {
     await evalJs('document.querySelector("#tab-editor").click()');
     await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
     await until(() => evalJs('document.querySelector("#song-code").hidden'), 'Narrow mode did not hide Code');
+    assert.equal(await tabsAboveTransport(), true, 'Workspace tabs must appear above playback on narrow screens');
+    await evalJs('document.querySelector("#tab-editor").focus()');
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'End', code: 'End', windowsVirtualKeyCode: 35 });
+    assert.equal(await evalJs('document.activeElement.id'), 'tab-settings');
+    assert.equal(await evalJs(`(() => {
+        const tabs = document.querySelector('.workspace-tabs').getBoundingClientRect();
+        const focusedTab = document.activeElement.getBoundingClientRect();
+        return focusedTab.left >= tabs.left && focusedTab.right <= tabs.right;
+    })()`), true, 'Keyboard focus must reveal the last tab on narrow screens');
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
+    assert.equal(await evalJs('document.activeElement.id'), 'tab-editor');
     assert.equal(await evalJs('document.querySelector("#song-panel-divider").hidden'), true);
     assert.equal(await evalJs('document.querySelector("#song-panel-width-label").hidden'), true);
     await evalJs('document.querySelector("#song-code-toggle").click()');
@@ -402,6 +423,7 @@ try {
     assert.match(await evalJs(`localStorage.getItem(${storageKey})`), /C4@0.5/, 'Saved song should reopen');
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?tv' });
     await until(() => evalJs('document.documentElement.classList.contains("tv-controls")'), 'TV mode did not initialize');
+    assert.equal(await tabsAboveTransport(), true, 'Workspace tabs must appear above playback in TV mode');
     assert.equal(await evalJs('document.querySelector("#song-code").hidden'), true);
     await evalJs('document.querySelector("#play-btn").focus()');
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });

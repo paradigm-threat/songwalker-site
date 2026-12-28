@@ -6,10 +6,10 @@
     <g id="desktop-arrange">
       <rect x="22" y="24" width="1070" height="692" rx="14" fill="#17151e" stroke="#504760"/>
       <text x="45" y="64" font-size="24" font-weight="700">First Groove</text>
+      <text x="536" y="64" font-size="14">Editor · Song Library · Saved Songs · Instruments and Effects · Settings</text>
       <rect x="45" y="85" width="62" height="34" rx="6" fill="#cfb6ff"/>
       <text x="61" y="108" fill="#271937" font-size="15">Play</text>
       <text x="130" y="108" font-size="15" fill="#c4bcd3">Stop · Record · Position · Volume</text>
-      <text x="536" y="108" font-size="14">Editor · Song Library · Saved Songs · Instruments and Effects · Settings</text>
       <path d="M662 134v563M45 134h1024" stroke="#504760"/>
       <text x="45" y="165" font-size="18" font-weight="600">Tracks</text>
       <text x="683" y="165" font-size="18" font-weight="600">Code</text>
