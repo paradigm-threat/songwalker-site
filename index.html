@@ -352,10 +352,10 @@
             }
         }
     </style>
-  <script type="module" crossorigin src="/assets/main-DsyKF4-6.js"></script>
+  <script type="module" crossorigin src="/assets/main-gQ7JPSE8.js"></script>
   <link rel="modulepreload" crossorigin href="/assets/monaco-editor-cmCfzw9_.js">
   <link rel="stylesheet" crossorigin href="/assets/monaco-editor-lE0XZrts.css">
-  <link rel="stylesheet" crossorigin href="/assets/main-CECfbGVp.css">
+  <link rel="stylesheet" crossorigin href="/assets/main-CkVZJrkZ.css">
 </head>
 
 <body>
@@ -438,6 +438,7 @@
                     <option value="ambient-drift">Ambient Drift</option>
                     <option value="432hz-meditation">432 Hz Meditation</option>
                     <option value="composite-demo">Composite Demo</option>
+                    <option value="modern-groove">Modern Groove</option><option value="additive-keys">Additive Keys</option><option value="tidal-sleep">Tidal Sleep · 432 Hz</option>
                 </select>
             </section>
             <section id="panel-saved" aria-labelledby="song-saved-heading">
@@ -620,6 +621,24 @@
     </div>
     <section id="panel-instruments" class="workspace-panel" role="tabpanel" aria-labelledby="tab-instruments" hidden>
         <div id="song-sound-panel" class="song-sound-panel">
+            <section id="song-factory-bank" class="factory-bank" aria-labelledby="song-factory-heading" hidden>
+                <h2 id="song-factory-heading">Modern Essentials</h2>
+                <div class="roll-tools">
+                    <label>Sound family <select id="song-factory-family"><option value="">All sounds</option></select></label>
+                    <label>Preset <select id="song-factory-preset"></select></label>
+                    <button id="song-factory-preview" type="button">Preview preset</button>
+                    <button id="song-factory-use" type="button">Use on selected track</button>
+                </div>
+                <p id="song-factory-description"></p>
+                <details class="compact-disclosure">
+                    <summary>Mix recipes</summary>
+                    <div class="roll-tools">
+                        <label>Mix <select id="song-factory-mix"></select></label>
+                        <button id="song-factory-apply-mix" type="button">Apply mix</button>
+                    </div>
+                </details>
+                <p id="song-factory-status" role="status"></p>
+            </section>
             <div id="song-monitor-instruments" class="roll-tools" role="group" aria-label="Instrument mutes"></div>
                     <fieldset id="song-instrument-fields" class="roll-tools note-edit-tools">
                         <legend>Instrument</legend>
