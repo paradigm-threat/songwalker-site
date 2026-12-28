@@ -477,6 +477,28 @@ test('First Groove prepares its pinned original drums and each lead, bass, and p
     }
 });
 
+test('Synth Waves keeps its lead echoes in time with the slow groove and uses the Electro Kit', () => {
+    const source = homepageExamples().assets.get('songs/synth-waves.sw')[1].toString('utf8');
+    const song = inspect_song(source);
+    assert.equal(song.score.total_beats, 16);
+    const tempo = song.score.events.find(event => event.kind.SetProperty?.target === 'track.beatsPerMinute');
+    assert.equal(tempo.kind.SetProperty.value, '82');
+    assert.deepEqual(song.required_presets, ['Electro/Electro Kit']);
+    assert.deepEqual(song.kit_bindings.map(voice => voice.voice_id).sort(), ['clap', 'hat.closed', 'hat.open', 'kick']);
+
+    const notes = plottedNotes(song);
+    const lead = notes.filter(note => note.track === 'leadPhrase');
+    const echo = notes.filter(note => note.track === 'leadEchoPhrase');
+    assert.deepEqual(lead.map(note => note.time), [0, 2, 4, 6, 8, 10, 12, 14]);
+    assert.deepEqual(echo.map(note => [note.time, note.pitch]), lead.flatMap(note => [
+        [note.time + 0.75, note.pitch], [note.time + 1.5, note.pitch],
+    ]));
+    lead.forEach((note, index) => {
+        const [first, second] = echo.slice(index * 2, index * 2 + 2);
+        assert.ok(second.velocity < first.velocity && first.velocity < note.velocity);
+    });
+});
+
 test('editing a named sound updates every use; explicit duplication rebinds only the selected track call', () => {
     const source = `const tone = Oscillator({
     type: 'sine',

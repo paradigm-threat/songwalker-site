@@ -88,10 +88,9 @@ export function homepageChoir() {
     return { source, assets };
 }
 
-function workshopDrums({ directory = 'songwalker-drums', includeRide = false } = {}) {
+function proceduralDrums(directory, name, indexName, voices) {
     const assets = new Map();
     const integrity = {};
-    const name = includeRide ? 'Rhythm Kit' : 'Workshop Kit';
     const zone = (name, midi, seconds, voice) => {
         let noiseState = 100 + midi;
         let previousNoise = 0;
@@ -113,26 +112,8 @@ function workshopDrums({ directory = 'songwalker-drums', includeRide = false } =
             audio: { type: 'external', path, codec: 'wav', sha256: integrity[path] },
         };
     };
-    const zones = [
-        zone('kick', 36, 0.3, (t, noise) => 0.42 * Math.exp(-t * 15) *
-            Math.sin(2 * Math.PI * (43 * t + 2 * (1 - Math.exp(-31 * t))))
-            + 0.05 * noise * Math.exp(-t * 130)),
-        zone('snare', 38, 0.18, (t, noise) => 0.24 * noise * Math.exp(-t * 22)
-            + 0.08 * Math.sin(2 * Math.PI * 173 * t) * Math.exp(-t * 38)),
-        zone('hat', 42, 0.075, (t, _, high) => high * Math.exp(-t * 64) * 0.16),
-    ];
-    const kitVoices = [
-        { id: 'kick', note: 36, label: 'Kick', alias: 'kick' },
-        { id: 'snare', note: 38, label: 'Snare', alias: 'snare' },
-        { id: 'hat.closed', note: 42, label: 'Closed hi-hat', alias: 'hat' },
-    ];
-    if (includeRide) {
-        zones.push(zone('ride', 51, 0.62, (t, _, high) =>
-            0.095 * high * Math.exp(-t * 9)
-            + 0.024 * Math.sin(2 * Math.PI * 3173 * t) * Math.exp(-t * 5)
-            + 0.018 * Math.sin(2 * Math.PI * 4867 * t) * Math.exp(-t * 18)));
-        kitVoices.push({ id: 'ride', note: 51, label: 'Ride cymbal', alias: 'ride' });
-    }
+    const zones = voices.map(([alias, , note, , seconds, render]) => zone(alias, note, seconds, render));
+    const kitVoices = voices.map(([alias, id, note, label]) => ({ id, note, label, alias }));
     const preset = json({
         format: 'songwalker-preset', version: 1, name, category: 'sampler', tags: ['drums'],
         metadata: { license: 'MIT', source: 'Songwalker original procedural drum kit' },
@@ -141,7 +122,7 @@ function workshopDrums({ directory = 'songwalker-drums', includeRide = false } =
     });
     integrity['kit.json'] = digest(preset);
     const index = json({
-        format: 'songwalker-index', version: 1, name: includeRide ? 'Rhythm drums' : 'Workshop drums',
+        format: 'songwalker-index', version: 1, name: indexName,
         entries: [{ type: 'preset', name, path: 'kit.json', category: 'sampler', tags: ['drums'] }],
         integrity,
     });
@@ -150,15 +131,48 @@ function workshopDrums({ directory = 'songwalker-drums', includeRide = false } =
     return { assets, digest: digest(index) };
 }
 
+const workshopVoices = [
+    ['kick', 'kick', 36, 'Kick', 0.3, (t, noise) => 0.42 * Math.exp(-t * 15) *
+        Math.sin(2 * Math.PI * (43 * t + 2 * (1 - Math.exp(-31 * t)))) + 0.05 * noise * Math.exp(-t * 130)],
+    ['snare', 'snare', 38, 'Snare', 0.18, (t, noise) => 0.24 * noise * Math.exp(-t * 22)
+        + 0.08 * Math.sin(2 * Math.PI * 173 * t) * Math.exp(-t * 38)],
+    ['hat', 'hat.closed', 42, 'Closed hi-hat', 0.075, (t, _, high) => high * Math.exp(-t * 64) * 0.16],
+];
+
+const ride = ['ride', 'ride', 51, 'Ride cymbal', 0.62, (t, _, high) =>
+    0.095 * high * Math.exp(-t * 9)
+    + 0.024 * Math.sin(2 * Math.PI * 3173 * t) * Math.exp(-t * 5)
+    + 0.018 * Math.sin(2 * Math.PI * 4867 * t) * Math.exp(-t * 18)];
+
+const electroVoices = [
+    ['kick', 'kick', 36, 'Sub kick', 0.27, (t, noise) =>
+        0.54 * Math.sin(2 * Math.PI * (51 * t + 1.15 * (1 - Math.exp(-58 * t)))) * Math.exp(-t * 16)
+        + 0.06 * noise * Math.exp(-t * 290)],
+    ['clap', 'clap', 39, 'Hand clap', 0.19, (t, noise, high) => {
+        const burst = offset => t >= offset ? Math.exp(-(t - offset) * 115) : 0;
+        return (0.21 * high + 0.11 * noise) *
+            (burst(0) + 0.72 * burst(0.009) + 0.48 * burst(0.019))
+            + 0.12 * high * Math.exp(-t * 18);
+    }],
+    ['hat', 'hat.closed', 42, 'Tight hi-hat', 0.055, (t, _, high) =>
+        0.24 * (0.7 * high + 0.3 * Math.sin(2 * Math.PI * 5749 * t)) * Math.exp(-t * 86)],
+    ['openhat', 'hat.open', 46, 'Open hi-hat', 0.24, (t, _, high) =>
+        0.20 * (0.77 * high + 0.23 * Math.sin(2 * Math.PI * 3919 * t)) * Math.exp(-t * 25)],
+];
+
 export function homepageExamples() {
     const choir = homepageChoir();
-    const drums = workshopDrums();
-    const rhythm = workshopDrums({ directory: 'songwalker-rhythm/v1', includeRide: true });
+    const drums = proceduralDrums('songwalker-drums', 'Workshop Kit', 'Workshop drums', workshopVoices);
+    const rhythm = proceduralDrums('songwalker-rhythm/v1', 'Rhythm Kit', 'Rhythm drums', [...workshopVoices, ride]);
+    const electro = proceduralDrums('songwalker-electro/v1', 'Electro Kit', 'Electro drums', electroVoices);
+    const synthWaves = readFileSync(new URL('../src/examples/synth-waves.sw', import.meta.url), 'utf8')
+        .replace('@ELECTRO_INDEX_SHA256@', electro.digest);
     const source = readFileSync(new URL('../src/examples/first-groove.sw', import.meta.url), 'utf8')
         .replace('@DRUM_INDEX_SHA256@', drums.digest);
     const assets = new Map([
-        ...choir.assets, ...drums.assets, ...rhythm.assets,
+        ...choir.assets, ...drums.assets, ...rhythm.assets, ...electro.assets,
         ['songs/first-groove.sw', ['text/plain; charset=utf-8', Buffer.from(source)]],
+        ['songs/synth-waves.sw', ['text/plain; charset=utf-8', Buffer.from(synthWaves)]],
     ]);
     return { source, assets };
 }

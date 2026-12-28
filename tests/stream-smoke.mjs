@@ -1247,7 +1247,7 @@ browserSuite: try {
         const songs = await readdir(join(root, 'songs'));
         assert.deepEqual([...examples].sort(), songs.filter(name => name.endsWith('.swa')).map(name => name.slice(0, -4)).sort());
         assert.ok(songs.every(name => !name.endsWith('.sw')));
-        const separateAssets = ['*/songwalker-drums/*', '*/songwalker-rhythm/*', '*/songwalker-samples/*',
+        const separateAssets = ['*/songwalker-drums/*', '*/songwalker-rhythm/*', '*/songwalker-electro/*', '*/songwalker-samples/*',
             '*/songwalker-example-catalog/*', '*/sound-bank/*', '*/test-catalog/*',
             '*songwalker-library/*', '*snesology-daa154.gitlab.io/*'];
         const offline = isOffline => send('Network.emulateNetworkConditions', {
@@ -1265,7 +1265,7 @@ browserSuite: try {
             const manifest = JSON.parse(archive.subarray(8, 8 + archive.readUInt32LE(4)));
             assert.ok(manifest.files.every(file => 'embedded' in file.storage), slug);
             if (['first-groove', 'modern-groove', 'synth-waves', 'rock-beat', 'jazz-cafe', 'funk-slap', 'latin-groove'].includes(slug)) {
-                assert.ok(manifest.files.some(file => /songwalker-(drums|rhythm)\/.+\.wav/.test(file.path)), slug);
+                assert.ok(manifest.files.some(file => /songwalker-(drums|rhythm|electro)\/.+\.wav/.test(file.path)), slug);
             }
             const songRequests = networkRequests.length;
             const archiveCount = archiveRequests.length;
@@ -1291,7 +1291,7 @@ browserSuite: try {
             await evalJs(`document.querySelector('#stop-btn').click()`);
             const observed = networkRequests.slice(songRequests).map(value => new URL(value).pathname);
             assert.deepEqual(observed.filter(path => path.startsWith('/songs/')), [path], slug);
-            assert.deepEqual(observed.filter(value => /^\/(songwalker-(drums|rhythm|samples|example-catalog)|sound-bank|test-catalog)\//.test(value)), [], slug);
+            assert.deepEqual(observed.filter(value => /^\/(songwalker-(drums|rhythm|electro|samples|example-catalog)|sound-bank|test-catalog)\//.test(value)), [], slug);
             assert.deepEqual(archiveRequests.slice(archiveCount), [path], slug);
             metrics.push({ slug, bytes: archive.length, readyMs: Math.round(readyMs), playMs: Math.round(playMs) });
             await offline(false);
