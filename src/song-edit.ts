@@ -29,6 +29,7 @@ export type Instrument = {
     preset_ref?: string;
     partials?: number[]; brightness?: number; lowpass?: number; highpass?: number;
     tremolo_rate?: number; tremolo_depth?: number;
+    vibrato_depth?: number; filter_motion?: number;
     attack?: number; decay?: number; sustain?: number; release?: number; detune?: number; mixer?: number;
 };
 export type Note = {
@@ -283,6 +284,7 @@ export function instrumentSource(instrument: Instrument): string {
     for (const [field, value] of Object.entries({
         brightness: instrument.brightness, lowpass: instrument.lowpass, highpass: instrument.highpass,
         tremoloRate: instrument.tremolo_rate, tremoloDepth: instrument.tremolo_depth,
+        vibratoDepth: instrument.vibrato_depth, filterMotion: instrument.filter_motion,
     })) if (value != null) properties.push(field + ': ' + beatText(value));
     for (const key of ['attack', 'decay', 'sustain', 'release', 'detune', 'mixer'] as const) {
         const value = instrument[key];
