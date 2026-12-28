@@ -1,6 +1,14 @@
+import type { SampleLibrary } from 'songwalker-js';
+
 export type Span = { span_start: number; span_end: number };
-export type Track = Span & { name: string; body: Statement[] };
-export type Call = Span & { name: string };
+export type Track = Span & { name: string; params: string[]; body: Statement[] };
+export type Expression = {
+    Identifier?: string; StringLit?: string; Number?: number;
+    FunctionCall?: { function: string; args: Expression[] };
+    ObjectLit?: Array<[string, Expression]>;
+};
+export type Call = Span & { name: string; args: Expression[] };
+export type Declaration = Span & { name: string; value: Expression };
 export type Statement = {
     TrackDef?: Track;
     TrackCall?: Call;
@@ -8,9 +16,10 @@ export type Statement = {
     Chord?: Span;
     Rest?: Span;
     Assignment?: Assignment;
+    ConstDecl?: Declaration;
     ForLoop?: Span & { body: Statement[] };
 };
-export type Assignment = Span & { target: string };
+export type Assignment = Span & { target: string; value: Expression };
 export type Instrument = {
     waveform: string;
     preset_ref?: string;
@@ -19,18 +28,20 @@ export type Instrument = {
 export type Note = {
     pitch: string; gate: number; velocity: number; source_start: number; source_end: number; instrument: Instrument;
 };
-export type Origin = { placement?: number; chord_member?: number; step?: number; generated: boolean };
+export type Origin = { placement?: number; instrument?: number; chord_member?: number; step?: number; generated: boolean };
 export type Placement = {
     track: string; source_start: number; source_end: number; beat: number; end_beat: number;
     parent?: number; generated: boolean;
 };
 export type Inspection = {
     program: { statements: Statement[] };
-    score: { events: Array<{ time: number; kind: { Note?: Note }; track_name?: string }>; total_beats: number };
+    score: { events: Array<{ time: number; kind: { Note?: Note; SetProperty?: { target: string; value: string } }; track_name?: string }>; total_beats: number };
     cursor_beat: number;
     required_presets: string[];
+    libraries?: SampleLibrary[];
     origins: Origin[];
     placements: Placement[];
+    instruments: Array<{ key: string; name: string }>;
 };
 export type PlottedNote = Note & {
     index: number; time: number; track: string; origin: Origin;
@@ -123,7 +134,7 @@ export function pitchSpan(source: string, offset: (byte: number) => number, note
 
 export function noteEdit(source: string, offset: (byte: number) => number, note: PlottedNote,
     change: { pitch?: number; gate?: number; velocity?: number }): Edit {
-    if (note.origin.generated) throw Error('Make an editable copy of these generated notes first.');
+    if (note.origin.generated) throw Error('Use Go to source to edit the shared note in Code.');
     const [start, pitchEnd] = pitchSpan(source, offset, note);
     const pitch = change.pitch === undefined ? source.slice(start, pitchEnd) : pitchName(change.pitch);
     if (change.gate === undefined && change.velocity === undefined) return { start, end: pitchEnd, text: pitch };
@@ -140,12 +151,6 @@ export function noteEdit(source: string, offset: (byte: number) => number, note:
 }
 
 export const tracksOf = (model: Inspection) => model.program.statements.flatMap(s => s.TrackDef ? [s.TrackDef] : []);
-const nameIn = (text: string, name: string, replacement: string) => {
-    const at = text.indexOf(name);
-    if (at < 0) throw Error('The phrase name changed.');
-    return text.slice(0, at) + replacement + text.slice(at + name.length);
-};
-
 function uniqueName(model: Inspection, prefix: string): string {
     const existing = new Set(tracksOf(model).map(t => t.name));
     if (!existing.has(prefix)) return prefix;
@@ -155,18 +160,42 @@ function uniqueName(model: Inspection, prefix: string): string {
 }
 
 export function makeUnique(source: string, model: Inspection, offset: (byte: number) => number, placement: Placement): Edit[] {
-    if (placement.generated || placement.parent !== undefined) throw Error('Choose a placed phrase in Arrange.');
-    const definition = tracksOf(model).find(track => track.name === placement.track);
-    if (!definition) throw Error('The phrase definition changed.');
-    const name = uniqueName(model, definition.name + '_copy');
-    const track = source.slice(offset(definition.span_start), offset(definition.span_end));
-    const start = offset(placement.source_start), end = offset(placement.source_end);
-    const declaration = /^track\s+/.exec(track)?.[0];
-    if (!declaration) throw Error('The phrase definition changed.');
+    const chain: Placement[] = [];
+    for (let clip: Placement | undefined = placement; clip; clip = clip.parent === undefined ? undefined : model.placements[clip.parent]) {
+        if (clip.generated) throw Error('Edit this repeated track call in Code.');
+        chain.unshift(clip);
+    }
+    const used = new Set(tracksOf(model).map(track => track.name));
+    const names = chain.map(clip => {
+        const base = clip.track + '_copy';
+        let name = base;
+        let n = 2;
+        while (used.has(name)) name = base + '_' + n++;
+        used.add(name);
+        return name;
+    });
+    const copies = chain.map((clip, index) => {
+        const definition = tracksOf(model).find(track => track.name === clip.track);
+        if (!definition) throw Error('The track definition changed.');
+        const start = offset(definition.span_start);
+        const end = offset(definition.span_end);
+        const original = source.slice(start, end);
+        const declaration = /^track\s+/.exec(original)?.[0];
+        if (!declaration) throw Error('The track definition changed.');
+        const edits: Edit[] = [{ start: declaration.length, end: declaration.length + clip.track.length, text: names[index] }];
+        const child = chain[index + 1];
+        if (child) {
+            const call = offset(child.source_start) - start;
+            if (call < 0 || call + child.track.length > original.length) throw Error('The nested track call changed.');
+            edits.push({ start: call, end: call + child.track.length, text: names[index + 1] });
+        }
+        return applyEdits(original, edits);
+    });
+    const first = chain[0];
+    const start = offset(first.source_start);
     return [
-        { start, end, text: nameIn(source.slice(start, end), definition.name, name) },
-        { start: source.length, end: source.length, text: '\n\n' + declaration +
-            nameIn(track.slice(declaration.length), definition.name, name) + '\n' },
+        { start, end: start + first.track.length, text: names[0] },
+        { start: source.length, end: source.length, text: '\n\n' + copies.join('\n\n') + '\n' },
     ];
 }
 
@@ -178,31 +207,6 @@ export function instrumentSource(instrument: Instrument): string {
         if (value != null) properties.push(key + ': ' + value);
     }
     return 'Oscillator({ ' + properties.join(', ') + ' })';
-}
-
-export function capturePhrase(source: string, model: Inspection, notes: PlottedNote[], start: number, end: number):
-    { edit: Edit; name: string } {
-    if (!(start >= 0 && end > start)) throw Error('Choose a valid beat range.');
-    const excerpt = notes.filter(note => note.time < end && note.time + note.gate > start)
-        .sort((a, b) => a.time - b.time);
-    if (!excerpt.length) throw Error('There are no sounding notes in this range.');
-    if (excerpt.length > 1024) throw Error('Choose a range with 1024 notes or fewer.');
-    let cursor = start, instrument = '';
-    const lines: string[] = [];
-    for (const note of excerpt) {
-        const time = Math.max(start, note.time);
-        if (time > cursor + 0.000001) lines.push(beatText(time - cursor));
-        const sound = instrumentSource(note.instrument);
-        if (sound !== instrument) lines.push('track.instrument = ' + sound + ';');
-        instrument = sound;
-        const gate = Math.min(end, note.time + note.gate) - time;
-        lines.push(note.pitch + '*' + beatText(note.velocity) + '@' + beatText(gate) + ' 0');
-        cursor = time;
-    }
-    if (end > cursor) lines.push(beatText(end - cursor));
-    const name = uniqueName(model, 'captured_phrase');
-    const text = placeAfterSong(model, name) + '\ntrack ' + name + '() {\n    ' + lines.join('\n    ') + '\n}\n';
-    return { edit: { start: source.length, end: source.length, text }, name };
 }
 
 export function insertPhrase(source: string, model: Inspection, name: string): Edit {
@@ -230,18 +234,6 @@ export function addNote(offset: (byte: number) => number, track: Track, pitch: n
     return { start: end, end, text: '\n    ' + pitchName(pitch) + '@0.5 0.5\n' };
 }
 
-export function setInstrument(source: string, offset: (byte: number) => number, track: Track, sound: string): Edit {
-    const start = source.indexOf('{', offset(track.span_start)) + 1;
-    if (start <= 0 || start >= offset(track.span_end)) throw Error('The phrase definition changed.');
-    const text = 'track.instrument = Oscillator({ type: ' + JSON.stringify(sound) + ' });';
-    const settings = track.body.flatMap(statement => statement.Assignment ? [statement.Assignment] : []);
-    const declaration = settings.find(setting => setting.target === 'track.instrument');
-    if (declaration) {
-        return { start: offset(declaration.span_start), end: offset(declaration.span_end), text: text.slice(0, -1) };
-    }
-    return { start, end: start, text: '\n    ' + text + '\n' };
-}
-
 function simpleNote(source: string, offset: (byte: number) => number, note: PlottedNote) {
     if (note.origin.generated || note.origin.chord_member !== undefined || note.origin.step === undefined) {
         throw Error('Move or delete this passage in Code, or make an editable copy first.');
@@ -252,7 +244,7 @@ function simpleNote(source: string, offset: (byte: number) => number, note: Plot
 }
 
 export function removeNote(source: string, offset: (byte: number) => number, note: PlottedNote): Edit {
-    if (note.origin.generated) throw Error('Make an editable copy of these generated notes first.');
+    if (note.origin.generated) throw Error('Use Go to source to edit the shared note in Code.');
     if (note.origin.chord_member !== undefined) {
         const [start, end] = pitchSpan(source, offset, note);
         const chordStart = offset(note.source_start), chordEnd = offset(note.source_end);
@@ -265,34 +257,6 @@ export function removeNote(source: string, offset: (byte: number) => number, not
     }
     const statement = simpleNote(source, offset, note);
     return { start: statement.start, end: statement.end, text: '\n    ' + beatText(statement.step) + '\n    ' };
-}
-
-export function moveNote(source: string, offset: (byte: number) => number, note: PlottedNote,
-    notes: PlottedNote[], delta: number, pitch?: number): Edit[] {
-    if (!delta) return pitch === undefined ? [] : [noteEdit(source, offset, note, { pitch })];
-    const current = simpleNote(source, offset, note);
-    if (notes.some(other => other.source_start === note.source_start &&
-        (other.origin.step !== note.origin.step || other.gate !== note.gate))) {
-        throw Error('This phrase inherits different timing in its placements. Make this placement unique first.');
-    }
-    const change = noteEdit(source, offset, note, { pitch, gate: note.gate }).text;
-    if (delta > 0) {
-        if (delta > current.step) throw Error('Move within the space before the next step.');
-        return [{ start: current.start, end: current.end,
-            text: '\n    ' + beatText(delta) + '\n    ' + change + ' ' + beatText(current.step - delta) }];
-    }
-    const before = notes.filter(value => value.origin.placement === note.origin.placement &&
-        value.source_end <= note.source_start && value.time < note.time)
-        .sort((a, b) => b.source_end - a.source_end)[0];
-    if (!before) throw Error('This is already the first note in its phrase.');
-    const previous = simpleNote(source, offset, before);
-    if (!/^\s*;?\s*$/.test(source.slice(previous.end, current.start)) || previous.step + delta < 0) {
-        throw Error('Move within the step after the previous note.');
-    }
-    return [
-        { start: previous.start, end: previous.end, text: previous.head + ' ' + beatText(previous.step + delta) },
-        { start: current.start, end: current.end, text: change + ' ' + beatText(current.step - delta) },
-    ];
 }
 
 export function movePlacement(source: string, model: Inspection, offset: (byte: number) => number,

@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1510" height="740" viewBox="0 0 1510 740" role="img" aria-labelledby="board-title board-description">
+  <title id="board-title">Songwalker track editor blueprint</title>
+  <desc id="board-description">Songwalker desktop track calls beside Code, with the dedicated Instruments and Effects tab shown in a narrow layout.</desc>
+  <rect width="1510" height="740" fill="#13111b"/>
+  <g font-family="system-ui,sans-serif" fill="#f1eef8">
+    <g id="desktop-arrange">
+      <rect x="22" y="24" width="1070" height="692" rx="14" fill="#17151e" stroke="#504760"/>
+      <text x="45" y="64" font-size="24" font-weight="700">First Groove</text>
+      <rect x="45" y="85" width="62" height="34" rx="6" fill="#cfb6ff"/>
+      <text x="61" y="108" fill="#271937" font-size="15">Play</text>
+      <text x="130" y="108" font-size="15" fill="#c4bcd3">Stop · Record · Position · Volume</text>
+      <text x="536" y="108" font-size="14">Editor · Song Library · Saved Songs · Instruments and Effects · Settings</text>
+      <path d="M662 134v563M45 134h1024" stroke="#504760"/>
+      <text x="45" y="165" font-size="18" font-weight="600">Tracks</text>
+      <text x="683" y="165" font-size="18" font-weight="600">Code</text>
+      <text x="45" y="205" font-size="14" fill="#c4bcd3">Beat</text>
+      <text x="224" y="205" font-size="14" fill="#c4bcd3">1</text>
+      <text x="429" y="205" font-size="14" fill="#c4bcd3">9</text>
+      <path d="M45 222h602M45 273h602M45 324h602M45 375h602M45 426h602M210 222v204M424 222v204" stroke="#504760"/>
+      <text x="55" y="253" font-size="15">▾ Section</text>
+      <text x="71" y="304" font-size="15">Percussion</text>
+      <text x="71" y="355" font-size="15">Bassline</text>
+      <text x="71" y="406" font-size="15">Melody</text>
+      <g stroke="#806da2" fill="#332645">
+        <rect x="214" y="232" width="206" height="32" rx="5" stroke-dasharray="4 3"/><rect x="428" y="232" width="214" height="32" rx="5" stroke-dasharray="4 3"/>
+        <rect x="214" y="283" width="206" height="32" rx="5"/><rect x="428" y="283" width="214" height="32" rx="5"/>
+        <rect x="214" y="334" width="206" height="32" rx="5"/><rect x="428" y="334" width="214" height="32" rx="5"/>
+        <rect x="214" y="385" width="206" height="32" rx="5" fill="#cfb6ff"/><rect x="428" y="385" width="214" height="32" rx="5"/>
+      </g>
+      <text x="226" y="254" font-size="14">Section</text><text x="441" y="254" font-size="14">Section</text>
+      <text x="226" y="305" font-size="14">Workshop Kit</text><text x="441" y="305" font-size="14">Workshop Kit</text>
+      <text x="226" y="356" font-size="14">Rounded Bass</text><text x="441" y="356" font-size="14">Rounded Bass</text>
+      <text x="226" y="407" font-size="14" fill="#271937">Glass Lead</text><text x="441" y="407" font-size="14">Glass Lead</text>
+      <rect x="46" y="445" width="110" height="34" rx="5" fill="#211e2a" stroke="#504760"/>
+      <text x="60" y="468" font-size="14">Open notes</text>
+      <rect x="167" y="445" width="136" height="34" rx="5" fill="#211e2a" stroke="#504760"/>
+      <text x="180" y="468" font-size="14">Go to track call</text>
+      <text x="45" y="529" font-size="17" font-weight="600">Melody · track function</text>
+      <text x="45" y="558" font-size="14">Calls at beats 1 and 9 share the same definition.</text>
+      <text x="45" y="585" font-size="14" fill="#cfb6ff">Copy call · Make Unique</text>
+      <g fill="#cfb6ff" font-family="ui-monospace,monospace" font-size="14">
+        <text x="684" y="213">▸ const roundedBass = Oscillator({ … })</text>
+        <text x="684" y="242">▸ const glassLead = Oscillator({ … })</text>
+        <text x="684" y="285">section(kit, roundedBass, glassLead) 8;</text>
+        <text x="684" y="314">section(kit, roundedBass, glassLead) 8;</text>
+        <text x="684" y="361">track section(drums, bass, lead) {</text>
+        <text x="703" y="391">percussion(drums) 0;</text>
+        <text x="703" y="420">bassline(bass) 0;</text>
+        <text x="703" y="450">melody(lead) 0;</text>
+        <text x="684" y="480">}</text>
+      </g>
+    </g>
+    <g id="narrow-sound-inspector">
+      <rect x="1120" y="24" width="365" height="692" rx="14" fill="#17151e" stroke="#504760"/>
+      <text x="1143" y="64" font-size="23" font-weight="700">First Groove</text>
+      <text x="1143" y="106" fill="#cfb6ff" font-size="15">Show Code</text>
+      <text x="1143" y="155" font-size="17" font-weight="600">Melody</text>
+      <text x="1143" y="183" font-size="14" fill="#c4bcd3">Instrument and effects</text>
+      <path d="M1143 214h318" stroke="#504760"/>
+      <text x="1143" y="248" font-size="17" font-weight="600">Instruments and Effects</text>
+      <rect x="1142" y="266" width="320" height="210" rx="6" fill="#211e2a" stroke="#504760"/>
+      <text x="1158" y="295" font-size="16">Instrument</text>
+      <text x="1158" y="324" font-size="14" fill="#c4bcd3">Glass Lead · Used by Melody</text>
+      <text x="1158" y="354" font-size="14">Waveform  Sine</text>
+      <text x="1158" y="385" font-size="14">Gain  0.20</text>
+      <text x="1158" y="417" font-size="14">Attack  0.04 s</text>
+      <text x="1158" y="449" font-size="14" fill="#cfb6ff">Duplicate for this track</text>
+      <rect x="1142" y="491" width="320" height="192" rx="6" fill="#211e2a" stroke="#504760"/>
+      <text x="1158" y="521" font-size="16">Song effects</text>
+      <text x="1158" y="556" font-size="14">Chorus mix  0.065</text>
+      <text x="1158" y="590" font-size="14">Delay mix  0.05</text>
+      <text x="1158" y="624" font-size="14">Room mix  0.10</text>
+      <text x="1158" y="657" font-size="14">Compressor  Off</text>
+    </g>
+  </g>
+</svg>

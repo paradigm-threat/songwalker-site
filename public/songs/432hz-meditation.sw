@@ -9,7 +9,7 @@ texture(bowl)
 
 track drone(inst) {
     track.instrument = inst
-    track.duration = 2
+    track.noteLength = 2
 
     // Long sustained tones — A=432 Hz tuning
     A3 /4
@@ -21,14 +21,14 @@ track drone(inst) {
 
 track texture(inst) {
     track.instrument = inst
-    track.duration = 1
+    track.noteLength = 1
 
     // Gentle melodic movement
-    . /2
+    1/2
     A4 /2
     E4 /2  F#4 /2
     A4 /4
-    . /2
+    1/2
     D4 /2  E4 /2
     A4 /4
 }

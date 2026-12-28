@@ -2,13 +2,14 @@
 const piano = loadPreset("FluidR3_GM/Acoustic Grand Piano")
 track.beatsPerMinute = 72
 track.tuningPitch = 440
+song.roomMix = 0.18
 
 melody(piano)
 chords(piano)
 
 track melody(inst) {
     track.instrument = inst
-    track.duration = 1/4
+    track.noteLength = 1/4
 
     // Phrase 1
     E4 /2  G4 /2  A4 /2  G4 /2
@@ -31,7 +32,7 @@ track melody(inst) {
 
 track chords(inst) {
     track.instrument = inst
-    track.duration = 1
+    track.noteLength = 1
 
     // I - IV - V - I
     [C3, E3, G3] /1

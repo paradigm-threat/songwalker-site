@@ -1,9 +1,16 @@
 import type { editor as monacoEditor } from 'monaco-editor';
 import { isRemoteEditor } from './tv-navigation';
-import { SongDocument } from 'songwalker-js';
+import { SongDocument, type NoteMove, type PresetDescriptor, type SampleLibrary } from 'songwalker-js';
+import { renderArrangement } from './arrangement';
+import { trackCalls, type TrackCall } from './track-playback';
+import { SoundSource, effectFields } from './sound-edit';
+import { mountSoundInspector } from './sound-inspector';
+import { mountPanelResize } from './panel-resize';
+import { mountTrackerGrid } from './tracker-grid';
+import { recordedTrackNames, recordNotes, validateOverdub, type RecordingTarget, type TimedNote } from './song-recording-edit';
 import {
-    addNote, applyEdits, beatText, capturePhrase, insertPhrase, makeUnique, midiPitch, moveNote, movePlacement, noteEdit,
-    pitchName, pitchSpan, plottedNotes, removeNote, rootPlacement, setInstrument, sourceOffsets, tracksOf,
+    addNote, applyEdits, beatText, insertPhrase, makeUnique, midiPitch, movePlacement, noteEdit,
+    pitchName, pitchSpan, plottedNotes, removeNote, rootPlacement, sourceOffsets, tracksOf,
     type Edit, type Inspection, type PlottedNote,
 } from './song-edit';
 
@@ -26,36 +33,94 @@ const button = (label: string, action: () => void) => {
     return el;
 };
 
-interface Snapshot {
+export interface Snapshot {
     document: SongDocument;
     song: Inspection;
     source: string;
+    playbackSource: string;
 }
 
-function compile(source: string): Snapshot {
-    const document = new SongDocument(source);
+type MovePreview = {
+    pitch: string;
+    beat: number;
+    delta: number;
+    sourceOffset: number;
+    edits: Edit[];
+};
+
+type MovedNote = { note: PlottedNote; preview: MovePreview };
+
+type Drag = {
+    note: PlottedNote;
+    element: HTMLButtonElement;
+    plan: NoteMove;
+    revision: number;
+    pointer: number;
+    startX: number;
+    startY: number;
+    startScrollX: number;
+    startScrollY: number;
+    x: number;
+    y: number;
+    firstBeat: number;
+    lastBeat: number;
+    topPitch: number;
+    frame?: number;
+    ghost?: HTMLSpanElement;
+    preview?: MovePreview;
+    target?: string;
+};
+
+function compile(source: string, playbackSource = source): Snapshot {
+    const document = new SongDocument(playbackSource);
     try {
-        return { document, song: document.inspection(), source };
+        return { document, song: document.inspection(), source, playbackSource };
     } catch (error) {
         document.free();
         throw error;
     }
 }
 
-export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor) {
+type WorkspaceOptions = {
+    startInArrange?: boolean;
+    showTab: (tab: string, focus?: boolean) => void;
+    playbackSource?: (source: string) => string;
+    soundChanged?: () => void;
+    playbackChanged?: (song: Inspection | undefined, call: TrackCall | undefined) => void;
+    revisionChanged?: (snapshot: Snapshot | undefined) => void;
+    choosePreset: () => void;
+    describePreset: (name: string, libraries?: SampleLibrary[]) => Promise<PresetDescriptor>;
+};
+
+export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, options: WorkspaceOptions) {
     const model = editor.getModel()!;
     const shell = required('song-workspace');
     const code = required('song-code');
     const stage = required('song-visual');
     const toggle = required<HTMLButtonElement>('song-code-toggle');
+    const setResizeVisible = mountPanelResize(shell, required('song-panel-divider'),
+        required<HTMLInputElement>('song-panel-width'), required('song-panel-width-label'));
     const trackList = required<HTMLSelectElement>('song-track');
     const view = required<HTMLSelectElement>('song-view');
+    if (options.startInArrange) view.value = 'arrange';
     const canvas = required('song-grid');
     const viewport = required('song-grid-scroll');
     const tracker = required('song-tracker');
+    const eventsList = required('song-events');
     const arrangement = required('song-arrange');
+    const arrangeList = arrangement.querySelector<HTMLUListElement>('ul')!;
+    const arrangeRuler = required('song-arrange-ruler');
+    const clipNotes = required<HTMLButtonElement>('song-clip-notes');
+    const clipSource = required<HTMLButtonElement>('song-clip-source');
+    const copyCall = required<HTMLButtonElement>('song-copy-call');
+    const clipInstrument = required<HTMLButtonElement>('song-clip-instrument');
+    const collapsedLanes = new Set<string>();
     const status = required('song-edit-status');
+    const followPlayback = required<HTMLInputElement>('song-follow');
     const selection = required('song-selection');
+    const previewPanel = required('song-code-preview');
+    const previewText = previewPanel.querySelector('pre')!;
+    const events = new AbortController();
     const noteTools = required<HTMLFieldSetElement>('song-note-tools');
     const reference = required<HTMLButtonElement>('song-note-source');
     const beatField = required<HTMLInputElement>('song-beat');
@@ -63,8 +128,6 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor) {
     const gateField = required<HTMLInputElement>('song-gate');
     const velocityField = required<HTMLInputElement>('song-velocity');
     const unique = required<HTMLButtonElement>('song-unique');
-    const capture = required<HTMLButtonElement>('song-capture');
-    const sound = required<HTMLSelectElement>('song-instrument');
     const add = required<HTMLButtonElement>('song-add');
     const addPhrase = required<HTMLButtonElement>('song-new-phrase');
     const compact = matchMedia('(max-width: 760px), (pointer: coarse) and (hover: none)');
@@ -77,6 +140,9 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor) {
     let notes: PlottedNote[] = [];
     let selected = noPosition;
     let placement: number | undefined;
+    let calls: TrackCall[] = [];
+    let laneScope: string | undefined;
+    let sounds: SoundSource | undefined;
     let page = 0;
     let topPitch = 72;
     let head = noPosition;
@@ -85,16 +151,38 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor) {
     let fromVisual = false;
     let narrowCode = false;
     let followPitch = true;
-    let drag: { event: number; revision: number; id: number; x: number; y: number } | undefined;
+    let drag: Drag | undefined;
+    let playhead: HTMLSpanElement | undefined;
+    let pianoSounds: Array<{ note: PlottedNote; element: HTMLButtonElement }> = [];
+    let recordingOwners: Array<number | undefined> = [];
+    let trackerPosition = 0;
+    let trackerReset = true;
+    let recordingPreview: { target: RecordingTarget; take: TimedNote[] } | undefined;
+    const trackerGrid = mountTrackerGrid({
+        page: changePage,
+        select: selectNote,
+        insert: (lane, take) => {
+            const target = recordingTarget(take[0].beat, lane.track, lane.path);
+            return target ? commitRecording(target, take, model.getVersionId(), true) : false;
+        },
+        edit: editTrackerNotes,
+        history: redo => editor.trigger('songwalker-tracker', redo ? 'redo' : 'undo', null),
+        notice: say,
+    });
 
     function showCode() {
-        const codeOnly = narrow() && narrowCode;
-        toggle.hidden = !narrow();
+        clearDrag();
+        const focused = document.activeElement;
+        const singlePanel = narrow();
+        const codeOnly = singlePanel && narrowCode;
+        toggle.hidden = !singlePanel;
         toggle.setAttribute('aria-pressed', String(codeOnly));
         toggle.textContent = codeOnly ? 'Show visual editor' : 'Show Code';
-        code.hidden = narrow() && !codeOnly;
+        code.hidden = singlePanel && !codeOnly;
         stage.hidden = codeOnly;
-        shell.classList.toggle('single-panel', narrow());
+        shell.classList.toggle('single-panel', singlePanel);
+        setResizeVisible(!singlePanel);
+        if (singlePanel && focused?.closest('[hidden]')) toggle.focus({ preventScroll: true });
         if (!code.hidden) requestAnimationFrame(() => editor.layout());
     }
     toggle.onclick = () => { narrowCode = !narrowCode; showCode(); };
@@ -102,51 +190,85 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor) {
 
     function say(message: string) { status.textContent = message; }
     const currentNote = () => notes.find(note => note.index === selected);
-    const activeNotes = () => notes.filter(note => trackList.value === '*' || note.track === trackList.value);
+    const activeNotes = () => notes.filter(note => {
+        if (laneScope !== undefined) {
+            const lane = note.origin.placement === undefined ? undefined : calls[note.origin.placement]?.lane;
+            return lane === laneScope || lane?.startsWith(laneScope + '/');
+        }
+        const owner = recordingOwners[note.origin.placement ?? -1];
+        return trackList.value === '*' || (owner === undefined ? note.track : calls[owner]?.name) === trackList.value;
+    });
     const visibleRange = () => ({ start: page * beatsPerPage, end: (page + 1) * beatsPerPage });
-    const editAllowed = () => song !== undefined && model.getVersionId() === revision;
+    const revisionIsCurrent = () => song !== undefined && model.getVersionId() === revision;
+    const editAllowed = () => revisionIsCurrent() && snapshot?.source === snapshot?.playbackSource;
+    const playbackCall = () => revisionIsCurrent()
+        ? (placement === undefined ? calls.find(call => call.name === trackList.value) : calls[placement])
+        : undefined;
 
-    function refresh(message = '', prepared?: Snapshot) {
+    function refresh(message = '', prepared?: Snapshot, moved?: MovedNote) {
         clearTimeout(timer);
         const latest = model.getValue();
         try {
-            const nextSnapshot = prepared ?? compile(latest);
+            const nextSnapshot = prepared ?? compile(latest, options.playbackSource?.(latest));
             const next = nextSnapshot.song;
             snapshot?.document.free();
             snapshot = nextSnapshot;
             song = next;
+            calls = trackCalls(next.placements);
+            if (laneScope && !calls.some(call => call.lane === laneScope)) laneScope = undefined;
             source = latest;
             offset = sourceOffsets(source);
             revision = model.getVersionId();
             notes = plottedNotes(next);
+            const recorded = recordedTrackNames(next, source, offset);
+            recordingOwners = next.placements.map(call => recorded.has(call.track) ? call.parent : undefined);
+            sounds = undefined;
             const selectedTrack = trackList.value || '*';
-            trackList.replaceChildren(new Option('All phrases', '*'));
-            for (const track of tracksOf(next)) trackList.add(new Option(track.name, track.name));
+            trackList.replaceChildren(new Option('All tracks', '*'));
+            for (const track of tracksOf(next)) if (!recorded.has(track.name)) trackList.add(new Option(track.name, track.name));
             trackList.value = [...trackList.options].some(o => o.value === selectedTrack) ? selectedTrack : '*';
-            if (!currentNote()) selected = noPosition;
+            if (moved) {
+                const { note, preview } = moved;
+                const found = notes.find(candidate => candidate.origin.placement === note.origin.placement
+                    && Math.abs(candidate.time - preview.beat) < 0.000002
+                    && midiPitch(candidate.pitch) === midiPitch(preview.pitch)
+                    && offset(candidate.source_start) <= preview.sourceOffset
+                    && offset(candidate.source_end) > preview.sourceOffset);
+                selected = found?.index ?? noPosition;
+                if (found) {
+                    page = Math.floor(found.time / beatsPerPage);
+                    const midi = midiPitch(found.pitch);
+                    if (midi > topPitch || midi <= topPitch - pitchesPerPage) topPitch = Math.min(127, midi + 5);
+                }
+            } else if (!currentNote()) selected = noPosition;
             if (placement !== undefined && !next.placements[placement]) placement = undefined;
             page = Math.min(page, Math.max(0, Math.floor(next.score.total_beats / beatsPerPage)));
             render();
-            say(message);
+            options.revisionChanged?.(nextSnapshot);
+            say(message || (nextSnapshot.source === nextSnapshot.playbackSource ? '' :
+                'This archive uses included tracks. Edit the entry source in Code.'));
         } catch (error) {
-            drag = undefined;
+            clearDrag();
             renderControls();
+            options.revisionChanged?.(undefined);
             say(song ? 'Showing the last valid notes. ' + String(error) : String(error));
         }
     }
 
-    function run(operation: (score: Inspection) => Edit[], message: string, afterEdit?: () => void) {
+    function run(operation: (score: Inspection) => Edit[], message: string, afterEdit?: () => void, moved?: MovedNote,
+        validate?: (before: Inspection, after: Inspection) => void): boolean {
         if (!song || !editAllowed()) {
             say('Resolve the source error before making visual edits.');
-            return;
+            return false;
         }
         let prepared: Snapshot | undefined;
         try {
             const edits = operation(song);
-            if (!edits.length) return;
+            if (!edits.length) return false;
             const next = applyEdits(source, edits);
-            if (next === source) return;
-            prepared = compile(next);
+            if (next === source) return false;
+            prepared = compile(next, options.playbackSource?.(next));
+            validate?.(song, prepared.song);
             const focus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
             const noteFocus = focus?.dataset.noteIndex;
             editor.pushUndoStop();
@@ -163,34 +285,39 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor) {
             editor.pushUndoStop();
             const committed = prepared;
             prepared = undefined;
-            refresh(message, committed);
+            refresh(message, committed, moved);
             afterEdit?.();
             if (noteFocus !== undefined) {
-                (stage.querySelector<HTMLElement>('[data-note-index="' + noteFocus + '"]') ?? selection).focus({ preventScroll: true });
+                const focusIndex = moved ? selected : noteFocus;
+                ((view.value === 'events' ? eventsList : canvas).querySelector<HTMLElement>('[data-note-index="' + focusIndex + '"]') ?? selection).focus({ preventScroll: true });
             }
+            return true;
         } catch (error) {
             prepared?.document.free();
             fromVisual = false;
             say(String(error));
+            return false;
         }
     }
 
     function selectNote(note: PlottedNote, jump = false) {
         selected = note.index;
-        if (song) placement = rootPlacement(song, note.origin.placement);
+        if (song) placement = recordingOwners[note.origin.placement ?? -1] ?? (laneScope === undefined ? rootPlacement(song, note.origin.placement) : note.origin.placement);
         for (const item of stage.querySelectorAll<HTMLElement>('[data-note-index]')) {
             item.setAttribute('aria-pressed', String(Number(item.dataset.noteIndex) === selected));
         }
         renderControls();
         if (!editAllowed()) return;
         try {
-            const [start, end] = pitchSpan(source, offset, note);
+            const [start, end] = note.origin.generated && jump
+                ? [offset(note.source_start), offset(note.source_end)]
+                : pitchSpan(source, offset, note);
             if (jump && narrow()) { narrowCode = true; showCode(); }
+            if (jump) { revealSource({ start, end }); return; }
             const a = model.getPositionAt(start), b = model.getPositionAt(end);
             fromVisual = true;
             editor.setSelection({ startLineNumber: a.lineNumber, startColumn: a.column, endLineNumber: b.lineNumber, endColumn: b.column });
             editor.revealPositionInCenterIfOutsideViewport(a);
-            if (jump) editor.focus();
         } finally { fromVisual = false; }
     }
 
@@ -208,22 +335,112 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor) {
             velocityField.value = beatText(note.velocity);
         }
         const clip = placement === undefined ? undefined : song?.placements[placement];
-        unique.disabled = !canEdit || !clip || clip.generated;
+        let ancestor = clip;
+        let generated = false;
+        while (ancestor) {
+            generated ||= ancestor.generated ?? false;
+            ancestor = ancestor.parent === undefined ? undefined : song?.placements[ancestor.parent];
+        }
+        unique.disabled = !canEdit || !clip || generated;
+        copyCall.disabled = !canEdit || !clip;
         for (const id of ['song-clip-earlier', 'song-clip-later']) {
             required<HTMLButtonElement>(id).disabled = !canEdit || !clip || clip.generated;
         }
-        capture.disabled = !canEdit || !notes.length;
         addPhrase.disabled = !canEdit;
         add.disabled = !canEdit || !song || !findTrack(song);
-        sound.disabled = add.disabled;
-        if (note?.instrument.waveform && [...sound.options].some(o => o.value === note.instrument.waveform)) {
-            sound.value = note.instrument.waveform;
+        const clipIndex = placement;
+        const hasChildren = clipIndex !== undefined && song?.placements.some(item => item.parent === clipIndex);
+        clipNotes.disabled = clipInstrument.disabled = !canEdit || !clip || Boolean(hasChildren);
+        clipSource.disabled = !canEdit || !clip;
+        if (clip?.parent !== undefined) {
+            required<HTMLButtonElement>('song-clip-earlier').disabled = true;
+            required<HTMLButtonElement>('song-clip-later').disabled = true;
         }
+        inspector.refresh();
+        options.soundChanged?.();
+        options.playbackChanged?.(revisionIsCurrent() ? song : undefined, playbackCall());
         required('song-page-label').textContent = 'Beats ' + (page * beatsPerPage + 1) + '–' + ((page + 1) * beatsPerPage);
     }
 
+    function clearDrag(message?: string) {
+        const active = drag;
+        if (!active) return;
+        drag = undefined;
+        if (active.frame !== undefined) cancelAnimationFrame(active.frame);
+        active.ghost?.remove();
+        active.element.classList.remove('drag-original');
+        if (active.element.hasPointerCapture(active.pointer)) active.element.releasePointerCapture(active.pointer);
+        active.plan.free();
+        previewPanel.hidden = true;
+        previewText.textContent = '';
+        if (message && active.ghost) say(message);
+    }
+
+    function showCodePreview(edits: Edit[]) {
+        if (!edits.length) {
+            previewPanel.hidden = true;
+            return;
+        }
+        // Only copy the affected lines, including any preceding step that must change.
+        const first = edits[0].start;
+        const last = edits[edits.length - 1].end;
+        const start = first === 0 ? 0 : source.lastIndexOf('\n', first - 1) + 1;
+        const newline = source.indexOf('\n', last);
+        const end = newline < 0 ? source.length : newline;
+        const excerpt = applyEdits(source.slice(start, end), edits.map(edit => ({
+            start: edit.start - start, end: edit.end - start, text: edit.text,
+        })));
+        previewText.textContent = excerpt;
+        previewPanel.hidden = false;
+    }
+
+    function drawDrag(active: Drag) {
+        if (drag !== active || model.getVersionId() !== active.revision) return;
+        const dx = active.x - active.startX + viewport.scrollLeft - active.startScrollX;
+        const dy = active.y - active.startY + viewport.scrollTop - active.startScrollY;
+        if (!active.ghost && Math.max(Math.abs(dx), Math.abs(dy)) < 6) return;
+        const pitch = Math.max(0, Math.min(127, midiPitch(active.note.pitch) - Math.round(dy / rowHeight)));
+        const delta = active.plan.snapped_delta(dx / beatWidth);
+        const target = delta + '/' + pitch;
+        if (active.target === target) return;
+        active.target = target;
+        try {
+            const preview = active.plan.exact(delta, pitch) as MovePreview;
+            if (!active.ghost) {
+                const ghost = document.createElement('span');
+                ghost.className = 'piano-roll-note-ghost';
+                ghost.setAttribute('aria-hidden', 'true');
+                canvas.append(ghost);
+                active.ghost = ghost;
+                active.element.classList.add('drag-original');
+                say(`Moving ${active.note.pitch} from beat ${beatText(active.note.time + 1)}.`);
+            }
+            if (active.preview?.beat === preview.beat && active.preview.pitch === preview.pitch) return;
+            active.preview = preview;
+            const left = Math.max(0, preview.beat - active.firstBeat) * beatWidth;
+            const top = (active.topPitch - midiPitch(preview.pitch)) * rowHeight;
+            const width = Math.max(24, (Math.min(active.lastBeat, preview.beat + active.note.gate)
+                - Math.max(active.firstBeat, preview.beat)) * beatWidth);
+            active.ghost.textContent = preview.pitch;
+            active.ghost.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+            active.ghost.style.width = width + 'px';
+            showCodePreview(preview.edits);
+        } catch (error) {
+            clearDrag();
+            say(String(error));
+        }
+    }
+
     function noteButton(note: PlottedNote, graphical = false) {
+        let suppressClick = false;
         const el = button(note.pitch, () => selectNote(note));
+        el.onclick = event => {
+            if (suppressClick && event.detail !== 0) {
+                suppressClick = false;
+                return;
+            }
+            selectNote(note, note.origin.generated);
+        };
         el.dataset.noteIndex = String(note.index);
         el.setAttribute('aria-label', note.pitch + ', beat ' + beatText(note.time + 1) + ', length ' +
             beatText(note.gate) + (note.origin.generated ? ', generated' : ''));
@@ -236,26 +453,58 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor) {
         el.style.top = (topPitch - midiPitch(note.pitch)) * rowHeight + 'px';
         el.style.width = Math.max(24, (Math.min(end, note.time + note.gate) - Math.max(start, note.time)) * beatWidth) + 'px';
         el.onpointerdown = event => {
-            if (event.button !== 0 || note.origin.generated || !editAllowed()) return;
-            el.setPointerCapture(event.pointerId);
-            drag = { event: note.index, revision, id: event.pointerId, x: event.clientX, y: event.clientY };
+            suppressClick = false;
+            if (event.button !== 0 || !event.isPrimary || note.origin.generated || !snapshot || !editAllowed()) return;
+            clearDrag();
+            try {
+                el.setPointerCapture(event.pointerId);
+                const plan = snapshot.document.note_move(note.index);
+                drag = { note, element: el, plan, revision, pointer: event.pointerId,
+                    startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY,
+                    startScrollX: viewport.scrollLeft, startScrollY: viewport.scrollTop,
+                    firstBeat: start, lastBeat: end, topPitch };
+            } catch (error) {
+                if (el.hasPointerCapture(event.pointerId)) el.releasePointerCapture(event.pointerId);
+                say(String(error));
+            }
         };
-        el.onpointercancel = () => { drag = undefined; };
+        el.onpointermove = event => {
+            const active = drag;
+            if (!active || active.pointer !== event.pointerId || active.element !== el) return;
+            active.x = event.clientX;
+            active.y = event.clientY;
+            if (active.frame === undefined) {
+                active.frame = requestAnimationFrame(() => {
+                    active.frame = undefined;
+                    drawDrag(active);
+                });
+            }
+        };
+        const cancel = (event: PointerEvent) => {
+            if (drag?.pointer === event.pointerId && drag.element === el) clearDrag('Move canceled.');
+        };
+        el.onpointercancel = cancel;
+        el.onlostpointercapture = cancel;
         el.onpointerup = event => {
-            const start = drag;
-            drag = undefined;
-            if (!start || start.id !== event.pointerId || start.event !== note.index || start.revision !== model.getVersionId()) return;
-            const dx = event.clientX - start.x, dy = event.clientY - start.y;
-            if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
-            selected = note.index;
-            const pitch = Math.max(0, Math.min(127, midiPitch(note.pitch) - Math.round(dy / rowHeight)));
-            run(() => moveNote(source, offset, note, activeNotes(), Math.round(dx / beatWidth * 4) / 4, pitch),
-                pitchName(pitch) + ' moved.');
+            const active = drag;
+            if (!active || active.pointer !== event.pointerId || active.element !== el) return;
+            active.x = event.clientX;
+            active.y = event.clientY;
+            drawDrag(active);
+            suppressClick = Boolean(active.ghost);
+            const preview = active.preview;
+            const current = model.getVersionId() === active.revision && drag === active;
+            clearDrag();
+            if (!current || !preview?.edits.length) return;
+            if (song) placement = recordingOwners[note.origin.placement ?? -1] ?? (laneScope === undefined ? rootPlacement(song, note.origin.placement) : note.origin.placement);
+            run(() => preview.edits, `${note.pitch} at beat ${beatText(note.time + 1)} moved to ${preview.pitch} at beat ${beatText(preview.beat + 1)}.`,
+                undefined, { note, preview });
         };
         return el;
     }
 
     function render() {
+        clearDrag();
         const { start, end } = visibleRange();
         const displayed = activeNotes().filter(note => note.time < end && note.time + Math.max(note.gate, .01) > start);
         if (followPitch && displayed.length && !displayed.some(note => {
@@ -272,59 +521,77 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor) {
         const visual = view.value;
         viewport.hidden = visual !== 'piano';
         tracker.hidden = visual !== 'tracker';
+        eventsList.hidden = visual !== 'events';
         arrangement.hidden = visual !== 'arrange';
-        const ruler = required('song-ruler');
-        ruler.replaceChildren();
-        for (let beat = start; beat < end; beat++) {
-            const label = document.createElement('span');
-            label.textContent = String(beat + 1);
-            ruler.append(label);
-        }
-        canvas.replaceChildren();
-        for (let i = 0; i < pitchesPerPage; i++) {
-            const label = document.createElement('span');
-            label.className = 'piano-roll-label';
-            label.style.top = i * rowHeight + 'px';
-            label.textContent = pitchName(topPitch - i);
-            label.setAttribute('aria-hidden', 'true');
-            canvas.append(label);
-        }
-        for (const note of plotted.slice(0, 300)) canvas.append(noteButton(note, true));
-        const pointer = document.createElement('span');
-        pointer.className = 'editor-playhead';
-        pointer.setAttribute('aria-hidden', 'true');
-        canvas.append(pointer);
-        setPlayhead(head);
-
-        const table = tracker.querySelector('tbody')!;
-        table.replaceChildren();
-        for (const note of displayed.slice(0, 300)) {
-            const row = table.insertRow();
-            row.insertCell().textContent = beatText(note.time + 1);
-            row.insertCell().append(noteButton(note));
-            row.insertCell().textContent = beatText(note.gate);
-            row.insertCell().textContent = beatText(note.velocity);
-            row.insertCell().textContent = note.track || 'Song';
+        if (visual === 'piano') {
+            const ruler = required('song-ruler');
+            ruler.replaceChildren();
+            for (let beat = start; beat < end; beat++) {
+                const label = document.createElement('span');
+                label.textContent = String(beat + 1);
+                ruler.append(label);
+            }
+            canvas.replaceChildren();
+            for (let i = 0; i < pitchesPerPage; i++) {
+                const label = document.createElement('span');
+                label.className = 'piano-roll-label';
+                label.style.top = i * rowHeight + 'px';
+                label.textContent = pitchName(topPitch - i);
+                label.setAttribute('aria-hidden', 'true');
+                canvas.append(label);
+            }
+            pianoSounds = plotted.map(note => ({ note, element: noteButton(note, true) }));
+            canvas.append(...pianoSounds.map(({ element }) => element));
+            playhead = document.createElement('span');
+            playhead.className = 'editor-playhead';
+            playhead.setAttribute('aria-hidden', 'true');
+            canvas.append(playhead);
+            setPlayhead(head);
+            drawRecording();
         }
 
-        const clips = arrangement.querySelector('ol')!;
-        clips.replaceChildren();
-        if (song) {
-            song.placements.forEach((clip, index) => {
-                if (clip.parent !== undefined) return;
-                const item = document.createElement('li');
-                const control = button(clip.track + ' · beats ' + beatText(clip.beat + 1) + '–' + beatText(clip.end_beat + 1), () => {
-                    placement = index;
-                    trackList.value = clip.track;
-                    page = Math.floor(clip.beat / beatsPerPage);
-                    for (const item of clips.querySelectorAll<HTMLButtonElement>('button')) {
-                        item.setAttribute('aria-pressed', String(item === control));
-                    }
-                    renderControls();
-                });
-                control.setAttribute('aria-pressed', String(index === placement));
-                item.append(control);
-                clips.append(item);
+        if (visual === 'tracker' && song) {
+            const lanes = new Map<string, { label: string; track: string; path?: string }>();
+            const parents = new Set(song.placements.map(call => call.parent));
+            const audible = new Set(notes.map(note => note.origin.placement));
+            const recorded = new Set(recordingOwners);
+            calls.forEach((call, index) => {
+                if (recordingOwners[index] === undefined && (!parents.has(index) || audible.has(index) || recorded.has(index))) {
+                    lanes.set(call.lane, { label: call.lane, track: call.name, path: call.lane });
+                }
+            });
+            for (const note of notes) {
+                if (note.origin.placement === undefined) lanes.set('Song', { label: 'Song', track: '' });
+            }
+            trackerGrid.draw({ start, end, notes, lanes: [...lanes.values()], focused: laneScope ?? trackList.value,
+                position: trackerPosition, lookup: note => calls[recordingOwners[note.origin.placement ?? -1] ?? note.origin.placement ?? -1]?.lane ?? 'Song' }, trackerReset);
+            trackerReset = false;
+            drawRecording();
+        }
+        if (visual === 'events') {
+            const table = eventsList.querySelector('tbody')!;
+            table.replaceChildren();
+            for (const note of displayed) {
+                const row = table.insertRow();
+                row.insertCell().textContent = beatText(note.time + 1);
+                row.insertCell().append(noteButton(note));
+                row.insertCell().textContent = beatText(note.gate);
+                row.insertCell().textContent = beatText(note.velocity);
+                row.insertCell().textContent = note.track || 'Song';
+            }
+        }
+        if (visual === 'arrange' && song) {
+            renderArrangement(arrangeList, arrangeRuler, song, placement, collapsedLanes, index => {
+                const clip = song?.placements[index];
+                if (!clip) return;
+                placement = index;
+                laneScope = calls[index]?.lane;
+                selected = noPosition;
+                trackList.value = clip.track;
+                trackerPosition = clip.beat;
+                page = Math.floor(clip.beat / beatsPerPage);
+                trackerReset = true;
+                renderControls();
             });
         }
         renderControls();
@@ -347,11 +614,23 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor) {
     }
     function setPlayhead(beat: number) {
         head = beat;
-        const pointer = canvas.querySelector<HTMLElement>('.editor-playhead');
+        const livePage = Math.floor(beat / beatsPerPage);
+        if (beat >= 0 && livePage !== page && view.value !== 'arrange' && followPlayback.checked &&
+            !stage.contains(document.activeElement) && !drag) {
+            page = livePage;
+            trackerPosition = beat;
+            trackerReset = true;
+            render();
+            return;
+        }
+        if (view.value === 'tracker') trackerGrid.playhead(beat);
         const range = visibleRange();
-        if (pointer) {
-            pointer.hidden = beat < range.start || beat >= range.end;
-            pointer.style.left = (beat - range.start) * beatWidth + 'px';
+        if (playhead && view.value === 'piano') {
+            for (const { note, element } of pianoSounds) {
+                element.toggleAttribute('data-sounding', beat >= note.time && beat < note.time + note.gate);
+            }
+            playhead.hidden = beat < range.start || beat >= range.end;
+            playhead.style.transform = `translateX(${(beat - range.start) * beatWidth}px)`;
         }
     }
 
@@ -360,8 +639,110 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor) {
     required<HTMLButtonElement>('song-next').onclick = () => changePage(1);
     required<HTMLButtonElement>('song-lower').onclick = () => changeOctave(-12);
     required<HTMLButtonElement>('song-higher').onclick = () => changeOctave(12);
-    trackList.onchange = () => { selected = noPosition; followPitch = true; render(); };
-    view.onchange = () => render();
+    followPlayback.onchange = () => { if (followPlayback.checked) setPlayhead(head); };
+    trackList.onchange = () => { selected = noPosition; placement = undefined; laneScope = undefined; followPitch = true; render(); };
+    let previousView = view.value;
+    view.onchange = () => {
+        if (previousView !== 'tracker' && view.value === 'tracker') trackerReset = true;
+        previousView = view.value;
+        render();
+    };
+    function editTrackerNotes(items: PlottedNote[], change: 'delete' | number | { velocity: number }) {
+        if (!items.length) return;
+        if (items.some(note => note.origin.generated)) {
+            selectNote(items.find(note => note.origin.generated)!, true);
+            return;
+        }
+        run(() => {
+            const changes = new Map<number, Edit>();
+            for (const note of items) {
+                const pitch = midiPitch(note.pitch);
+                const edit = change === 'delete' ? removeNote(source, offset, note) :
+                    noteEdit(source, offset, note, typeof change === 'number'
+                        ? { pitch: Math.max(0, Math.min(127, pitch + change)) } : change);
+                changes.set(edit.start, edit);
+            }
+            const edits = [...changes.values()].sort((a, b) => a.start - b.start);
+            if (edits.some((edit, index) => index > 0 && edits[index - 1].end > edit.start)) {
+                throw Error('Edit the selected chord together in Code.');
+            }
+            return edits;
+        }, 'Notes updated.');
+    }
+
+    canvas.addEventListener('keydown', event => {
+        if (event.altKey || event.ctrlKey || event.metaKey || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Delete', 'F2'].includes(event.key)) return;
+        const index = Number((event.target as HTMLElement).dataset.noteIndex);
+        const note = notes.find(item => item.index === index);
+        if (!note) return;
+        event.preventDefault();
+        if (note.origin.generated || event.key === 'F2') { selectNote(note, true); return; }
+        if (event.key === 'Delete') { editTrackerNotes([note], 'delete'); return; }
+        const vertical = event.key === 'ArrowUp' || event.key === 'ArrowDown';
+        const direction = event.key === 'ArrowUp' || event.key === 'ArrowRight' ? 1 : -1;
+        run(() => {
+            const plan = snapshot!.document.note_move(note.index);
+            try {
+                const pitch = midiPitch(note.pitch) + (vertical ? direction * (event.shiftKey ? 12 : 1) : 0);
+                return (plan.exact(plan.snapped_delta(vertical ? 0 : direction * .25), Math.max(0, Math.min(127, pitch))) as MovePreview).edits;
+            } finally { plan.free(); }
+        }, 'Note moved.');
+    });
+
+    function recordingTarget(beat: number, track?: string, path?: string): RecordingTarget | undefined {
+        if (!revisionIsCurrent()) refresh();
+        if (!song || !editAllowed()) return;
+        const lane = view.value === 'tracker' ? trackerGrid.activeLane() : undefined;
+        const name = track ?? lane?.track ?? (trackList.value !== '*' ? trackList.value : findTrack(song)?.name);
+        const lanePath = path ?? (track === undefined ? lane?.path : undefined);
+        const indexes = calls.map((call, index) => ({ call, index })).filter(({ call, index }) =>
+            call.name === name && (!lanePath || call.lane === lanePath) && !song!.placements[index]?.generated);
+        const selectedTarget = indexes.find(({ index }) => index === placement);
+        const atTime = indexes.find(({ call }) => call.start <= beat && call.end > beat);
+        const found = selectedTarget && selectedTarget.call.start <= beat && selectedTarget.call.end >= beat
+            ? selectedTarget : atTime ?? (indexes.length === 1 ? indexes[0] : undefined);
+        if (found && name) return { track: name, placement: found.index };
+        say('Select an editable track call at the current position.');
+    }
+
+    function drawRecording() {
+        canvas.querySelectorAll('.piano-recording-note').forEach(note => note.remove());
+        const { start, end } = visibleRange();
+        const path = recordingPreview ? calls[recordingPreview.target.placement]?.lane : undefined;
+        trackerGrid.preview(path, recordingPreview?.take ?? []);
+        if (!recordingPreview || view.value !== 'piano') return;
+        for (const note of recordingPreview.take) {
+            const row = topPitch - note.pitch;
+            if (note.beat < start || note.beat >= end || row < 0 || row >= pitchesPerPage) continue;
+            const marker = document.createElement('span');
+            marker.className = 'piano-recording-note';
+            marker.setAttribute('aria-hidden', 'true');
+            marker.textContent = pitchName(note.pitch);
+            marker.style.left = (note.beat - start) * beatWidth + 'px';
+            marker.style.top = row * rowHeight + 'px';
+            marker.style.width = Math.max(24, Math.min(note.length, end - note.beat) * beatWidth) + 'px';
+            canvas.append(marker);
+        }
+    }
+    function showRecording(target: RecordingTarget | undefined, take: TimedNote[]) {
+        recordingPreview = target && take.length ? { target, take } : undefined;
+        drawRecording();
+    }
+
+    function recordingInstrument(target?: RecordingTarget) {
+        const note = target ? notes.find(event => event.origin.placement === target.placement) : currentNote();
+        return note?.instrument ?? soundContext()?.binding?.config ?? { waveform: 'triangle' };
+    }
+    function commitRecording(target: RecordingTarget, take: TimedNote[], version: number, allowShared = false) {
+        if (model.getVersionId() !== version) { say('The source changed. The recorded notes are still available for review.'); return false; }
+        return run(score => {
+            if (!allowShared && score.placements.filter(call => call.track === target.track).length > 1) {
+                throw Error('The track function is shared. Choose Apply to shared function or Make Unique.');
+            }
+            return recordNotes(source, score, offset, target, take);
+        }, `Added ${take.length} notes to ${target.track}.`, undefined, undefined,
+        (before, after) => validateOverdub(before, after, target, take));
+    }
     required<HTMLButtonElement>('song-note-apply').onclick = () => {
         const note = currentNote();
         if (!note || ![pitchField, beatField, gateField, velocityField].every(field => field.reportValidity())) return;
@@ -373,7 +754,9 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor) {
                 if (Math.abs(gate - note.gate) > 0.000001 || Math.abs(velocity - note.velocity) > 0.000001) {
                     throw Error('Apply the beat move first, then change length or velocity.');
                 }
-                return moveNote(source, offset, note, activeNotes(), delta, pitch);
+                const plan = snapshot!.document.note_move(note.index);
+                try { return (plan.exact(delta, pitch) as MovePreview).edits; }
+                finally { plan.free(); }
             }
             return [noteEdit(source, offset, note, {
                 pitch: pitch !== midiPitch(note.pitch) ? pitch : undefined,
@@ -387,8 +770,8 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor) {
         if (note) run(() => [removeNote(source, offset, note)], 'Note deleted.');
     };
     add.onclick = () => run(score => [addNote(offset, findTrack(score)!, currentNote() ? midiPitch(currentNote()!.pitch) : 60)], 'Note added to the phrase.');
-    sound.onchange = () => run(score => [setInstrument(source, offset, findTrack(score)!, sound.value)], 'Instrument updated.');
     function selectPhrase(name: string, beat?: number) {
+        laneScope = undefined;
         if (!name) return;
         trackList.value = name;
         selected = noPosition;
@@ -421,19 +804,10 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor) {
             if (clip) selectPhrase(clip.track, clip.beat);
         });
     };
-    capture.onclick = () => {
-        let name = '';
-        run(score => {
-            const begin = required<HTMLInputElement>('song-capture-start'), end = required<HTMLInputElement>('song-capture-end');
-            if (!begin.reportValidity() || !end.reportValidity()) return [];
-            const copy = capturePhrase(source, score, activeNotes(), begin.valueAsNumber - 1, end.valueAsNumber - 1);
-            name = copy.name;
-            return [copy.edit];
-        }, 'Editable copy added after the original song.', () => selectPhrase(name, song?.placements.find(clip => clip.track === name)?.beat));
-    };
     required<HTMLButtonElement>('song-undo').onclick = () => editor.trigger('songwalker-visual', 'undo', null);
     required<HTMLButtonElement>('song-redo').onclick = () => editor.trigger('songwalker-visual', 'redo', null);
     editor.onDidChangeModelContent(() => {
+        clearDrag('Move canceled because the source changed.');
         clearTimeout(timer);
         if (!fromVisual) {
             renderControls();
@@ -453,17 +827,135 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor) {
         }
     });
     function playbackSnapshot() {
-        if (!editAllowed()) refresh();
-        if (!editAllowed() || !snapshot) throw Error('Resolve the source error before playing.');
+        if (!revisionIsCurrent()) refresh();
+        if (!revisionIsCurrent() || !snapshot) throw Error('Resolve the source error before playing.');
         return snapshot;
     }
 
-    function isCurrent(entry: Snapshot) { return editAllowed() && entry === snapshot; }
+    function isCurrent(entry: Snapshot) { return revisionIsCurrent() && entry === snapshot; }
+    window.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && drag) {
+            event.preventDefault();
+            clearDrag('Move canceled.');
+        }
+    }, { signal: events.signal, capture: true });
+    window.addEventListener('blur', () => clearDrag('Move canceled.'), { signal: events.signal });
+    window.addEventListener('resize', () => clearDrag('Move canceled.'), { signal: events.signal });
+    function configurationFolds() {
+        if (!song || !editAllowed()) return [];
+        const ranges: { start: number; end: number }[] = [];
+        const keys = new Set<string>(effectFields.map(field => field.key));
+        let block: { start: number; end: number } | undefined;
+        for (const statement of song.program.statements) {
+            const assignment = statement.Assignment;
+            if (assignment && keys.has(assignment.target)) {
+                const start = model.getPositionAt(offset(assignment.span_start)).lineNumber;
+                const end = model.getPositionAt(offset(assignment.span_end)).lineNumber;
+                if (block && start <= block.end + 1) block.end = end;
+                else {
+                    block = { start, end };
+                    ranges.push(block);
+                }
+            } else {
+                block = undefined;
+            }
+            const declaration = statement.ConstDecl;
+            if (!declaration?.value.FunctionCall) continue;
+            const start = model.getPositionAt(offset(declaration.span_start)).lineNumber;
+            const end = model.getPositionAt(offset(declaration.span_end)).lineNumber;
+            if (end > start) ranges.push({ start, end });
+        }
+        return ranges.filter(range => range.end > range.start);
+    }
+
+    function revealSource(range: { start: number; end: number }) {
+        options.showTab('editor');
+        if (narrow()) { narrowCode = true; showCode(); }
+        const start = model.getPositionAt(range.start);
+        const end = model.getPositionAt(range.end);
+        const lines = configurationFolds().filter(fold => fold.start < start.lineNumber && fold.end >= start.lineNumber)
+            .map(fold => fold.start - 1);
+        editor.trigger('songwalker-source', 'editor.unfold', { selectionLines: [...lines, start.lineNumber - 1] });
+        fromVisual = true;
+        try {
+            editor.setSelection({ startLineNumber: start.lineNumber, startColumn: start.column, endLineNumber: end.lineNumber, endColumn: end.column });
+            editor.revealPositionInCenterIfOutsideViewport(start);
+            editor.focus();
+        } finally { fromVisual = false; }
+    }
+
+    const foldsAction = (id: string) => {
+        const selectionLines = configurationFolds().map(range => range.start - 1);
+        if (selectionLines.length) editor.trigger('songwalker-source', id, { selectionLines });
+    };
+    const foldSetting = 'songwalker_fold_configuration';
+    const setFolding = (folded: boolean) => {
+        foldsAction(folded ? 'editor.fold' : 'editor.unfold');
+        try { localStorage.setItem(foldSetting, String(folded)); } catch { /* Preference is optional. */ }
+    };
+    required<HTMLButtonElement>('song-fold-settings').onclick = () => setFolding(true);
+    required<HTMLButtonElement>('song-expand-settings').onclick = () => setFolding(false);
+    function restoreFolding() {
+        let folded = options.startInArrange ?? false;
+        try { folded = (localStorage.getItem(foldSetting) ?? String(folded)) === 'true'; } catch { /* Use the initial view. */ }
+        if (folded) foldsAction('editor.fold');
+    }
+    clipNotes.onclick = () => {
+        if (placement === undefined || !song) return;
+        const clip = song.placements[placement];
+        if (!clip) return;
+        laneScope = calls[placement]?.lane;
+        page = Math.floor(clip.beat / beatsPerPage);
+        followPitch = true;
+        view.value = 'piano';
+        render();
+        viewport.focus({ preventScroll: true });
+    };
+    copyCall.onclick = async () => {
+        const call = placement === undefined ? undefined : song?.placements[placement];
+        if (!call || !editAllowed()) return;
+        try {
+            await navigator.clipboard.writeText(source.slice(offset(call.source_start), offset(call.source_end)));
+            say('Call copied. Paste it in Code where you want the track to run.');
+        } catch {
+            revealSource({ start: offset(call.source_start), end: offset(call.source_end) });
+            say('Copy the selected call from Code.');
+        }
+    };
+    clipSource.onclick = () => {
+        const clip = placement === undefined ? undefined : song?.placements[placement];
+        if (clip && editAllowed()) revealSource({ start: offset(clip.source_start), end: offset(clip.source_end) });
+    };
+
+    function soundContext() {
+        if (!song || !editAllowed()) return undefined;
+        sounds ??= new SoundSource(source, song, notes);
+        const note = currentNote() ?? (placement === undefined ? undefined :
+            notes.find(note => note.origin.placement === placement));
+        return { source: sounds, binding: note ? sounds.binding(note) : undefined, libraries: song.libraries };
+    }
+    const inspector = mountSoundInspector({
+        current: soundContext, reveal: revealSource, choosePreset: options.choosePreset,
+        describePreset: options.describePreset,
+        apply: (edits, message) => run(() => edits, message),
+    });
+
+    clipInstrument.onclick = () => options.showTab('instruments', true);
+
+    function assignTrackPreset(name: string) {
+        const context = soundContext();
+        if (!context?.binding) return;
+        run(() => context.source.replacePreset(context.binding!, name), 'Preset updated.');
+    }
+
     showCode();
     refresh();
     editor.onDidDispose(() => {
+        clearDrag();
+        events.abort();
         clearTimeout(timer);
         snapshot?.document.free();
     });
-    return { setPlayhead, playbackSnapshot, isCurrent };
+    return { setPlayhead, refresh, playbackSnapshot, playbackCall, isCurrent, configurationFolds, restoreFolding, assignTrackPreset, soundContext, recordingTarget, commitRecording,
+        trackerKeyPitch: trackerGrid.keyPitch, setTrackerRecording: trackerGrid.setRecording, showRecording, recordingInstrument };
 }

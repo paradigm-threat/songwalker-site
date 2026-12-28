@@ -1,19 +1,101 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'path';
+import { fileURLToPath } from 'node:url';
+import { homepageExamples, homepageExamplesPlugin } from './scripts/homepage-choir.mjs';
 
-export default defineConfig({
+const examples = homepageExamples();
+const rootDirectory = fileURLToPath(new URL('.', import.meta.url));
+
+function exampleRevision(): string {
+    const songs = readdirSync(resolve(rootDirectory, 'public/songs'))
+        .filter(name => name.endsWith('.sw'))
+        .sort()
+        .map(name => [`songs/${name}`, readFileSync(resolve(rootDirectory, 'public/songs', name))] as const);
+    const generated = [...examples.assets].filter(([name]) => name.startsWith('songs/'))
+        .map(([name, [, bytes]]) => [name, bytes] as const);
+    const hash = createHash('sha256');
+    for (const [name, bytes] of [...songs, ...generated]) {
+        hash.update(name).update(createHash('sha256').update(bytes).digest());
+    }
+    return hash.digest('hex').slice(0, 16);
+}
+
+const isSnesology = process.env.VITE_SITE_VARIANT === 'snesology';
+const chatBase = 'https://api.clevertree.chat/fronts/room/';
+
+function siteBranding(): Plugin {
+    const name = isSnesology ? 'SNESology' : 'Songwalker';
+    const values = {
+        NAME: name,
+        TITLE: isSnesology ? 'SNESology — Retro Music Composer' : 'Songwalker — Song Editor',
+        DESCRIPTION: isSnesology
+            ? 'Compose retro music in the browser with Songwalker and the SNESology instrument library.'
+            : 'Write and play music in the browser with Songwalker, a music programming language and visual editor.',
+        URL: isSnesology ? 'https://snesology.org/' : 'https://songwalker.net/',
+        ICON: isSnesology ? '/logos/icon.ico' : '/icon.ico',
+    };
+
+    return {
+        name: 'songwalker-site-branding',
+        transformIndexHtml: {
+            order: 'pre',
+            handler(html, context) {
+                if (context.path !== '/index.html' && context.path !== '/') return html;
+                return html.replace(/%SITE_(NAME|TITLE|DESCRIPTION|URL|ICON)%/g,
+                    (_, field: keyof typeof values) => values[field])
+                    .replace('<!-- site-app-links -->', isSnesology ? '' :
+                        '<link rel="manifest" href="/songwalker.webmanifest"><link rel="apple-touch-icon" href="/app-icon-192.png">')
+                    .replace('<!-- site-learn-link -->',
+                        `<a href="${isSnesology ? 'https://songwalker.net' : ''}/about.html" class="nav-link">Learn</a>`)
+                    .replace('<!-- site-downloads-link -->', isSnesology ? '' :
+                        '<a href="/vsti.html" class="nav-link">Downloads</a>')
+                    .replace('<!-- site-footer-link -->', isSnesology
+                        ? 'Powered by <a href="https://songwalker.net/">Songwalker</a>'
+                        : '<a href="https://songwalker.net/">songwalker.net</a>')
+                    .replace('<!-- site-integrations -->', isSnesology ? [
+                        ...['tokens.css', 'themes/index.css', 'clevertree-room.css?v=chatif2']
+                            .map(file => `<link rel="stylesheet" href="${chatBase}${file}" media="print" onload="this.media='all'">`),
+                        ...['context-tags.js', 'channel-route.js', 'clevertree-room.js?v=chatif2', 'chat-launcher.js?v=chatif2']
+                            .map(file => `<script src="${chatBase}${file}" defer></script>`),
+                        `<script>
+                            document.addEventListener('DOMContentLoaded', () => {
+                                window.ClevertreeChatLauncher?.mountButton(null, {
+                                    channel: '#snesology', title: 'SNESology',
+                                    apiBase: 'https://api.clevertree.chat', dock: 'fullscreen'
+                                });
+                            }, { once: true });
+                        </script>`,
+                    ].join('\n') : '');
+            },
+        },
+    };
+}
+
+export default defineConfig(async ({ command }) => ({
     root: '.',
     publicDir: 'public',
+    plugins: [siteBranding(), await homepageExamplesPlugin(examples,
+        process.env.SONGWALKER_JS_DIST || resolve(rootDirectory, 'node_modules/songwalker-js/dist'),
+        command === 'build')],
     define: {
-        'import.meta.env.VITE_LIBRARY_URL': JSON.stringify(
-            process.env.VITE_LIBRARY_URL || 'https://clevertree.github.io/songwalker-library'
-        ),
+        __SW_DEFAULT_EXAMPLE__: JSON.stringify(examples.source),
+        // The examples plugin has generated the archives by the time this runs.
+        __SW_EXAMPLE_REVISION__: JSON.stringify(exampleRevision()),
+        'import.meta.env.VITE_LIBRARY_URL': JSON.stringify(process.env.VITE_LIBRARY_URL ||
+            (isSnesology ? 'https://snesology-daa154.gitlab.io' : 'https://clevertree.github.io/songwalker-library')),
+        'import.meta.env.VITE_SONG_STORAGE_KEY': JSON.stringify(isSnesology ? 'snesology_source' : 'songwalker_source'),
     },
     resolve: {
-        alias: process.env.SONGWALKER_JS_DIST ? [
-            { find: 'songwalker-js/monaco', replacement: resolve(process.env.SONGWALKER_JS_DIST, 'monaco.js') },
-            { find: 'songwalker-js', replacement: resolve(process.env.SONGWALKER_JS_DIST, 'index.js') },
-        ] : [],
+        alias: [
+            // Songwalker registers its own language. Keep Monaco's editor features without the bundled language services.
+            { find: /^monaco-editor$/, replacement: 'monaco-editor/esm/vs/editor/edcore.main.js' },
+            ...(process.env.SONGWALKER_JS_DIST ? [
+                { find: 'songwalker-js/monaco', replacement: resolve(process.env.SONGWALKER_JS_DIST, 'monaco.js') },
+                { find: 'songwalker-js', replacement: resolve(process.env.SONGWALKER_JS_DIST, 'index.js') },
+            ] : []),
+        ],
     },
     optimizeDeps: {
         // Don't pre-bundle songwalker-js — esbuild breaks the WASM import.meta.url resolution
@@ -24,10 +106,10 @@ export default defineConfig({
         target: 'es2022',
         rollupOptions: {
             input: {
-                main: resolve(__dirname, 'index.html'),
-                about: resolve(__dirname, 'about.html'),
-                keyboard: resolve(__dirname, 'keyboard.html'),
-                vsti: resolve(__dirname, 'vsti.html'),
+                main: resolve(rootDirectory, 'index.html'),
+                about: resolve(rootDirectory, 'about.html'),
+                keyboard: resolve(rootDirectory, 'keyboard.html'),
+                vsti: resolve(rootDirectory, 'vsti.html'),
             },
             output: {
                 manualChunks: {
@@ -48,4 +130,4 @@ export default defineConfig({
             allow: ['..'],
         },
     },
-});
+}));

@@ -11,7 +11,7 @@ voices(choir)
 
 track pad_layer(inst) {
     track.instrument = inst
-    track.duration = 2
+    track.noteLength = 2
 
     // Long evolving chords
     [A2, E3, A3] /4
@@ -22,26 +22,26 @@ track pad_layer(inst) {
 
 track shimmer(inst) {
     track.instrument = inst
-    track.duration = 1
+    track.noteLength = 1
 
     // Gentle movement over pads
-    . /2
+    1/2
     E4 /2
     A4 /4
-    . /2
+    1/2
     F#4 /2
     E4 /4
-    . /2
+    1/2
     A4 /2
 }
 
 track voices(inst) {
     track.instrument = inst
-    track.duration = 1
+    track.noteLength = 1
 
     // Sparse choir accents
-    . /4
+    1/4
     A4 /4
-    . /4
+    1/4
     E4 /4
 }
