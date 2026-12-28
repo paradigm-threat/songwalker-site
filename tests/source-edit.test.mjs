@@ -918,3 +918,16 @@ test('the example build rejects a missing drum sample instead of shipping a link
         /Cannot package first-groove: Missing or invalid embedded asset songwalker-drums\/kick.wav/,
     );
 });
+
+test('Rock Beat holds a steady sampled 4/4 backbeat at 88 BPM', async () => {
+    const source = await readFile(new URL('../src/examples/rock-beat.sw', import.meta.url), 'utf8');
+    const { score } = inspect_song(source);
+    const tempo = score.events.find(event => event.kind.SetProperty?.target === 'track.beatsPerMinute');
+    assert.equal(tempo?.kind.SetProperty.value, '88');
+    assert.equal(score.total_beats, 16);
+    const hits = score.events.filter(event => event.kind.Note?.instrument.preset_ref === 'Rhythm/Rhythm Kit');
+    const times = pitch => hits.filter(event => event.kind.Note.pitch === pitch).map(event => event.time);
+    assert.deepEqual(times('C2'), [0, 2, 4, 6, 8, 10, 12, 14]);
+    assert.deepEqual(times('D2'), [1, 3, 5, 7, 9, 11, 13, 15]);
+    assert.deepEqual(times('F#2'), Array.from({ length: 32 }, (_, i) => i * 0.5));
+});
