@@ -1,0 +1,238 @@
+{
+  "format": "songwalker-preset",
+  "version": 1,
+  "name": "Acoustic Guitar (nylon)",
+  "category": "sampler",
+  "tags": [
+    "melodic",
+    "guitar",
+    "gm:24",
+    "sustained",
+    "looped"
+  ],
+  "metadata": {
+    "gmProgram": 24,
+    "gmCategory": "guitar",
+    "source": "FluidR3_GM",
+    "variant": 0,
+    "license": "See original SF2 license"
+  },
+  "node": {
+    "type": "sampler",
+    "config": {
+      "oneShot": false,
+      "zones": [
+        {
+          "keyRange": {
+            "low": 0,
+            "high": 43
+          },
+          "pitch": {
+            "rootNote": 40,
+            "fineTuneCents": 5
+          },
+          "sampleRate": 44100,
+          "audio": {
+            "type": "external",
+            "url": "zone_E2.mp3",
+            "codec": "mp3",
+            "sha256": "211e47e69841c7ca16eb6864b0fe5ceeef58169e649c039c4de9a24f20c3edfb"
+          },
+          "loop": {
+            "start": 192810,
+            "end": 193345
+          }
+        },
+        {
+          "keyRange": {
+            "low": 44,
+            "high": 48
+          },
+          "pitch": {
+            "rootNote": 44,
+            "fineTuneCents": 94
+          },
+          "sampleRate": 44100,
+          "audio": {
+            "type": "external",
+            "url": "zone_Ab2.mp3",
+            "codec": "mp3",
+            "sha256": "c5a1d491ac9785f227ef02b73ab1a33b4a1aea8f9efabcee6d1b35dc38cd9c16"
+          },
+          "loop": {
+            "start": 141308,
+            "end": 141711
+          }
+        },
+        {
+          "keyRange": {
+            "low": 49,
+            "high": 53
+          },
+          "pitch": {
+            "rootNote": 50,
+            "fineTuneCents": 0
+          },
+          "sampleRate": 44100,
+          "audio": {
+            "type": "external",
+            "url": "zone_D3.mp3",
+            "codec": "mp3",
+            "sha256": "2a0451089e789c498add0c3631650c0d9eee172922090fbf18d8474e914325ab"
+          },
+          "loop": {
+            "start": 198834,
+            "end": 200036
+          }
+        },
+        {
+          "keyRange": {
+            "low": 54,
+            "high": 58
+          },
+          "pitch": {
+            "rootNote": 54,
+            "fineTuneCents": 89
+          },
+          "sampleRate": 44100,
+          "audio": {
+            "type": "external",
+            "url": "zone_Gb3.mp3",
+            "codec": "mp3",
+            "sha256": "89286a3708976ebf1f7e2710f69c066fbac8588bbc1264e04b81cc387ee1277e"
+          },
+          "loop": {
+            "start": 87577,
+            "end": 88257
+          }
+        },
+        {
+          "keyRange": {
+            "low": 59,
+            "high": 62
+          },
+          "pitch": {
+            "rootNote": 59,
+            "fineTuneCents": 3
+          },
+          "sampleRate": 44100,
+          "audio": {
+            "type": "external",
+            "url": "zone_B3.mp3",
+            "codec": "mp3",
+            "sha256": "b6cf5c358ba47cf7ae15677eb5e2a972ba5866ef94c7137fb60886e9aa69ca2a"
+          },
+          "loop": {
+            "start": 62185,
+            "end": 62542
+          }
+        },
+        {
+          "keyRange": {
+            "low": 63,
+            "high": 67
+          },
+          "pitch": {
+            "rootNote": 63,
+            "fineTuneCents": 98
+          },
+          "sampleRate": 44100,
+          "audio": {
+            "type": "external",
+            "url": "zone_Eb4.mp3",
+            "codec": "mp3",
+            "sha256": "8e5b5737b3fdfc5e4a2afab7c992a0305d6760f89e74daee5c42ee3dbea595cb"
+          },
+          "loop": {
+            "start": 39342,
+            "end": 39879
+          }
+        },
+        {
+          "keyRange": {
+            "low": 68,
+            "high": 70
+          },
+          "pitch": {
+            "rootNote": 69,
+            "fineTuneCents": 8
+          },
+          "sampleRate": 44100,
+          "audio": {
+            "type": "external",
+            "url": "zone_A4.mp3",
+            "codec": "mp3",
+            "sha256": "d61102bc71fcf1ad75d66e92494674d251d17cc8e434e0ad46013f1391eb8b60"
+          },
+          "loop": {
+            "start": 36509,
+            "end": 37008
+          }
+        },
+        {
+          "keyRange": {
+            "low": 71,
+            "high": 75
+          },
+          "pitch": {
+            "rootNote": 71,
+            "fineTuneCents": 10
+          },
+          "sampleRate": 44100,
+          "audio": {
+            "type": "external",
+            "url": "zone_B4.mp3",
+            "codec": "mp3",
+            "sha256": "a3359a238f31b1081b9f1a6ef9fa3056f44072a350e9001aa35b63d6ababe31b"
+          },
+          "loop": {
+            "start": 26621,
+            "end": 27065
+          }
+        },
+        {
+          "keyRange": {
+            "low": 76,
+            "high": 83
+          },
+          "pitch": {
+            "rootNote": 76,
+            "fineTuneCents": 13
+          },
+          "sampleRate": 44100,
+          "audio": {
+            "type": "external",
+            "url": "zone_E5.mp3",
+            "codec": "mp3",
+            "sha256": "288f2b749031e8f81a989ec62591501010a4751ec4af6b75f7df284609391773"
+          },
+          "loop": {
+            "start": 30993,
+            "end": 31458
+          }
+        },
+        {
+          "keyRange": {
+            "low": 84,
+            "high": 127
+          },
+          "pitch": {
+            "rootNote": 84,
+            "fineTuneCents": 13
+          },
+          "sampleRate": 44100,
+          "audio": {
+            "type": "external",
+            "url": "zone_C6.mp3",
+            "codec": "mp3",
+            "sha256": "ba753da0dfac9dede234f9361cbe35f4d32f7e34e2fd07bae48ff6bf1896c7e8"
+          },
+          "loop": {
+            "start": 19524,
+            "end": 19817
+          }
+        }
+      ]
+    }
+  }
+}
