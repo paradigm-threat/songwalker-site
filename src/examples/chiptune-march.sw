@@ -2,7 +2,7 @@ song.timing = "explicit";
 // Chiptune March — Retro 8-bit style using oscillators
 const square = Oscillator({type: 'square', attack: 0.01, release: 0.1})
 const pulse = Oscillator({type: 'square', attack: 0.01, release: 0.05, gain: 0.6})
-track.beatsPerMinute = 160
+track.beatsPerMinute = 112
 
 melody()
 harmony()
