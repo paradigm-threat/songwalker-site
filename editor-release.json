@@ -1,5 +1,5 @@
 {
-  "editor": "120b3024a3446fa3632a350d2d77f8bf6a6e8393",
+  "editor": "7d120224ad68c23d835420c471333cc206ed51b7",
   "sdk": "5c31b102c7846061f0bffa9a29c32b7f22dc1e90",
   "site": "songwalker-web",
   "archiveFormat": 1,
@@ -17,5 +17,25 @@
   "core": "49e924b3b014c27826612e705fe7aaa2ef273abd",
   "modernCatalog": "2196b3ace302abe5c429ac555b5251fc10ae6e7e",
   "modernEssentials": true,
-  "pitchAndFilterModulation": true
+  "pitchAndFilterModulation": true,
+  "offlineExampleCount": 17,
+  "exampleArchives": {
+    "432hz-meditation": "861f1d4977a62372faec66de67f21c461980b2334929a3ac6a4db396d8d06064",
+    "additive-keys": "0b2fe4b8a3a5b2b979b1a69786c69516b0a01afe392c94b134dd7c0ad82bd8a3",
+    "ambient-drift": "840e98e1d8bce3a6d04695b237c0237bbfeb61825ca3a5a49b25354947690156",
+    "chiptune-march": "f04f50253a389d80b67089a65bc762c9def6ae8927f0cf0298c2a5107360882c",
+    "composite-demo": "62c412974faf09eec9ad53190462555058979651ff44574d1780b362209b3f30",
+    "first-groove": "c52df84b6fee1445369b4732853b5b9f23dc31470f5af6c4402f78bba8df54e1",
+    "funk-slap": "62c7a8e23b9bb75b9fe59895cafb17c04515f9ed5291021e630f87284b125449",
+    "harp-and-strings": "ff78da60151631a206301f0e9359f02e566cf80bea58e38900be15c6fff30658",
+    "jazz-cafe": "0bec40cf47d6ebc2ab18f4f54c3856d5c30264d0feb5f47a450ab39d90aec2b5",
+    "latin-groove": "b472a87366163d93d5f0818df8552292ce46b3176833cfbbebba3722163cab78",
+    "modern-groove": "5cac09e5d518fda6af5c000505159378fe0298449b4f7f0bad224ee64f762f6b",
+    "orchestral-sketch": "e1640eb258dd41fbd7b476fb4f9484c18bfded15e0e8b420a71d6ff5b868425f",
+    "piano-ballad": "c17e8c7412f5be9ff67144c1c33b3d4450fb6515c73637b61f3bb4f137fb80ac",
+    "rock-beat": "26cd185dc897052f5caf1c9a96c6c7ce748eae965250c20e167d895d8cff07a8",
+    "sleep-choir": "9645f68849953e7e05a248a082b98bf61d29aa462758e2985260606716f75384",
+    "synth-waves": "a28b3009668352ab7d390682548307facb05bfc1ad595919cd70cb9376f33733",
+    "tidal-sleep": "8d9629b66434e57114336e41dc9de29489eb4ca34a71848b7e217a0504772a2c"
+  }
 }
