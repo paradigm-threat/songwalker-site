@@ -39,8 +39,12 @@ export function enableRemoteNavigation() {
             const x = rect.left + rect.width / 2 - cx, y = rect.top + rect.height / 2 - cy;
             const forward = x * arrow[0] + y * arrow[1];
             if (forward <= 0.5) continue;
-            const cross = Math.abs(x * arrow[1] + y * arrow[0]);
-            const distance = forward + cross * 3;
+            // Overlapping controls are aligned even when their labels give them different widths.
+            const crossGap = arrow[0] === 0
+                ? Math.max(rect.left - box.right, box.left - rect.right, 0)
+                : Math.max(rect.top - box.bottom, box.top - rect.bottom, 0);
+            const centerOffset = Math.abs(x * arrow[1] + y * arrow[0]);
+            const distance = forward + crossGap * 3 + centerOffset * 0.01;
             if (distance >= minimum) continue;
             destination = candidate;
             minimum = distance;
