@@ -402,7 +402,7 @@
                 <button id="song-code-toggle" type="button" hidden aria-controls="song-code song-visual">Show Code</button>
                 <button id="song-advanced" type="button" aria-label="Advanced controls" aria-pressed="false" aria-controls="song-advanced-visual song-advanced-tracker song-advanced-code">Advanced</button>
             </div>
-            <span id="status" data-idle>Ready</span>
+            <span id="status" role="status" data-idle>Ready</span>
         </div>
         <span id="song-record-status" role="status"></span>
         <button id="song-record-apply" type="button" hidden>Apply recording to shared function</button>
@@ -418,24 +418,10 @@
         </div>
         <div class="song-library-sections">
             <section aria-labelledby="song-examples-heading">
-                <h2 id="song-examples-heading">Examples</h2>
+                <h2 id="song-examples-heading">Offline examples (.swa)</h2>
                 <select id="song-select" aria-label="Load an example song">
                     <option value="">— Examples —</option>
-                    <option value="first-groove">First Groove</option>
-                    <option value="sleep-choir">Evening Choir</option>
-                    <option value="synth-waves">Synth Waves</option>
-                    <option value="chiptune-march">Chiptune March</option>
-                    <option value="piano-ballad">Piano Ballad</option>
-                    <option value="rock-beat">Rock Beat</option>
-                    <option value="jazz-cafe">Jazz Café</option>
-                    <option value="funk-slap">Funk Slap</option>
-                    <option value="latin-groove">Latin Groove</option>
-                    <option value="orchestral-sketch">Orchestral Sketch</option>
-                    <option value="harp-and-strings">Harp &amp; Strings</option>
-                    <option value="ambient-drift">Ambient Drift</option>
-                    <option value="432hz-meditation">432 Hz Meditation</option>
-                    <option value="composite-demo">Composite Demo</option>
-                    <!-- modern-examples -->
+                    <!-- bundled-examples -->
                 </select>
             </section>
             <section id="panel-saved" aria-labelledby="song-saved-heading">

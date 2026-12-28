@@ -306,6 +306,7 @@ async function main() {
     let choosingTrackPreset = false;
     let chooseConfigurationPreset: ((name: string) => void) | undefined;
     let openedArchive: OpenSongArchive | undefined;
+    let builtInArchive: OpenSongArchive | undefined;
     let activePins = '';
     const archiveRevisions = new Map<string, Uint8Array | undefined>();
     let sampleControls: ReturnType<typeof mountArchiveSampleControls> | undefined;
@@ -360,6 +361,8 @@ async function main() {
             const pins = sourcePins(source);
             if (pins !== activePins && archiveRevisions.has(pins)) {
                 stop();
+                cancelExamplePreparation();
+                builtInArchive = undefined;
                 openedArchive?.free();
                 const bytes = archiveRevisions.get(pins);
                 openedArchive = bytes && openSongArchive(bytes);
@@ -539,20 +542,81 @@ async function main() {
         return pendingPreparation;
     }
 
-    async function preparePresets(names: string[], request: AbortController, libraries?: PreparePresetOptions['libraries'], archive?: OpenSongArchive, kitBindings?: PreparePresetOptions['kitBindings']) {
-        if (!names.length) return '[]';
-        showStatusWarning(`Preparing ${names.length} instrument${names.length === 1 ? '' : 's'}…`);
+    type ExamplePreparation = {
+        archive: OpenSongArchive;
+        key: string;
+        controller: AbortController;
+        result: Promise<string>;
+        ready: boolean;
+    };
+    let examplePreparation: ExamplePreparation | undefined;
+    let exampleLoad: AbortController | undefined;
+
+    function cancelExamplePreparation() {
+        examplePreparation?.controller.abort();
+        examplePreparation = undefined;
+        statusEl.removeAttribute('data-example-ready');
+    }
+
+    function readPresets(song: Inspection, signal: AbortSignal, archive?: OpenSongArchive, strict = false) {
         if (!presetLoader.getAudioContext()) {
             presetLoader.setAudioContext(new AudioContext({ sampleRate: player.sampleRate }));
         }
-        const result = await preparation.prepare(names, {
-            libraries,
-            kitBindings,
+        return preparation.prepare(song.required_presets, {
+            libraries: song.libraries,
+            kitBindings: song.kit_bindings,
             baseUrl: document.baseURI,
-            fallback: fallbackSelect.value as PresetLoadFallback,
-            signal: request.signal,
-            ...archive?.assetOptions(request.signal),
+            fallback: strict ? 'require-sample' : fallbackSelect.value as PresetLoadFallback,
+            signal,
+            ...archive?.assetOptions(signal),
         });
+    }
+
+    function prepareExample(snapshot: Snapshot, archive: OpenSongArchive) {
+        const key = dependencyKey(snapshot);
+        if (examplePreparation?.archive === archive && examplePreparation.key === key) return examplePreparation;
+        cancelExamplePreparation();
+        const controller = new AbortController();
+        const song = snapshot.song;
+        const result = (async () => {
+            if (!song.required_presets.length) return '[]';
+            const ready = await readPresets(song, controller.signal, archive, true);
+            const missing = ready.substitutions[0];
+            if (missing) throw Error(`Could not load ${missing.name} from the example archive. ${missing.reason}`);
+            return ready.json;
+        })();
+        const state = { archive, key, controller, result, ready: false };
+        examplePreparation = state;
+        void result.then(() => {
+            if (examplePreparation !== state) return;
+            state.ready = true;
+            statusEl.setAttribute('data-example-ready', '');
+        }, error => {
+            if (examplePreparation === state) showStatusError(String(error));
+        });
+        return state;
+    }
+
+    async function preparePresets(snapshot: Snapshot, request: AbortController) {
+        const song = snapshot.song;
+        if (openedArchive && openedArchive === builtInArchive) {
+            const state = prepareExample(snapshot, openedArchive);
+            const notice = state.ready ? undefined : window.setTimeout(() => {
+                if (!request.signal.aborted && examplePreparation === state && !state.ready) {
+                    showStatusWarning('Preparing samples from the archive…');
+                }
+            }, 200);
+            try {
+                const json = await state.result;
+                if (!request.signal.aborted) showStatusWarning('');
+                return json;
+            } finally {
+                window.clearTimeout(notice);
+            }
+        }
+        if (!song.required_presets.length) return '[]';
+        showStatusWarning(`Preparing ${song.required_presets.length} instrument${song.required_presets.length === 1 ? '' : 's'}…`);
+        const result = await readPresets(song, request.signal, openedArchive);
         if (request.signal.aborted) return result.json;
         const instruments = result.substitutions.map(item => item.name);
         showStatusWarning(instruments.length ? `Using fallback for ${instruments.join(', ')}.` : '');
@@ -668,6 +732,7 @@ async function main() {
     });
 
     async function compileAndPlay(target: PlaybackTarget = { mode: 'song' }, startBeat?: number) {
+        if (exampleLoad) return;
         const request = beginPreparation();
         try {
             const snapshot = workspace.playbackSnapshot();
@@ -676,7 +741,7 @@ async function main() {
             await player.unlock();
             configureOutput();
             if (request.signal.aborted) return;
-            const presetsJson = await preparePresets(snapshot.song.required_presets, request, snapshot.song.libraries, openedArchive, snapshot.song.kit_bindings);
+            const presetsJson = await preparePresets(snapshot, request);
             if (request.signal.aborted) return;
             if (!workspace.isCurrent(snapshot)) {
                 showStatusWarning('The song changed while loading. Press Play to hear the current version.');
@@ -704,6 +769,10 @@ async function main() {
     }
 
     workspaceRevision = snapshot => {
+        if (openedArchive && openedArchive === builtInArchive) {
+            if (snapshot) prepareExample(snapshot, openedArchive);
+            else cancelExamplePreparation();
+        }
         if (!activeTarget || paused || !playingSource || playingSource === snapshot?.source && activeSnapshot === snapshot) return;
         if (!snapshot) {
             if (player.isPlaying) { stop(); showStatusWarning('Playback stopped until the source is valid.'); }
@@ -717,7 +786,7 @@ async function main() {
                 const options = mixOptions(snapshot.song, target);
                 const dependencies = dependencyKey(snapshot);
                 const presets = dependencies === activeDependencies && player.isPlaying ? undefined
-                    : await preparePresets(snapshot.song.required_presets, request, snapshot.song.libraries, openedArchive, snapshot.song.kit_bindings);
+                    : await preparePresets(snapshot, request);
                 if (request.signal.aborted || !workspace.isCurrent(snapshot)) return;
                 playingSource = snapshot.source;
                 activeSnapshot = snapshot;
@@ -815,12 +884,15 @@ async function main() {
         return true;
     }
 
-    function openArchive(buffer: ArrayBuffer | Uint8Array, name?: string): boolean {
+    function openArchive(buffer: ArrayBuffer | Uint8Array, name?: string, builtIn = false): boolean {
         if (buffer.byteLength >= SONG_ARCHIVE_LIMIT) throw new Error('This archive exceeds the 5 MB download limit.');
         const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
         const archive = openSongArchive(bytes);
         let source: string;
         try {
+            if (builtIn && archive.manifest.files.some(file => 'external' in file.storage)) {
+                throw Error('This example archive contains a linked file.');
+            }
             source = archive.source();
             archive.playbackSource();
         } catch (error) {
@@ -835,7 +907,7 @@ async function main() {
             }
             throw error;
         }
-        replaceSource(source, archive, bytes);
+        replaceSource(source, archive, bytes, builtIn);
         return true;
     }
 
@@ -848,36 +920,39 @@ async function main() {
         return file.text();
     }
 
-    // Packaged examples carry the samples used by the song.
-    const bundledExamples = new Set(['first-groove', 'sleep-choir', ...(__SW_SOUND_BANK__?.archives ?? [])]);
-    let exampleRequest = 0;
+    function finishExampleLoad(request = exampleLoad) {
+        if (!request || exampleLoad !== request) return;
+        request.abort();
+        exampleLoad = undefined;
+        playBtn.removeAttribute('aria-disabled');
+        statusEl.setAttribute('data-idle', '');
+        statusEl.textContent = 'Ready';
+    }
+
     async function loadExampleSong(slug: string, initial = false) {
-        const request = ++exampleRequest;
+        exampleLoad?.abort();
+        if (examplePreparation && !examplePreparation.ready) cancelExamplePreparation();
+        const request = new AbortController();
+        exampleLoad = request;
         const initialRevision = editor.getModel()?.getVersionId();
+        const title = [...songSelect.options].find(option => option.value === slug)?.text ?? slug;
+        clearStatusErrors();
+        playBtn.setAttribute('aria-disabled', 'true');
+        statusEl.removeAttribute('data-idle');
+        statusEl.textContent = `Loading ${title}…`;
         try {
-            statusEl.removeAttribute('data-idle');
-            statusEl.textContent = `Loading ${slug}…`;
-            const archive = bundledExamples.has(slug);
-            const url = new URL(`songs/${slug}.${archive ? 'swa' : 'sw'}`, document.baseURI);
+            const url = new URL(`songs/${slug}.swa`, document.baseURI);
             url.searchParams.set('v', __SW_EXAMPLE_REVISION__);
-            const resp = await fetch(url);
-            if (!resp.ok) throw new Error(`Failed to load ${slug}: ${resp.status}`);
-            if (archive) {
-                const bytes = await resp.arrayBuffer();
-                if (request === exampleRequest && (!initial || editor.getModel()?.getVersionId() === initialRevision)) openArchive(bytes);
-            } else {
-                const source = await resp.text();
-                if (request === exampleRequest) replaceSource(source);
+            const resp = await fetch(url, { signal: request.signal });
+            if (!resp.ok) throw Error(`Could not load ${title} (HTTP ${resp.status}).`);
+            const bytes = await resp.arrayBuffer();
+            if (!request.signal.aborted && (!initial || editor.getModel()?.getVersionId() === initialRevision)) {
+                openArchive(bytes, undefined, true);
             }
-            if (request !== exampleRequest) return;
-            statusEl.setAttribute('data-idle', '');
-            statusEl.textContent = 'Ready';
-            clearStatusErrors();
-        } catch (e) {
-            if (request !== exampleRequest) return;
-            statusEl.setAttribute('data-idle', '');
-            statusEl.textContent = 'Ready';
-            showStatusError(String(e));
+        } catch (error) {
+            if (!request.signal.aborted) showStatusError(String(error));
+        } finally {
+            finishExampleLoad(request);
         }
     }
 
@@ -898,10 +973,11 @@ async function main() {
 
     // Export as WAV
     async function exportWav() {
+        if (exampleLoad) return;
         const request = beginPreparation();
         try {
             const snapshot = workspace.playbackSnapshot();
-            const presetsJson = await preparePresets(snapshot.song.required_presets, request, snapshot.song.libraries, openedArchive, snapshot.song.kit_bindings);
+            const presetsJson = await preparePresets(snapshot, request);
             if (!request.signal.aborted) player.exportWav(snapshot.playbackSource, 'song.wav', presetsJson);
         } catch (error) {
             if (!request.signal.aborted) showStatusError(String(error));
@@ -925,7 +1001,8 @@ async function main() {
         highlighter.stop();
     }
 
-    function replaceSource(source: string, archive?: OpenSongArchive, bytes?: Uint8Array) {
+    function replaceSource(source: string, archive?: OpenSongArchive, bytes?: Uint8Array, builtIn = false) {
+        if (!builtIn) finishExampleLoad();
         workspace.closeConfiguration();
         workspace.resetTracker();
         stop(false);
@@ -936,8 +1013,10 @@ async function main() {
         archiveRevisions.clear();
         activePins = sourcePins(source);
         if (bytes) archiveRevisions.set(activePins, bytes);
+        cancelExamplePreparation();
         openedArchive?.free();
         openedArchive = archive;
+        builtInArchive = builtIn ? archive : undefined;
         saveBtn.textContent = archive ? 'Download .swa' : 'Export .sw';
         const model = editor.getModel()!;
         if (resetHistory) model.setValue(source);
@@ -1033,6 +1112,7 @@ async function main() {
     }
 
     playBtn.addEventListener('click', () => {
+        if (exampleLoad) return;
         if (player.isPlaying) {
             paused = true;
             player.pause();
@@ -1081,7 +1161,7 @@ async function main() {
     stopBtn.addEventListener('click', () => stop());
 
     openBtn.addEventListener('click', async () => {
-        ++exampleRequest;
+        finishExampleLoad();
         try {
             const file = await openFile();
             if (!file) return;
@@ -1120,7 +1200,7 @@ async function main() {
     });
     migrationOpen.addEventListener('click', () => {
         if (!convertedCopy) return;
-        ++exampleRequest;
+        finishExampleLoad();
         try {
             const { contents } = convertedCopy;
             const opened = typeof contents === 'string' ? openSource(contents, convertedCopy.name) : openArchive(contents);

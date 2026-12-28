@@ -89,8 +89,10 @@ browserSuite: try {
     const pending = new Map();
     let next = 0;
     const pageErrors = [];
+    const networkRequests = [];
     socket.onmessage = ({ data }) => {
         const reply = JSON.parse(data);
+        if (reply.method === 'Network.requestWillBeSent') networkRequests.push(reply.params.request.url);
         if (reply.method === 'Runtime.exceptionThrown') {
             pageErrors.push(reply.params.exceptionDetails.exception?.description ?? reply.params.exceptionDetails.text);
         }
@@ -172,6 +174,7 @@ browserSuite: try {
           };
           const start = AudioBufferSourceNode.prototype.start;
           AudioBufferSourceNode.prototype.start = function (...args) {
+            if (!window.audioChunks.length) window.firstAudioChunkAt = performance.now();
             window.audioChunks.push(this.buffer?.length || 0);
             return start.apply(this, args);
           };`,
@@ -1242,31 +1245,59 @@ browserSuite: try {
         const examples = await evalJs(`[...document.querySelector('#song-select').options].map(option => option.value).filter(Boolean)`);
         assert.ok(examples.length > 0);
         const songs = await readdir(join(root, 'songs'));
-        assert.deepEqual([...examples].sort(), songs.filter(name => name.endsWith('.sw')).map(name => name.slice(0, -3)).sort());
+        assert.deepEqual([...examples].sort(), songs.filter(name => name.endsWith('.swa')).map(name => name.slice(0, -4)).sort());
+        assert.ok(songs.every(name => !name.endsWith('.sw')));
+        const separateAssets = ['*/songwalker-drums/*', '*/songwalker-rhythm/*', '*/songwalker-samples/*',
+            '*/songwalker-example-catalog/*', '*/sound-bank/*', '*/test-catalog/*',
+            '*songwalker-library/*', '*snesology-daa154.gitlab.io/*'];
+        const offline = isOffline => send('Network.emulateNetworkConditions', {
+            offline: isOffline, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
+        });
+        const metrics = [];
+        await send('Network.enable');
+        await send('Network.setCacheDisabled', { cacheDisabled: true });
+        await send('Network.setBypassServiceWorker', { bypass: true });
+        await send('Network.setBlockedURLs', { urls: separateAssets });
         for (const slug of examples) {
-            const source = await readFile(join(root, 'songs', slug + '.sw'), 'utf8');
+            const path = `/songs/${slug}.swa`;
+            const archive = await readFile(join(root, path));
+            assert.ok(archive.length < 5_000_000, slug);
+            const manifest = JSON.parse(archive.subarray(8, 8 + archive.readUInt32LE(4)));
+            assert.ok(manifest.files.every(file => 'embedded' in file.storage), slug);
+            if (['first-groove', 'modern-groove', 'synth-waves', 'rock-beat', 'jazz-cafe', 'funk-slap', 'latin-groove'].includes(slug)) {
+                assert.ok(manifest.files.some(file => /songwalker-(drums|rhythm)\/.+\.wav/.test(file.path)), slug);
+            }
+            const songRequests = networkRequests.length;
+            const archiveCount = archiveRequests.length;
             const page = 'http://127.0.0.1:' + server.address().port + '/?example=' + encodeURIComponent(slug);
-            const loaded = songs.includes(slug + '.swa')
-                ? `document.querySelector('#save-btn').textContent === 'Download .swa'`
-                : `localStorage.getItem(${storageKey}) === ${JSON.stringify(source)}`;
             await send('Page.navigate', { url: page });
-            await until(() => evalJs(`window.musicPlayAttached && location.href === ${JSON.stringify(page)} &&
-                !document.querySelector('#status').textContent.startsWith('Loading ') && ${loaded}`), slug + ' did not load')
+            const readyMs = await until(() => evalJs(`window.musicPlayAttached && location.href === ${JSON.stringify(page)} &&
+                document.querySelector('#save-btn').textContent === 'Download .swa' &&
+                document.querySelector('#status').hasAttribute('data-example-ready') && performance.now()`), slug + ' did not prepare')
                 .catch(async error => {
                     const state = await evalJs(`({ url: location.href, save: document.querySelector('#save-btn')?.textContent,
                         status: document.querySelector('#status')?.textContent, error: document.querySelector('#status-errors')?.textContent })`);
                     throw new Error(error.message + ': ' + JSON.stringify(state));
                 });
-            await evalJs(`document.querySelector('#sample-fallback').value = 'require-sample';
-                document.querySelector('#play-btn').click();`);
+            await offline(true);
+            const click = await evalJs(`window.audioChunks.length = 0;
+                const at = performance.now(); document.querySelector('#play-btn').click(); at`);
             await until(() => evalJs(`window.audioChunks.length >= 2 || document.querySelector('#status-errors').textContent`),
-                slug + ' did not start playing');
+                slug + ' did not play offline');
             assert.equal(await evalJs(`document.querySelector('#status-errors').textContent`), '', slug);
             assert.equal(await evalJs(`document.querySelector('#status-warnings').textContent`), '', slug);
             assert.ok(await evalJs('window.audioChunks.every(count => count > 0 && count <= 4096)'), slug);
+            const playMs = await evalJs('window.firstAudioChunkAt') - click;
             await evalJs(`document.querySelector('#stop-btn').click()`);
+            const observed = networkRequests.slice(songRequests).map(value => new URL(value).pathname);
+            assert.deepEqual(observed.filter(path => path.startsWith('/songs/')), [path], slug);
+            assert.deepEqual(observed.filter(value => /^\/(songwalker-(drums|rhythm|samples|example-catalog)|sound-bank|test-catalog)\//.test(value)), [], slug);
+            assert.deepEqual(archiveRequests.slice(archiveCount), [path], slug);
+            metrics.push({ slug, bytes: archive.length, readyMs: Math.round(readyMs), playMs: Math.round(playMs) });
+            await offline(false);
         }
-        console.log('Chrome played all ' + examples.length + ' examples with no instrument substitutions.');
+        console.log('Chrome played all ' + examples.length + ' examples offline with one archive download each and no instrument substitutions.');
+        console.log('Archive timing samples (navigation to ready, prepared Play to first buffer)', JSON.stringify(metrics));
     }
 
 } finally {

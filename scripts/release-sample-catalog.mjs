@@ -14,7 +14,7 @@ function relativePath(value) {
     return value;
 }
 
-function externalAudio(value, found = []) {
+export function externalAudio(value, found = []) {
     if (!value || typeof value !== 'object') return found;
     for (const [key, child] of Object.entries(value)) {
         if (key === 'audio' && child?.type === 'external') found.push(child);
@@ -40,8 +40,11 @@ export async function addReleaseSampleCatalog({ assets }, catalogDirectory, publ
     }
 
     for (const name of (await readdir(publicSongs)).filter(name => name.endsWith('.sw')).sort()) {
+        if (assets.has('songs/' + name)) continue;
         const source = await readFile(resolve(publicSongs, name), 'utf8');
-        const document = new sdk.SongDocument(source);
+        let document;
+        try { document = new sdk.SongDocument(source); }
+        catch (error) { throw Error(`Cannot read example ${name}: ${error}`, { cause: error }); }
         try {
             const score = document.inspection();
             const pinned = new Set((score.libraries ?? []).map(library => library.alias));

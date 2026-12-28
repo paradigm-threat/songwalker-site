@@ -5,6 +5,15 @@ const flute = loadPreset("FluidR3_GM/Flute")
 const bass = loadPreset("FluidR3_GM/Acoustic Bass")
 track.beatsPerMinute = 105
 
+library("Rhythm", "./songwalker-rhythm/v1/index.json", "abd7259e213cccb91aa8619312de687db4b650286a9d6bbb7f034ef75b518a73");
+const drums = loadPreset("Rhythm/Rhythm Kit");
+drums.noteNames = {
+    kick: { voiceId: "kick", note: "C2" },
+    snare: { voiceId: "snare", note: "D2" },
+    hat: { voiceId: "hat.closed", note: "F#2" },
+};
+
+percussion();
 rhythm_guitar()
 flute_melody()
 bass_line()
@@ -89,5 +98,18 @@ track bass_line() {
         1/2
         E2
         1/1
+    }
+}
+
+track percussion() {
+    track.instrument = drums;
+    for (let measure = 0; measure < 2; measure++) {
+        kick*63@0.25 hat*32@0.1 0.5
+        hat*46@0.12 1
+        kick*55@0.25 0.5
+        hat*44@0.12 0.5
+        snare*38@0.16 0.5
+        hat*40@0.1 0.75
+        hat*30@0.1 0.25
     }
 }

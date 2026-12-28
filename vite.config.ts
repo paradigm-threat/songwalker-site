@@ -1,6 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'path';
 import { fileURLToPath } from 'node:url';
 import { homepageExamples, homepageExamplesPlugin } from './scripts/homepage-choir.mjs';
@@ -14,22 +14,44 @@ const sdkDirectory = process.env.SONGWALKER_JS_DIST || resolve(rootDirectory, 'n
 const modern = await addModernEssentials(examples.assets,
     process.env.SONGWALKER_MODERN_CATALOG || process.env.SONGWALKER_EXAMPLE_CATALOG);
 
+const exampleDirectory = resolve(rootDirectory, 'src/examples');
+const sampleCatalog = process.env.SONGWALKER_EXAMPLE_CATALOG;
+if (process.env.SONGWALKER_MODERN_CATALOG && !modern) throw Error('Modern Essentials catalog is missing');
+
+const exampleList = [
+    ['first-groove', 'First Groove'],
+    ['sleep-choir', 'Evening Choir'],
+    ['synth-waves', 'Synth Waves'],
+    ['chiptune-march', 'Chiptune March'],
+    ['piano-ballad', 'Piano Ballad', true],
+    ['rock-beat', 'Rock Beat', true],
+    ['jazz-cafe', 'Jazz Café', true],
+    ['funk-slap', 'Funk Slap', true],
+    ['latin-groove', 'Latin Groove', true],
+    ['orchestral-sketch', 'Orchestral Sketch', true],
+    ['harp-and-strings', 'Harp &amp; Strings', true],
+    ['ambient-drift', 'Ambient Drift', true],
+    ['432hz-meditation', '432 Hz Meditation', true],
+    ['composite-demo', 'Composite Demo'],
+    ...(modern ? modernExamples.map(([slug, name]) => [slug, name]) : []),
+].filter(([, , needsCatalog]) => !needsCatalog || sampleCatalog) as [string, string, boolean?][];
+
 async function examplePlugin(build: boolean) {
-    const catalog = process.env.SONGWALKER_EXAMPLE_CATALOG;
-    if (catalog) await addReleaseSampleCatalog(examples, catalog, resolve(rootDirectory, 'public/songs'), sdkDirectory);
-    return homepageExamplesPlugin(examples, sdkDirectory, build, modern?.archives);
+    const slugs = exampleList.map(([slug]) => slug);
+    if (sampleCatalog) await addReleaseSampleCatalog(examples, sampleCatalog, exampleDirectory, sdkDirectory);
+    for (const slug of slugs) {
+        const key = `songs/${slug}.sw`;
+        if (!examples.assets.has(key)) {
+            examples.assets.set(key, ['text/plain; charset=utf-8', readFileSync(resolve(exampleDirectory, slug + '.sw'))]);
+        }
+    }
+    return homepageExamplesPlugin(examples, sdkDirectory, build, slugs);
 }
 
 function exampleRevision(): string {
-    const songs = readdirSync(resolve(rootDirectory, 'public/songs'))
-        .filter(name => name.endsWith('.sw'))
-        .sort()
-        .map(name => [`songs/${name}`, readFileSync(resolve(rootDirectory, 'public/songs', name))] as const);
-    const generated = [...examples.assets].filter(([name]) => name.startsWith('songs/'))
-        .map(([name, [, bytes]]) => [name, bytes] as const);
     const hash = createHash('sha256');
-    for (const [name, bytes] of [...songs, ...generated]) {
-        hash.update(name).update(createHash('sha256').update(bytes).digest());
+    for (const [name, [, bytes]] of examples.assets) {
+        if (name.endsWith('.swa')) hash.update(name).update(createHash('sha256').update(bytes).digest());
     }
     return hash.digest('hex').slice(0, 16);
 }
@@ -57,9 +79,8 @@ function siteBranding(): Plugin {
                 if (context.path !== '/index.html' && context.path !== '/') return html;
                 return html.replace(/%SITE_(NAME|TITLE|DESCRIPTION|URL|ICON)%/g,
                     (_, field: keyof typeof values) => values[field])
-                    .replace('<!-- modern-examples -->', modern
-                        ? modernExamples.map(([slug, name]) => `<option value="${slug}">${name}</option>`).join('')
-                        : '')
+                    .replace('<!-- bundled-examples -->', exampleList.map(([slug, name]) =>
+                        `<option value="${slug}">${name}</option>`).join(''))
                     .replace('<!-- site-app-links -->', isSnesology ? '' :
                         '<link rel="manifest" href="/songwalker.webmanifest"><link rel="apple-touch-icon" href="/app-icon-192.png">')
                     .replace('<!-- site-learn-link -->',
@@ -94,7 +115,7 @@ export default defineConfig(async ({ command }) => ({
     plugins: [siteBranding(), await examplePlugin(command === 'build')],
     define: {
         __SW_DEFAULT_EXAMPLE__: JSON.stringify(examples.source),
-        __SW_SOUND_BANK__: JSON.stringify(modern && { ...modern, archives: modern.archives.map(([name]) => name) }),
+        __SW_SOUND_BANK__: JSON.stringify(modern),
         // The examples plugin has generated the archives by the time this runs.
         __SW_EXAMPLE_REVISION__: JSON.stringify(exampleRevision()),
         'import.meta.env.VITE_LIBRARY_URL': JSON.stringify(process.env.VITE_LIBRARY_URL ||

@@ -45,13 +45,13 @@ These SDK interfaces do not install a new station or extend the existing LANcast
 
 ## Homepage assets and local checks
 
-The Vite build generates three Workshop Kit one-shots for the First Groove homepage song and a single-note WAV and composite preset for the Evening Choir example. It emits the pinned indexes and compiled packages for both songs. The choir uses a phase-aligned sample loop, quiet layered synthesis, soft envelopes, 432 Hz tuning, gentle chorus and echo, a short room, and optional compression. Other examples remain available in the selector.
+Every built-in example opens as one compressed `.swa` containing source and the indexes, presets, and samples used by the score. Choose **Songs → Examples**, then use **Download .swa** to open a copy offline. The editor prepares instruments from the archive after it opens. Play reuses that preparation until the song needs different instruments. A missing or corrupt member is reported as an error.
 
-Jazz Café, Funk Slap, and Rock Beat use the versioned Rhythm Kit. It shares the original Workshop kick, snare, and closed hi-hat and adds a ride cymbal. Each song binds its own hit names to the kit's stable voice IDs.
+First Groove uses the original Workshop kick, snare, and closed hi-hat. The Rhythm Kit adds a ride cymbal and is used by Synth Waves, Rock Beat, Jazz Café, Funk Slap, Latin Groove, and Modern Groove. Each song maps its own hit names to stable kit voice IDs. Evening Choir uses a phase-aligned sample loop and a layered synth at 432 Hz.
 
-Build the matching core and SDK first. During joint development, point `SONGWALKER_JS_DIST` at the SDK’s local `dist` directory. Use the new GitLab SDK revision in the website dependency lock when releasing the browser bundle.
+Build the full library with `SONGWALKER_EXAMPLE_CATALOG` pointing to an authorized Songwalker Library checkout with sample files materialized. Set `SONGWALKER_MODERN_CATALOG` if that bank lives in a different checkout. A development build without the catalogs offers the self-contained examples it can build. During joint Core and SDK development, `SONGWALKER_JS_DIST` can point at the SDK’s local `dist` directory. Release builds use the locked GitLab SDK.
 
-To include every example in the browser playback check, build with `VITE_LIBRARY_URL=/test-catalog`, then run `SONGWALKER_TEST_CATALOG=/path/to/songwalker-library npm run test:browser`. The test serves your catalog on loopback and checks that each example plays with its configured instruments. Set `VITE_SITE_VARIANT=snesology` for the SNESology build and test.
+Run `SONGWALKER_TEST_PACKAGED_CATALOG=1 npm run test:browser` against the full bundle. This blocks separate preset and sample requests, checks the one-download flow, then disconnects the browser before Play. Set `VITE_SITE_VARIANT=snesology` for both the SNESology build and test.
 
 ## Modern Essentials
 

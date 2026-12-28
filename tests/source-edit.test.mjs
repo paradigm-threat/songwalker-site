@@ -217,8 +217,9 @@ test('visual inspection and audio share one Rust document revision', () => {
 });
 
 test('all published examples use individual notes and named instruments in playable tracks', async () => {
-    const folder = new URL('../public/songs/', import.meta.url);
-    const sources = await Promise.all((await readdir(folder)).filter(name => name.endsWith('.sw'))
+    const folder = new URL('../src/examples/', import.meta.url);
+    const generated = homepageExamples().assets;
+    const sources = await Promise.all((await readdir(folder)).filter(name => name.endsWith('.sw') && !generated.has('songs/' + name))
         .map(async name => [name, await readFile(new URL(name, folder), 'utf8')]));
     for (const [name, [, bytes]] of homepageExamples().assets) {
         if (name.endsWith('.sw')) sources.push([name, bytes.toString('utf8')]);
@@ -906,4 +907,14 @@ track phrase() {
     const copied = applyEdits(source, sounds.duplicate(sounds.binding(notes[0])));
     assert.match(copied, /track.instrument = instrument_copy;/);
     assert.deepEqual(plottedNotes(inspect_song(copied))[0].instrument, notes[0].instrument);
+});
+
+
+test('the example build rejects a missing drum sample instead of shipping a linked archive', async () => {
+    const examples = homepageExamples();
+    examples.assets.delete('songwalker-drums/kick.wav');
+    await assert.rejects(
+        homepageExamplesPlugin(examples, fileURLToPath(new URL('.', engine)), false),
+        /Cannot package first-groove: Missing or invalid embedded asset songwalker-drums\/kick.wav/,
+    );
 });
