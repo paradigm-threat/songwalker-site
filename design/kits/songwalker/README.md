@@ -1,25 +1,19 @@
 # Songwalker UI kit
 
-The editable [track editor board](boards/track-editor.svg) shows the desktop arrangement and a narrow instrument inspector. Import it as an SVG into Figma and use its named groups for the screen and state frames. The board is a design reference. The editor's shared components and CSS implement the interactions.
+A Songwalker track is a function. The song determines when functions run, through calls, callbacks, loops, conditions, and asynchronous waits. Arrange, Tracker, and Piano Roll project that program. The Tracker uses familiar tracker layout and key bindings while preserving the song's source and control flow.
 
-| Area | Layout | Behavior |
-| --- | --- | --- |
-| Arrange | Left-hand track labels and a shared horizontal beat axis | Expand an arrangement group to see its children. Repeated calls have separate clips. Selecting a clip updates the inspector. Open notes shows the selected leaf's events, and Go to track call reveals the call in Code. |
-| Piano Roll and Tracker | Notes scoped to the selected track and placed clip | Preserve the pitch and timing fields and one-step Undo. A drag previews the source patch and commits on release. Make Unique clones the selected placement and its nested call chain where necessary. |
-| Instrument | Contextual disclosure in the visual pane | Show the resolved source binding and where it is used. Parameter changes update the shared source. Duplicate for this track creates a separate binding on purpose. Preset graphs are read-only here. |
-| Song Effects | Separate fieldset within the inspector | Chorus, Delay, Room, Compressor. Mix values are 0–1. Compression is optional and uses a threshold in dBFS. These controls apply to the whole song. |
-| Code | The source pane on desktop and a separately selected view on narrow screens | Fold configuration with Monaco and reveal it on navigation. Saved text, copy, playback, and the Undo stack retain the original source. |
+Use the [track editor board](boards/track-editor.svg) and the [workspace states](workspace-states.md) as editable references. Align design variants with the semantic tokens in [tokens.json](tokens.json) and the implementation in [workspace.css](../../../src/workspace.css).
 
-## Tokens and responsive layout
+| Area | Layout and behavior |
+| --- | --- |
+| Workspace | Editor, Song Library, Saved Songs, Instruments and Effects, and Settings. The transport stays visible across tabs. Position and listening volume sit together. |
+| Arrange | The song timeline shows when each track function is called. Expand a parent to see its child calls. Selecting a call focuses the view. Copy call copies its source. Make Unique duplicates and retargets the selected call path. |
+| Tracker | Compact rows with a numbered beat grid and Note, Inst, Vel, Gate fields for each track. Opening from Arrange shows the whole song at the selected position and highlights that track. The playback row, edit cursor, and provisional recording have distinct states. |
+| Piano Roll and Event List | Piano Roll shows pitch and duration. Event List gives explicit beat, length and velocity values, including off-grid notes. Both use the same compiled song and source edit history. |
+| Instruments and Effects | A dedicated tab shows the resolved instrument, its uses, sampler controls, and song-wide effects. Editing updates the shared instrument. Duplication is explicit. |
+| Code | Resizable beside the visual panel on wide layouts. Narrow screens show the visual panel with a Code switch. Selecting a loop-produced note opens its shared source. |
+| Record | Record sits next to Play and Stop. Capture hardware MIDI or mapped computer keys at the song position. Keep notes provisional during capture and merge them as one undoable edit on Stop. Show when an edit would affect shared calls. |
 
-See [token references](tokens.json). These map to the editor's actual semantic CSS variables and widget rules in [workspace.css](../../../src/workspace.css). Use the same aliases in design boards and avoid a second hard-coded runtime theme.
+Use the same semantic HTML states for mouse, keyboard, touch, zoom, forced colors, and remote navigation. HTML is a complete editing mode. The current kit uses DOM views; an accelerated renderer must preserve the same positions, focus, commands, source edits, and playback.
 
-Keep track and clip labels readable in narrow, zoomed, and high-contrast views. The timeline is a named region with its own horizontal scroll. The document should reflow around it. Use visible focus rings and preserve the target of focus when a group collapses or a control updates the source.
-
-## State checklist
-
-- Track groups include expanded and collapsed states. The child list is removed from the Tab sequence while collapsed.
-- Clip controls expose their selected state, track, starting beat, and length. Test the Open notes and Go to track call actions with keyboard and touch.
-- Sound settings distinguish no selection, a shared sound, an explicit copy, and a read-only preset graph. Announce source edit errors without moving focus.
-- Preset graphs cover loading, success, and failed lookup. A failed lookup should leave the current source intact.
-- Configuration folding must preserve selection, undo history, and exported text. Test a source jump into folded code.
+The app’s Settings tab lists the implemented key bindings for the ModPlug/OpenMPT and Impulse Tracker profiles. Document browser adaptations and avoid promising module-format effect commands or keyboard behavior unsupported by the editor.

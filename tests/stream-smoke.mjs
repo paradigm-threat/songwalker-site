@@ -81,8 +81,15 @@ try {
     await once(socket, 'open');
     const pending = new Map();
     let next = 0;
+    const pageErrors = [];
     socket.onmessage = ({ data }) => {
         const reply = JSON.parse(data);
+        if (reply.method === 'Runtime.exceptionThrown') {
+            pageErrors.push(reply.params.exceptionDetails.exception?.description ?? reply.params.exceptionDetails.text);
+        }
+        if (reply.method === 'Runtime.consoleAPICalled' && reply.params.type === 'error') {
+            pageErrors.push(reply.params.args.map(value => value.description ?? value.value).join(' '));
+        }
         if (!pending.has(reply.id)) return;
         const { resolve, reject } = pending.get(reply.id);
         pending.delete(reply.id);
@@ -98,11 +105,15 @@ try {
         if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
         return result.result.value;
     };
+    const mouse = (type, point) => send('Input.dispatchMouseEvent', {
+        type, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, ...point,
+    });
     const source = `const swell = 0.3;
       track.beatsPerMinute = 40;
       track.tuningPitch = 432;
       tone(Oscillator({type: 'sine', attack: swell, release: 2, gain: 0.5}));
       track tone(inst) { track.instrument = inst; [A3, C#4]*6@4 4 }`;
+    const recordingSong = 'track.beatsPerMinute = 120; verse(); track verse() { track.instrument = "sine"; C4@1 4 E4@1 4 }';
     const denseSong = Array.from({ length: 360 }, () => 'phrase() 4;').join('\n') +
         '\ntrack phrase() { track.instrument = "sine"; A4@0.4 1 G4@0.4 1 F4@0.4 1 E4@0.4 1 }';
     const auditionSong = `track.beatsPerMinute = 120;
@@ -111,6 +122,7 @@ try {
       track intro(inst) { track.instrument = inst; C4 1 }
       track verse(inst) { track.instrument = inst; E4 1 G4 1 }`;
     await send('Page.enable');
+    await send('Runtime.enable');
     await send('Page.addScriptToEvaluateOnNewDocument', {
         source: `window.audioChunks = [];
           try {
@@ -119,6 +131,7 @@ try {
               else if (location.search === '?sample-new') localStorage.removeItem(${storageKey});
               else if (location.search === '?drag-test') localStorage.setItem(${storageKey}, ${JSON.stringify(denseSong)});
               else if (location.search === '?completion-test') localStorage.setItem(${storageKey}, 'track.no');
+              else if (location.search === '?recording-test') localStorage.setItem(${storageKey}, ${JSON.stringify(recordingSong)});
               else if (location.search === '?audition-test') localStorage.setItem(${storageKey}, ${JSON.stringify(auditionSong)});
               else localStorage.setItem(${storageKey}, ${JSON.stringify(source)});
           } catch {}
@@ -143,7 +156,9 @@ try {
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?completion-test' });
     const codeInput = JSON.stringify('.monaco-editor :is(.native-edit-context, .inputarea)');
     await until(() => evalJs(`window.musicPlayAttached && document.querySelector(${codeInput})`),
-        'The source editor was unavailable for the keyboard completion test');
+        'The source editor was unavailable for the keyboard completion test').catch(error => {
+        throw Error(error.message + ': ' + pageErrors.slice(-5).join('\n'));
+    });
     await evalJs(`document.querySelector(${codeInput}).focus()`);
     assert.equal(await evalJs(`document.activeElement.matches(${codeInput})`), true);
     for (const [key, code, keyCode, modifiers] of [['End', 'End', 35, 0], [' ', 'Space', 32, 2]]) {
@@ -156,8 +171,82 @@ try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await until(() => evalJs(`localStorage.getItem(${storageKey}) === 'track.noteLength = 1/4;'`),
         'Completing a qualified property did not replace the full name');
+    const panelWidth = () => evalJs('Number(document.querySelector("#song-panel-divider").getAttribute("aria-valuenow"))');
+    const panelPixels = () => evalJs(`['#song-visual', '#song-code'].map(id => document.querySelector(id).clientWidth)`);
+    const dividerPoint = () => evalJs(`(() => {
+        const divider = document.querySelector('#song-panel-divider');
+        divider.scrollIntoView({block:'start'});
+        const { x, y, width } = divider.getBoundingClientRect();
+        return { x: x + width / 2, y: y + 24 };
+    })()`);
+    const originalWidth = await panelWidth();
+    const [leftBefore, rightBefore] = await panelPixels();
+    const dividerStart = await dividerPoint();
+    await mouse('mousePressed', dividerStart);
+    await mouse('mouseMoved', { ...dividerStart, x: dividerStart.x + 100 });
+    const [leftDuring, rightDuring] = await panelPixels();
+    assert.ok(leftDuring > leftBefore && rightDuring < rightBefore, 'Dragging must resize both panels before release');
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await mouse('mouseReleased', { ...dividerStart, x: dividerStart.x + 100 });
+    assert.equal(await panelWidth(), originalWidth, 'Escape must roll back a resize');
+
+    await mouse('mousePressed', dividerStart);
+    await mouse('mouseMoved', { ...dividerStart, x: dividerStart.x - 100 });
+    await mouse('mouseReleased', { ...dividerStart, x: dividerStart.x - 100 });
+    const pointerWidth = await panelWidth();
+    assert.ok(pointerWidth < originalWidth, 'Dropping must keep the new split');
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    assert.equal(await panelWidth(), pointerWidth + 1);
+
+    await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?recording-test' });
+    await until(() => evalJs('window.musicPlayAttached'), 'The editor did not initialize for recording');
+    await evalJs(`document.querySelector('#tab-editor').focus()`);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    assert.equal(await evalJs('document.activeElement.id'), 'tab-library');
+    await evalJs(`document.querySelector('#tab-editor').click();
+        const view = document.querySelector('#song-view');
+        view.value = 'tracker'; view.dispatchEvent(new Event('change'));
+        document.querySelector('#song-record').click();`);
+    await until(() => evalJs('document.querySelector("#song-record-status").textContent.startsWith("Recording into")'), 'Record did not arm the track');
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'w', code: 'KeyW', windowsVirtualKeyCode: 87, text: 'w' });
+    await until(() => evalJs('Boolean(document.querySelector(".tracker-recorded-note"))'), 'Live keyboard input did not appear in Tracker');
+    assert.equal(await evalJs(`localStorage.getItem(${storageKey})`), recordingSong, 'Recording preview must leave source untouched');
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'w', code: 'KeyW', windowsVirtualKeyCode: 87 });
+    await evalJs('document.querySelector("#stop-btn").click()');
+    await until(() => evalJs(`localStorage.getItem(${storageKey}).includes('verse_recorded')`),
+        'Stop did not merge the keyboard recording into the active song');
+    assert.match(await evalJs(`localStorage.getItem(${storageKey})`), /C4@1 4 E4@1 4/);
+    await evalJs('document.querySelector("#song-undo").click()');
+    assert.equal(await evalJs(`localStorage.getItem(${storageKey})`), recordingSong, 'Undo should remove one completed recording');
+    await evalJs(`const input = document.querySelector('#song-volume');
+        input.value = 37; input.dispatchEvent(new Event('input')); input.dispatchEvent(new Event('change'));`);
+    assert.equal(await evalJs(`localStorage.getItem(${storageKey})`), recordingSong, 'Listening volume must leave the source untouched');
+    await evalJs(`(() => {
+        const port = {id: 'fixture', name: 'Test controller', state: 'connected', type: 'input'};
+        Object.defineProperty(navigator, 'requestMIDIAccess', {value: async () => ({inputs: new Map([['fixture', port]])})});
+        window.sendTestMidi = data => port.onmidimessage({data, timeStamp: performance.now()});
+        document.querySelector('#tab-settings').click();
+        document.querySelector('#song-midi-connect').click();
+    })()`);
+    await until(() => evalJs('document.querySelector("#song-midi-input").value === "fixture"'), 'The MIDI controller was not selectable');
+    await evalJs(`document.querySelector('#tab-editor').click(); document.querySelector('#song-record').click()`);
+    await until(() => evalJs('document.querySelector("#song-record-status").textContent.startsWith("Recording into")'), 'MIDI recording did not start').catch(async error => {
+        throw Error(error.message + ': ' + await evalJs(`['song-record-status', 'song-edit-status', 'status-errors'].map(id => document.getElementById(id).textContent).join(' | ')`));
+    });
+    await evalJs(`window.sendTestMidi([0x90, 65, 72]); window.sendTestMidi([0x90, 69, 93]);
+        window.sendTestMidi([0xb0, 64, 127]); window.sendTestMidi([0x80, 65, 0]); window.sendTestMidi([0x90, 69, 0]);`);
+    assert.equal(await evalJs(`localStorage.getItem(${storageKey})`), recordingSong, 'MIDI sustain must leave a take provisional');
+    await sleep(100);
+    await evalJs(`window.sendTestMidi([0xb0, 64, 0]); document.querySelector('#stop-btn').click()`);
+    const midiSaved = await evalJs(`localStorage.getItem(${storageKey})`);
+    assert.match(midiSaved, /F4\*72@0\.[1-9]/);
+    assert.match(midiSaved, /A4\*93@0\.[1-9]/);
+    console.log('Chrome verified synthetic MIDI input selection, a held chord, sustain and velocity.');
+    console.log('Chrome verified workspace tabs, live computer-key recording into the selected track, one-step undo, and listening volume isolation.');
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?audition-test' });
     await until(() => evalJs('window.musicPlayAttached'), 'The editor did not initialize for track playback');
+    assert.equal(await panelWidth(), pointerWidth + 1, 'The resize must persist across page loads');
     await evalJs(`const view = document.querySelector('#song-view');
         view.value = 'arrange'; view.dispatchEvent(new Event('change'));
         document.querySelector('[data-placement="2"]').click();`);
@@ -186,7 +275,7 @@ try {
         'The selected call did not loop');
     assert.match(await evalJs('document.querySelector("#song-monitor-status").textContent'), /Loop · verse · beats 7/);
     await evalJs(`const mutes = document.querySelector('#song-monitor-instruments');
-        mutes.closest('details').open = true;
+        document.querySelector('#tab-instruments').click();
         mutes.querySelector('input').focus();`);
     await send('Input.dispatchKeyEvent', { type:'keyDown', key:' ', code:'Space', windowsVirtualKeyCode:32, text:' ' });
     await send('Input.dispatchKeyEvent', { type:'keyUp', key:' ', code:'Space', windowsVirtualKeyCode:32 });
@@ -212,6 +301,24 @@ try {
     await until(() => evalJs('document.querySelector("#status").textContent.startsWith("▶ 143")'),
         'The final call on a 360-placement score could not start');
     console.log('Chrome measured a loop starting at beat 1437:', Math.round(await evalJs('performance.now()') - late), 'ms');
+    const trackerTimings = await evalJs(`(() => {
+        const view = document.querySelector('#song-view');
+        const started = performance.now();
+        view.value = 'tracker'; view.dispatchEvent(new Event('change'));
+        const rendered = performance.now();
+        const cell = document.querySelector('#tracker-grid td[tabindex="0"]');
+        cell.focus();
+        const steps = [];
+        for (let index = 0; index < 20; index++) {
+            const before = performance.now();
+            document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
+            steps.push(performance.now() - before);
+        }
+        view.value = 'arrange'; view.dispatchEvent(new Event('change'));
+        return { render: rendered - started, p95: steps.sort((a,b) => a-b)[18] };
+    })()`);
+    console.log('Dense Tracker input timings:', trackerTimings);
+    assert.ok(trackerTimings.p95 < 16.7, 'Tracker cursor updates exceeded one frame on the reference browser');
     await evalJs('document.querySelector("#stop-btn").click()');
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/' });
     await until(() => evalJs('window.musicPlayAttached && document.querySelector(".monaco-editor")'), 'Songwalker editor did not load');
@@ -229,7 +336,7 @@ try {
     assert.equal(await evalJs('document.querySelector(".preset-browser").hidden'), true);
     await evalJs(`(() => {
         const trigger = document.querySelector('#preset-btn');
-        trigger.closest('details').open = true;
+        document.querySelector('#tab-library').click();
         trigger.click();
     })()`);
     assert.equal(await evalJs('!document.querySelector(".preset-browser").hidden && document.activeElement.classList.contains("pb-search")'), true);
@@ -262,7 +369,8 @@ try {
         view.value = 'tracker';
         view.dispatchEvent(new Event('change'));
     })()`);
-    assert.equal(await evalJs('document.querySelectorAll("#song-tracker tbody tr").length'), 2);
+    assert.equal(await evalJs('document.querySelectorAll("#tracker-grid tbody tr").length'), 32);
+    assert.ok(await evalJs('document.querySelector("#tracker-grid").textContent.includes("A-3")'));
     await evalJs(`(() => {
         const view = document.querySelector('#song-view');
         view.value = 'arrange';
@@ -272,8 +380,11 @@ try {
     await until(() => evalJs('!document.querySelector("#song-unique").disabled'), 'Make Unique did not become available');
     await evalJs('document.querySelector("#song-unique").click()');
     assert.match(await evalJs(`localStorage.getItem(${storageKey})`), /tone_copy\(/);
+    await evalJs('document.querySelector("#tab-editor").click()');
     await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
     await until(() => evalJs('document.querySelector("#song-code").hidden'), 'Narrow mode did not hide Code');
+    assert.equal(await evalJs('document.querySelector("#song-panel-divider").hidden'), true);
+    assert.equal(await evalJs('document.querySelector("#song-panel-width-label").hidden'), true);
     await evalJs('document.querySelector("#song-code-toggle").click()');
     assert.equal(await evalJs('!document.querySelector("#song-code").hidden && document.querySelector("#song-visual").hidden'), true);
     await evalJs('document.querySelector("#song-code-toggle").click()');
@@ -283,7 +394,7 @@ try {
     assert.match(await evalJs(`localStorage.getItem(${storageKey})`), /C4@0.5/);
     assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth + 1'), true, 'Workspace must reflow without page-wide horizontal scrolling');
     await evalJs(`(() => {
-        document.querySelector('#song-library').open = true;
+        document.querySelector('#tab-saved').click();
         document.querySelector('#song-project-save').click();
     })()`);
     await until(() => evalJs('!document.querySelector("#song-project-open").disabled'), 'The plain project was not saved');
@@ -317,7 +428,7 @@ try {
     assert.equal(await evalJs('document.querySelector("#status-errors").textContent'), '');
     await evalJs(`(() => {
         const setting = document.querySelector('#sample-fallback');
-        setting.closest('details').open = true;
+        document.querySelector('#tab-settings').click();
         setting.focus();
         setting.value = 'sine';
         setting.dispatchEvent(new Event('change'));
@@ -339,9 +450,6 @@ try {
         if (document.elementFromPoint(x, y) !== note) throw Error('Source note is obscured');
         return {x,y};
     })()`);
-    const mouse = (type, p) => send('Input.dispatchMouseEvent', {
-        type, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, ...p,
-    });
     const ghost = () => evalJs('document.querySelector(".piano-roll-note-ghost")?.textContent || ""');
     const saved = () => evalJs(`localStorage.getItem(${storageKey})`);
     let point = await notePoint();
@@ -444,15 +552,15 @@ try {
     assert.match(await evalJs('document.querySelector("#song-instrument-status").textContent'), /Workshop Kit/);
     await evalJs('document.querySelector("#song-preset-details summary").click()');
     await until(() => evalJs('document.querySelector("#song-preset-graph").textContent.includes("oneShot")'), 'Pinned drum preset details did not load');
-    await evalJs('document.querySelector("#song-sound-panel summary").click()');
-    await until(() => evalJs('document.activeElement.id === "song-clip-instrument"'), 'Closing the inspector did not return focus');
+    await evalJs('document.querySelector("#tab-editor").click()');
+    assert.equal(await evalJs('document.querySelector("#panel-editor").hidden'), false);
     await evalJs(`[...document.querySelectorAll('.arrange-clip')].find(clip => clip.textContent === 'melody').click()`);
     await evalJs('document.querySelector("#song-clip-notes").click()');
     assert.equal(await evalJs('document.querySelector("#song-view").value'), 'piano');
     assert.equal(await evalJs('document.querySelector("#song-track").value'), 'melody');
     assert.equal(await evalJs('document.activeElement.id'), 'song-grid-scroll');
 
-    await evalJs('document.querySelector("#song-sound-panel summary").click()');
+    await evalJs('document.querySelector("#tab-instruments").click()');
     await until(() => evalJs('document.querySelector("#song-instrument-status").textContent.includes("glassLead")'), 'The inspector did not resolve the nested lead binding');
     await evalJs(`(() => {
         const gain = [...document.querySelectorAll('#song-oscillator-controls label')].find(label => label.textContent.startsWith('Gain')).querySelector('input');
@@ -461,13 +569,13 @@ try {
     })()`);
     assert.match((await saved()).slice(0, 650), /const glassLead = Oscillator\([\s\S]*gain: 0\.32/);
     assert.doesNotMatch((await saved()).slice(0, 650), /glassLead_copy/);
-    await evalJs('document.querySelector("#song-fold-settings").click()');
+    await evalJs('document.querySelector("#tab-editor").click(); document.querySelector("#song-fold-settings").click()');
     await until(() => evalJs('!!document.querySelector(".codicon-folding-collapsed")'), 'Configuration did not fold');
     const sharedSource = await saved();
     await evalJs('document.querySelector("#song-expand-settings").click()');
     assert.equal(await saved(), sharedSource, 'Folding must not save a source edit');
 
-    await evalJs('document.querySelector("#song-instrument-copy").click()');
+    await evalJs('document.querySelector("#tab-instruments").click(); document.querySelector("#song-instrument-copy").click()');
     assert.match((await saved()).slice(0, 1100), /const glassLead_copy = Oscillator/);
     assert.match((await saved()).slice(0, 1500), /melody\(glassLead_copy\) 0/);
     await evalJs('document.querySelector("#song-undo").click()');
@@ -558,7 +666,7 @@ try {
     await until(() => evalJs('document.querySelector("#song-sample-mapping").textContent.includes("MIDI 37")'),
         'Undo did not restore the previous archive assets');
     await evalJs('document.querySelector("#song-sample-cancel").click(); document.querySelector("#song-redo").click();');
-    await evalJs(`document.querySelector('#song-library').open = true;
+    await evalJs(`document.querySelector('#tab-saved').click();
         document.querySelector('#song-project-name').value = 'Offline archive';
         document.querySelector('#song-project-save').click();`);
     await until(() => evalJs('document.querySelector("#song-project-status").textContent.includes("Saved Offline archive")'),
@@ -575,7 +683,7 @@ try {
     await evalJs(`localStorage.setItem('songwalker.projects.v1', JSON.stringify([{
         id:'legacy-song',name:'Legacy text song',source:'track.beatsPerMinute = 104;'
     }]));
-    document.querySelector("#song-library").open = true`);
+    document.querySelector("#tab-saved").click()`);
     await until(() => evalJs('[...document.querySelector("#song-projects").options].some(option => option.text === "Offline archive")'),
         'The saved archive was unavailable after reload');
     await evalJs(`const menu = document.querySelector('#song-projects');
@@ -590,7 +698,7 @@ try {
             async close() {}
         } }
     });
-    document.querySelector('.song-tools').open = true;
+    document.querySelector('#tab-library').click();
     document.querySelector('#save-btn').click();`);
     await until(() => evalJs('window.savedArchiveName === "song.swa" && window.savedArchiveBytes.length > 1000'),
         'Download did not write the archive to the file picker');
@@ -614,7 +722,7 @@ try {
     await send('Network.emulateNetworkConditions', { offline:true, latency:0, downloadThroughput:0, uploadThroughput:0 });
     await send('Page.reload', { ignoreCache:false });
     await until(() => evalJs('window.musicPlayAttached && !navigator.onLine'), 'The editor could not reload while disconnected');
-    await evalJs('document.querySelector("#song-library").open = true');
+    await evalJs('document.querySelector("#tab-saved").click()');
     await until(() => evalJs('[...document.querySelector("#song-projects").options].some(option => option.text === "Offline archive")'),
         'My Songs could not reopen while disconnected');
     await evalJs(`(() => {
@@ -631,7 +739,7 @@ try {
     console.log('Chrome verified sample import, preview, mapping by file drop and keyboard, undo and redo, and saving and reopening the offline archive.');
 
     const legacySource = 'fixture();\ntrack fixture() { track.instrument = "sine"; rest /4; A4@0.5 1 }';
-    await evalJs(`document.querySelector('#song-tools').open = true;
+    await evalJs(`document.querySelector('#tab-library').click();
         window.migrationInput = new File([${JSON.stringify(legacySource)}], 'older.sw');
         window.showOpenFilePicker = async () => [{ getFile: async () => window.migrationInput }];
         window.showSaveFilePicker = async options => ({

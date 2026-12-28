@@ -123,4 +123,34 @@ export function renderArrangement(
         }
     };
     childrenOf(arrangeLanes(song.placements), list, 'song-lanes');
+    list.onkeydown = event => {
+        const active = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-placement]');
+        if (!active || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+        const clips = [...list.querySelectorAll<HTMLButtonElement>('[data-placement]')].filter(button => button.getClientRects().length);
+        const box = active.getBoundingClientRect();
+        let best: HTMLButtonElement | undefined;
+        let distance = Infinity;
+        if (event.key === 'Home') best = clips[0];
+        else if (event.key === 'End') best = clips.at(-1);
+        else {
+            const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
+            const sign = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1;
+            for (const candidate of clips) {
+                const rect = candidate.getBoundingClientRect();
+                const x = rect.x - box.x, y = rect.y - box.y;
+                const forward = sign * (horizontal ? x : y);
+                if (forward <= 0) continue;
+                const offset = Math.abs(horizontal ? y : x);
+                const cost = forward + offset * 4;
+                if (cost < distance) { best = candidate; distance = cost; }
+            }
+        }
+        if (best) {
+            event.preventDefault();
+            event.stopPropagation();
+            best.focus();
+        }
+    };
+
 }

@@ -28,7 +28,6 @@ function numberField(label: string, min: number, max: number) {
 }
 
 export function mountSoundInspector(host: Host) {
-    const panel = element<HTMLDetailsElement>('song-sound-panel');
     const instruments = element<HTMLFieldSetElement>('song-instrument-fields');
     const effects = element<HTMLFieldSetElement>('song-effect-fields');
     const controls = element('song-oscillator-controls');
@@ -41,7 +40,6 @@ export function mountSoundInspector(host: Host) {
     const graph = element('song-preset-graph');
     const graphStatus = element('song-preset-detail-status');
     let binding: SoundBinding | undefined;
-    let opener: HTMLElement | undefined;
     let requestedPreset = '';
     let presetRevision = '';
 
@@ -88,7 +86,6 @@ export function mountSoundInspector(host: Host) {
     });
 
     function refresh() {
-        if (!panel.open) return;
         const context = host.current();
         binding = context?.binding;
         effects.disabled = !context;
@@ -128,13 +125,6 @@ export function mountSoundInspector(host: Host) {
         details.hidden = !binding?.preset;
     }
 
-    panel.addEventListener('toggle', () => {
-        if (!panel.open) {
-            opener?.focus();
-            opener = undefined;
-        }
-        refresh();
-    });
     reveal.onclick = () => { if (binding?.resolved) host.reveal(binding.resolved.range); };
     duplicate.onclick = () => {
         const context = host.current();
@@ -156,13 +146,5 @@ export function mountSoundInspector(host: Host) {
             if (requestedPreset === preset && presetRevision === revision) graphStatus.textContent = String(error);
         }
     });
-    return {
-        refresh,
-        openFrom(trigger: HTMLElement) {
-            opener = trigger;
-            panel.open = true;
-            refresh();
-            panel.querySelector('summary')?.focus();
-        },
-    };
+    return { refresh };
 }

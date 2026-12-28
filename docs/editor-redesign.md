@@ -1,12 +1,22 @@
 # Songwalker editor redesign
 
-The homepage opens on a playable example. Desktop has a visual workspace beside Code. On a phone or in a narrow browser window, the visual workspace opens first and the view switcher can reveal Code. Piano Roll and Tracker edit the same notes. Arrange displays placed phrases and supports swapping adjacent top-level placements.
+The homepage opens on a playable example. Editor, Song Library, Saved Songs, Instruments and Effects, and Settings are workspace tabs with a shared transport. The Editor has a resizable Song and Code split. Narrow windows open the visual workspace and offer a Code switch.
 
-## Source and playback
+## Function-based editing
 
-The visual workspace reads the compiled Songwalker document in Rust and WebAssembly. Play streams from that same compiled revision, including the exact note positions, gates, and instruments already shown in Piano Roll and Tracker. Each event maps back to its source location, chord member, and placement. Visual operations validate the resulting source before writing into Monaco. Undo and redo use the same history as text edits. Invalid source keeps the previous visual projection visible and blocks writes from that stale projection.
+A Songwalker track is a function. The song schedules calls, callbacks, loops, conditions, and waits. Arrange shows where functions run. Tracker and Piano Roll show the resulting notes and use the same compiled document for editing and audio. The Tracker grid borrows old-school tracker controls while the song code keeps its function semantics.
 
-Make Unique copies the definition for a selected top-level placement. Make Editable Copy takes an explicit beat range from compiled notes, trims notes crossing the capture edges, and places the copy after the original notes. Runtime callback capture and arbitrary repositioning through advanced computed passages remain future engine work.
+Selecting a track call in Arrange and opening Tracker shows the whole song at that position with the track highlighted. Copy call copies its code for reuse. Make Unique duplicates the selected call path and retargets that occurrence. An edit to a shared definition applies to its calls. A note produced by a loop opens the shared source note in Code. Focus, audition and looping alter inspection or playback through the same engine. They do not rewrite the song.
+
+## Recording and keyboard editing
+
+Record next to Play and Stop accepts connected MIDI devices and the computer note keys from the selected Tracker profile. Choose an editable track and set the song position. Provisional notes appear in the visual editor. Stop merges the recording as one undoable edit without erasing notes. Listen volume applies after the renderer and leaves saved source and exports intact.
+
+The editor writes note data into a parallel function that owns the recording's timing and inherits the target instrument. Its notes appear under the parent track. Repeated calls are shared by design. Where the source is ambiguous or the function is shared, retain the pending recording for an explicit shared edit, a selected unique destination, or discard. A Take is not an audio file.
+
+ModPlug/OpenMPT is the default Tracker keyboard profile. Impulse Tracker is selectable in Settings. Use arrows to navigate, Shift to extend a selection, and Tab to move by track when step entry is active. Escape exits step entry. The Settings tab lists implemented shortcuts and adapted bindings. In Piano Roll, arrows move a focused note in pitch or time, Shift with vertical arrows changes octave, Delete removes it, and F2 opens the source. Numeric fields provide exact edits.
+
+HTML remains the editable rendering path. Tracker uses visible beat ranges and the same playback clock as Piano Roll. Use an accelerated surface only if profiling shows a device-level bottleneck and parity can be verified.
 
 ## Build and test
 
@@ -21,7 +31,7 @@ npm run test:browser
 
 For local SDK development, build Songwalker Core with the version of `wasm-bindgen` recorded in Core's Cargo lockfile and rebuild the SDK with those bindings. Set `SONGWALKER_JS_DIST` to that checkout's `dist` directory for a local build or test override.
 
-The browser smoke test checks streamed audio, source updates and undo, the Tracker, Make Unique, TV directional focus, and narrow-screen Code switching. The source tests check chord edits with Unicode text, isolated repeats, generated passage capture, note timing, and placement changes.
+The browser smoke test checks streamed audio, source updates and undo, the Tracker, Make Unique, TV directional focus, and narrow-screen Code switching. The source tests check chord edits with Unicode text, isolated repeats, shared-source navigation and recording validation, note timing, and placement changes.
 
 ## webOS
 
@@ -99,7 +109,7 @@ downloaded. GitLab builds still publish the original demonstration kit.
 
 ### Convert older songs
 
-Choose **Tools and settings → Convert legacy song** to select a `.sw` or `.swa`.
+Choose **Song Library → Convert legacy song** to select a `.sw` or `.swa`.
 The editor also offers conversion when an opened song uses the old `rest`
 spelling. Choose **Open converted copy** to load it in the editor or
 **Download converted copy** to keep a separate file. If the song was in
@@ -119,8 +129,8 @@ selected call once. **Loop call** repeats the selected call from entry to end.
 Choose **Play song** or **Audition track** during a loop to switch what you hear.
 Use **Play from here** to start at the position slider.
 
-Under **Tools and settings**, **Track audition** offers **Selected track only**
-and **Quieter backing**. Under **Mute instruments**, muting a shared instrument
+In **Settings**, **Track audition** offers **Selected track only**
+and **Quieter backing**. In **Instruments and Effects**, muting a shared instrument
 silences every track using it. These controls affect monitoring. Saved songs
 and exports use the song's original instrument assignments and mix.
 

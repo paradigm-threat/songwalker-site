@@ -8,8 +8,10 @@ import { arrangeLanes } from '../src/arrangement.ts';
 import { playbackOptions, trackCalls } from '../src/track-playback.ts';
 import test from 'node:test';
 import {
-    applyEdits, capturePhrase, makeUnique, movePlacement, noteEdit, plottedNotes, removeNote, sourceOffsets,
+    applyEdits, makeUnique, movePlacement, noteEdit, plottedNotes, removeNote, sourceOffsets,
 } from '../src/song-edit.ts';
+
+import { recordNotes, validateOverdub } from '../src/song-recording-edit.ts';
 
 const engine = process.env.SONGWALKER_JS_DIST
     ? pathToFileURL(resolve(process.env.SONGWALKER_JS_DIST, 'index.js'))
@@ -58,7 +60,7 @@ test('Make Unique keeps the original phrase and changes only the selected call',
     assert.equal(next.placements[1].track, 'pulse_copy');
 });
 
-test('generated notes retain source provenance and an editable copy, including sustained input at a range boundary', () => {
+test('looped notes retain one shared source location and direct edits to Code', () => {
     const source = `pulse();
 track pulse() {
     track.instrument = Oscillator({ type: "sine", gain: 0.2 });
@@ -68,14 +70,10 @@ track pulse() {
     const notes = plottedNotes(model);
     assert.equal(notes.length, 2);
     assert.ok(notes.every(note => note.origin.generated));
-    assert.throws(() => noteEdit(source, sourceOffsets(source), notes[0], { pitch: 65 }), /editable copy/);
-    const copy = capturePhrase(source, model, notes, .5, 1.5);
-    const updatedSource = applyEdits(source, [copy.edit]);
-    assert.ok(updatedSource.startsWith(source));
-    const captured = plottedNotes(inspect_song(updatedSource)).filter(note => note.track === copy.name);
-    assert.deepEqual(captured.map(note => [note.time, note.gate, note.velocity, note.instrument.mixer]), [
-        [3, 1, 64, 0.2], [3.5, 0.5, 64, 0.2],
-    ]);
+    assert.throws(() => noteEdit(source, sourceOffsets(source), notes[0], { pitch: 65 }), /Go to source/);
+    assert.equal(notes[0].source_start, notes[1].source_start);
+    const updated = source.replace('C4*64', 'F4*64');
+    assert.deepEqual(plottedNotes(inspect_song(updated)).map(note => note.pitch), ['F4', 'F4']);
 });
 
 test('a note can move or be deleted while its neighbors keep their beat positions', () => {
@@ -197,7 +195,7 @@ test('pitch-only chord edits keep timing and generated notes stay protected', ()
     assert.equal(preview.delta, 0);
     assert.match(applyEdits(source, preview.edits), /\[G4, A4\]/);
     const generated = notes.find(note => note.origin.generated);
-    assert.throws(() => withMove(source, generated.index, () => undefined), /editable copy/);
+    assert.throws(() => withMove(source, generated.index, () => undefined), /Go to source|editable copy/);
 });
 
 test('a second drag can move back through the rest created by the first move', () => {
@@ -370,4 +368,40 @@ track second() { E4 1 }`;
     const copy = applyEdits(source, sound.duplicate(child));
     assert.match(copy, /track first\(\) \{\s*track.instrument = warm_copy;/);
     assert.match(copy, /track second\(\) \{ E4 1 \}/);
+});
+
+test('recording merges a timed chord into a shared callable track without moving existing notes', () => {
+    const source = 'verse() 4; verse(); track verse() { track.instrument = "sine"; C4@0.5 1 F4@0.5 1 }';
+    const before = inspect_song(source);
+    const target = { track: 'verse', placement: 1 };
+    const take = [{ beat: 4.25, pitch: 62, velocity: 77, length: .375 }, { beat: 4.25, pitch: 65, velocity: 91, length: .125 }];
+    const updated = applyEdits(source, recordNotes(source, before, sourceOffsets(source), target, take));
+    const after = inspect_song(updated);
+    validateOverdub(before, after, target, take);
+    assert.deepEqual(plottedNotes(after).map(note => [note.time, note.pitch]),
+        [[0, 'C4'], [.25, 'D4'], [.25, 'F4'], [1, 'F4'], [4, 'C4'], [4.25, 'D4'], [4.25, 'F4'], [5, 'F4']]);
+});
+
+test('recording validates that a gated call can contain the notes without silently clipping them', () => {
+    const source = 'call@1(); track call() { track.instrument = "sine"; C4@0.5 1 }';
+    const before = inspect_song(source);
+    const target = { track: 'call', placement: 0 };
+    const take = [{ beat: .875, pitch: 62, velocity: 77, length: .5 }];
+    const after = inspect_song(applyEdits(source, recordNotes(source, before, sourceOffsets(source), target, take)));
+    assert.throws(() => validateOverdub(before, after, target, take), /recorded times|fit within/);
+});
+
+test('successive recordings merge into the same parallel function and preserve previous notes', () => {
+    const source = 'verse(); track verse() { track.instrument = "sine"; C4@0.5 1 E4@0.5 1 }';
+    const before = inspect_song(source);
+    const target = { track: 'verse', placement: 0 };
+    const first = [{ beat: .25, pitch: 62, velocity: 77, length: .375 }];
+    const second = [{ beat: .75, pitch: 65, velocity: 91, length: .125 }];
+    const edited = applyEdits(source, recordNotes(source, before, sourceOffsets(source), target, first));
+    const next = inspect_song(edited);
+    const merged = applyEdits(edited, recordNotes(edited, next, sourceOffsets(edited), target, second));
+    validateOverdub(next, inspect_song(merged), target, second);
+    assert.equal((merged.match(/track verse_recorded/g) ?? []).length, 1);
+    assert.deepEqual(plottedNotes(inspect_song(merged)).map(note => [note.time, note.pitch]),
+        [[0, 'C4'], [.25, 'D4'], [.75, 'F4'], [1, 'E4']]);
 });

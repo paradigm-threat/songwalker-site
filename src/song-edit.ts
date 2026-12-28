@@ -134,7 +134,7 @@ export function pitchSpan(source: string, offset: (byte: number) => number, note
 
 export function noteEdit(source: string, offset: (byte: number) => number, note: PlottedNote,
     change: { pitch?: number; gate?: number; velocity?: number }): Edit {
-    if (note.origin.generated) throw Error('Make an editable copy of these generated notes first.');
+    if (note.origin.generated) throw Error('Use Go to source to edit the shared note in Code.');
     const [start, pitchEnd] = pitchSpan(source, offset, note);
     const pitch = change.pitch === undefined ? source.slice(start, pitchEnd) : pitchName(change.pitch);
     if (change.gate === undefined && change.velocity === undefined) return { start, end: pitchEnd, text: pitch };
@@ -162,7 +162,7 @@ function uniqueName(model: Inspection, prefix: string): string {
 export function makeUnique(source: string, model: Inspection, offset: (byte: number) => number, placement: Placement): Edit[] {
     const chain: Placement[] = [];
     for (let clip: Placement | undefined = placement; clip; clip = clip.parent === undefined ? undefined : model.placements[clip.parent]) {
-        if (clip.generated) throw Error('Make an editable copy of this generated passage first.');
+        if (clip.generated) throw Error('Edit this repeated track call in Code.');
         chain.unshift(clip);
     }
     const used = new Set(tracksOf(model).map(track => track.name));
@@ -209,31 +209,6 @@ export function instrumentSource(instrument: Instrument): string {
     return 'Oscillator({ ' + properties.join(', ') + ' })';
 }
 
-export function capturePhrase(source: string, model: Inspection, notes: PlottedNote[], start: number, end: number):
-    { edit: Edit; name: string } {
-    if (!(start >= 0 && end > start)) throw Error('Choose a valid beat range.');
-    const excerpt = notes.filter(note => note.time < end && note.time + note.gate > start)
-        .sort((a, b) => a.time - b.time);
-    if (!excerpt.length) throw Error('There are no sounding notes in this range.');
-    if (excerpt.length > 1024) throw Error('Choose a range with 1024 notes or fewer.');
-    let cursor = start, instrument = '';
-    const lines: string[] = [];
-    for (const note of excerpt) {
-        const time = Math.max(start, note.time);
-        if (time > cursor + 0.000001) lines.push(beatText(time - cursor));
-        const sound = instrumentSource(note.instrument);
-        if (sound !== instrument) lines.push('track.instrument = ' + sound + ';');
-        instrument = sound;
-        const gate = Math.min(end, note.time + note.gate) - time;
-        lines.push(note.pitch + '*' + beatText(note.velocity) + '@' + beatText(gate) + ' 0');
-        cursor = time;
-    }
-    if (end > cursor) lines.push(beatText(end - cursor));
-    const name = uniqueName(model, 'captured_phrase');
-    const text = placeAfterSong(model, name) + '\ntrack ' + name + '() {\n    ' + lines.join('\n    ') + '\n}\n';
-    return { edit: { start: source.length, end: source.length, text }, name };
-}
-
 export function insertPhrase(source: string, model: Inspection, name: string): Edit {
     if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name) || tracksOf(model).some(t => t.name === name)) {
         throw Error('Use a unique phrase name with letters, digits, or underscores.');
@@ -269,7 +244,7 @@ function simpleNote(source: string, offset: (byte: number) => number, note: Plot
 }
 
 export function removeNote(source: string, offset: (byte: number) => number, note: PlottedNote): Edit {
-    if (note.origin.generated) throw Error('Make an editable copy of these generated notes first.');
+    if (note.origin.generated) throw Error('Use Go to source to edit the shared note in Code.');
     if (note.origin.chord_member !== undefined) {
         const [start, end] = pitchSpan(source, offset, note);
         const chordStart = offset(note.source_start), chordEnd = offset(note.source_end);

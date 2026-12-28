@@ -1,14 +1,15 @@
 import { mountArchiveSampleControls } from './archive-sample-controls';
 import { sourcePins, type SampleArchiveChange } from './archive-samples';
 import { initWasm, core_version, SongPlayer, PresetLoader, PresetBrowser, setupFullscreen, SongPresetPreparation, openSongArchive, migrate_song_archive, migrate_song_source, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback } from 'songwalker-js';
-import * as songwalkerJs from 'songwalker-js';
 import { LANGUAGE_ID, registerSongwalkerLanguage } from 'songwalker-js/monaco';
 import * as monaco from 'monaco-editor';
-import { beatText, DEFAULT_SONG, noteBoundary, type Inspection } from './song-edit';
+import { beatText, DEFAULT_SONG, pitchName, type Inspection } from './song-edit';
 import { mountSongWorkspace, type Snapshot } from './song-workspace';
 import { playbackOptions, type PlaybackTarget, type TrackCall } from './track-playback';
 import { enableRemoteNavigation } from './tv-navigation';
 import { mountLocalLibrary } from './local-library';
+import { mountWorkspaceTabs } from './workspace-tabs';
+import { mountMidiRecorder } from './midi-recorder';
 
 interface NoteEvent {
     time: number;
@@ -146,395 +147,6 @@ function clearErrorMarkers(editor: monaco.editor.IStandaloneCodeEditor): void {
         monaco.editor.setModelMarkers(model, 'songwalker', []);
     }
 }
-
-// ── Piano MIDI Keyboard ──────────────────────────────────
-
-function setupPiano(editor: monaco.editor.IStandaloneCodeEditor, player: SongPlayer) {
-    const pianoEl = document.getElementById('piano-keys')!;
-    const keys: HTMLElement[] = [];
-    const activeNotes = new Set<number>();
-    let lastMouseNote: number | null = null;
-    let isMouseDown = false;
-
-    const noteNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-
-    // Create 3 octaves (C3 to B5)
-    for (let octave = 3; octave <= 5; octave++) {
-        for (let i = 0; i < 12; i++) {
-            const midiNote = (octave + 1) * 12 + i;
-            const isBlack = [1, 3, 6, 8, 10].includes(i);
-            const key = document.createElement('div');
-            key.className = `piano-key${isBlack ? ' black' : ''}`;
-            key.dataset.note = midiNote.toString();
-
-            if (i === 0 || i === 5) { // Label C and F
-                const label = document.createElement('div');
-                label.className = 'piano-label';
-                label.textContent = `${noteNames[i]}${octave}`;
-                key.appendChild(label);
-            }
-
-            key.addEventListener('pointerdown', (e) => {
-                e.preventDefault();
-                key.setPointerCapture(e.pointerId);
-                isMouseDown = true;
-                handleNoteOn(midiNote);
-            });
-
-            key.addEventListener('pointerenter', () => {
-                if (isMouseDown) {
-                    handleNoteOn(midiNote);
-                }
-            });
-
-            key.addEventListener('pointerleave', () => {
-                if (isMouseDown) {
-                    handleNoteOff(midiNote);
-                }
-            });
-
-            key.addEventListener('pointerup', (e) => {
-                isMouseDown = false;
-                key.releasePointerCapture(e.pointerId);
-                handleNoteOff(midiNote);
-            });
-
-            pianoEl.appendChild(key);
-            keys[midiNote] = key;
-        }
-    }
-
-    async function handleNoteOn(note: number) {
-        if (activeNotes.has(note)) return;
-        activeNotes.add(note);
-        keys[note]?.classList.add('active');
-        lastMouseNote = note;
-
-        // Get instrument at cursor
-        const source = editor.getValue();
-        const offset = editor.getModel()?.getOffsetAt(editor.getPosition()!) || 0;
-
-        try {
-            const getInstrumentAtCursor = (songwalkerJs as {
-                get_instrument_at_cursor?: (source: string, offset: number) => unknown
-            }).get_instrument_at_cursor;
-            const ctx = getInstrumentAtCursor?.(source, noteBoundary(source, offset)) as any;
-            if (ctx && ctx.instrument) {
-                const pitchName = getPitchName(note);
-                const instrumentJson = JSON.stringify(ctx.instrument);
-                console.log(`[Piano] NoteOn: note=${note} pitch=${pitchName} instrument=${ctx.instrument.type || 'unknown'}`);
-                await player.playNote(pitchName, 100, instrumentJson);
-            } else {
-                console.log(`[Piano] NoteOn: note=${note} (no instrument at cursor)`);
-            }
-        } catch (e) {
-            console.warn('Failed to get instrument at cursor for preview:', e);
-        }
-    }
-
-    function handleNoteOff(note: number) {
-        activeNotes.delete(note);
-        keys[note]?.classList.remove('active');
-    }
-
-    function getPitchName(midiNote: number): string {
-        const name = noteNames[midiNote % 12];
-        const octave = Math.floor(midiNote / 12) - 1;
-        return `${name}${octave}`;
-    }
-
-    // Hardware MIDI input support
-    if (navigator.requestMIDIAccess) {
-        navigator.requestMIDIAccess().then((access) => {
-            console.log(`[MIDI] Access granted. Found ${access.inputs.size} inputs.`);
-            function handleMidi(event: MIDIMessageEvent) {
-                if (!event.data || event.data.length < 3) return;
-                const [status, note, velocity] = event.data;
-                const type = status & 0xf0;
-                if (type === 144 && velocity > 0) void handleNoteOn(note);
-                else if (type === 128 || (type === 144 && velocity === 0)) handleNoteOff(note);
-            }
-            for (const input of access.inputs.values()) input.onmidimessage = handleMidi;
-            access.onstatechange = ({ port }) => {
-                if (port?.type === 'input' && port.state === 'connected') {
-                    (port as MIDIInput).onmidimessage = handleMidi;
-                }
-            };
-        }).catch(() => console.warn('MIDI access denied or not supported by browser.'));
-    }
-}
-
-class Visualiser {
-    private peakBarL: HTMLElement;
-    private peakBarR: HTMLElement;
-    private peakValueEl: HTMLElement;
-    private spectrumCanvas: HTMLCanvasElement;
-    private waveformCanvas: HTMLCanvasElement;
-    private spectrumCtx: CanvasRenderingContext2D;
-    private waveformCtx: CanvasRenderingContext2D;
-    private rafId: number | null = null;
-    private player: SongPlayer;
-    private freqData: Uint8Array<ArrayBuffer> | null = null;
-    private timeData: Uint8Array<ArrayBuffer> | null = null;
-
-    constructor(player: SongPlayer) {
-        this.player = player;
-        this.peakBarL = document.getElementById('peak-bar-l')!;
-        this.peakBarR = document.getElementById('peak-bar-r')!;
-        this.peakValueEl = document.getElementById('peak-value')!;
-        this.spectrumCanvas = document.getElementById('spectrum-canvas') as HTMLCanvasElement;
-        this.waveformCanvas = document.getElementById('waveform-canvas') as HTMLCanvasElement;
-        this.spectrumCtx = this.spectrumCanvas.getContext('2d')!;
-        this.waveformCtx = this.waveformCanvas.getContext('2d')!;
-    }
-
-    start(): void {
-        if (this.rafId !== null) return;
-        this.tick();
-    }
-
-    stop(): void {
-        if (this.rafId !== null) {
-            cancelAnimationFrame(this.rafId);
-            this.rafId = null;
-        }
-        // Reset peak display
-        this.peakBarL.style.height = '1px';
-        this.peakBarR.style.height = '1px';
-        this.peakBarL.className = 'peak-bar';
-        this.peakBarR.className = 'peak-bar';
-        this.peakValueEl.textContent = '-∞ dB';
-        // Clear canvases
-        this.clearCanvas(this.spectrumCtx, this.spectrumCanvas);
-        this.clearCanvas(this.waveformCtx, this.waveformCanvas);
-    }
-
-    /** Draw the waveform from the currently audible analyser window. */
-    drawWaveformOverview(): void {
-        const analyser = this.player.getAnalyser();
-        if (!analyser) return;
-        const samples = new Float32Array(analyser.fftSize);
-        analyser.getFloatTimeDomainData(samples);
-
-        const canvas = this.waveformCanvas;
-        const ctx = this.waveformCtx;
-        const dpr = window.devicePixelRatio || 1;
-        const rect = canvas.getBoundingClientRect();
-        canvas.width = rect.width * dpr;
-        canvas.height = rect.height * dpr;
-        ctx.scale(dpr, dpr);
-        const w = rect.width;
-        const h = rect.height;
-
-        ctx.fillStyle = '#11111b';
-        ctx.fillRect(0, 0, w, h);
-
-        // Draw waveform envelope
-        const samplesPerPixel = Math.max(1, Math.floor(samples.length / w));
-        ctx.beginPath();
-        ctx.strokeStyle = '#89b4fa';
-        ctx.lineWidth = 1;
-
-        const mid = h / 2;
-        for (let x = 0; x < w; x++) {
-            const start = x * samplesPerPixel;
-            let min = 0, max = 0;
-            for (let j = start; j < start + samplesPerPixel && j < samples.length; j++) {
-                const v = samples[j];
-                if (v < min) min = v;
-                if (v > max) max = v;
-            }
-            ctx.moveTo(x, mid - max * mid);
-            ctx.lineTo(x, mid - min * mid);
-        }
-        ctx.stroke();
-
-        // Center line
-        ctx.strokeStyle = '#313244';
-        ctx.lineWidth = 0.5;
-        ctx.beginPath();
-        ctx.moveTo(0, mid);
-        ctx.lineTo(w, mid);
-        ctx.stroke();
-    }
-
-    private tick = (): void => {
-        this.rafId = requestAnimationFrame(this.tick);
-
-        const analyser = this.player.getAnalyser();
-        if (!analyser || !this.player.isPlaying) {
-            return;
-        }
-
-        // Lazy-init data arrays
-        if (!this.freqData || this.freqData.length !== analyser.frequencyBinCount) {
-            this.freqData = new Uint8Array(analyser.frequencyBinCount);
-            this.timeData = new Uint8Array(analyser.fftSize);
-        }
-
-        analyser.getByteFrequencyData(this.freqData);
-        analyser.getByteTimeDomainData(this.timeData!);
-
-        this.drawPeak(this.timeData!);
-        this.drawSpectrum(this.freqData);
-        this.drawPlayhead();
-    };
-
-    private drawPeak(timeData: Uint8Array): void {
-        const h = 48; // fixed height for visualizer area
-
-        // Compute RMS and true Peak from time-domain for L/R (approximate, since we only have single buffer)
-        let sumSq = 0;
-        let peak = 0;
-        for (let i = 0; i < timeData.length; i++) {
-            const v = (timeData[i] - 128) / 128;
-            sumSq += v * v;
-            const abs = Math.abs(v);
-            if (abs > peak) peak = abs;
-        }
-        const rms = Math.sqrt(sumSq / timeData.length);
-        const db = 20 * Math.log10(peak || 0.0001);
-
-        // Map to percentage (0-100)
-        const rmsPct = Math.min(rms * 400, 100);
-        const peakPct = Math.min(peak * 100, 100);
-
-        this.peakBarL.style.height = `${rmsPct}%`;
-        this.peakBarR.style.height = `${peakPct}%`;
-
-        // Clipping indicator (red borders)
-        if (peak > 0.99) {
-            this.peakBarL.style.background = '#f38ba8';
-            this.peakBarR.style.background = '#f38ba8';
-            this.peakValueEl.style.color = '#f38ba8';
-        } else {
-            this.peakBarL.style.background = '#a6e3a1';
-            this.peakBarR.style.background = '#a6e3a1';
-            this.peakValueEl.style.color = '#a6adc8';
-        }
-        this.peakValueEl.textContent = `${db.toFixed(1)} dB`;
-
-        this.drawOscilloscope(timeData);
-    }
-
-    private drawOscilloscope(timeData: Uint8Array): void {
-        const canvas = this.waveformCanvas;
-        const ctx = this.waveformCtx;
-        const w = canvas.width;
-        const h = canvas.height;
-
-        ctx.fillStyle = '#11111b';
-        ctx.fillRect(0, 0, w, h);
-
-        ctx.strokeStyle = '#313244';
-        ctx.lineWidth = 0.5;
-        ctx.beginPath();
-        ctx.moveTo(0, h / 2);
-        ctx.lineTo(w, h / 2);
-        ctx.stroke();
-
-        ctx.strokeStyle = '#89b4fa';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-
-        const sliceWidth = w / timeData.length;
-        let x = 0;
-
-        for (let i = 0; i < timeData.length; i++) {
-            const v = timeData[i] / 128.0;
-            const y = v * h / 2.0;
-
-            if (i === 0) {
-                ctx.moveTo(x, y);
-            } else {
-                ctx.lineTo(x, y);
-            }
-
-            x += sliceWidth;
-        }
-
-        ctx.lineTo(w, h / 2);
-        ctx.stroke();
-    }
-
-    private drawSpectrum(freqData: Uint8Array): void {
-    const canvas = this.spectrumCanvas;
-    const ctx = this.spectrumCtx;
-    const dpr = window.devicePixelRatio || 1;
-    const rect = canvas.getBoundingClientRect();
-    if(canvas.width !== rect.width * dpr || canvas.height !== rect.height * dpr) {
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
-}
-ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-const w = rect.width;
-const h = rect.height;
-
-ctx.fillStyle = '#11111b';
-ctx.fillRect(0, 0, w, h);
-
-// Draw frequency bars (logarithmic scale, limited to useful range)
-const barCount = Math.min(64, freqData.length);
-const barWidth = w / barCount;
-
-for (let i = 0; i < barCount; i++) {
-    // Map logarithmically
-    const logIndex = Math.floor(Math.pow(freqData.length, i / barCount));
-    const value = freqData[Math.min(logIndex, freqData.length - 1)] / 255;
-    const barHeight = value * h;
-
-    // Gradient colour from accent to peach
-    const hue = 200 + (i / barCount) * 40; // blue to teal
-    ctx.fillStyle = `hsl(${hue}, 70%, ${50 + value * 30}%)`;
-    ctx.fillRect(
-        i * barWidth + 0.5,
-        h - barHeight,
-        barWidth - 1,
-        barHeight,
-    );
-}
-    }
-
-    private drawPlayhead(): void {
-const progress = this.player.getProgress();
-if (progress <= 0) return;
-
-const canvas = this.waveformCanvas;
-const ctx = this.waveformCtx;
-const dpr = window.devicePixelRatio || 1;
-const rect = canvas.getBoundingClientRect();
-const w = rect.width;
-const h = rect.height;
-
-// Redraw waveform then overlay playhead
-this.drawWaveformOverview();
-
-// Semi-transparent overlay on played portion
-ctx.fillStyle = 'rgba(137, 180, 250, 0.08)';
-ctx.fillRect(0, 0, w * progress, h);
-
-// Playhead line
-const x = w * progress;
-ctx.strokeStyle = '#f5e0dc';
-ctx.lineWidth = 1.5;
-ctx.beginPath();
-ctx.moveTo(x, 0);
-ctx.lineTo(x, h);
-ctx.stroke();
-    }
-
-    private clearCanvas(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement): void {
-    const dpr = window.devicePixelRatio || 1;
-    const rect = canvas.getBoundingClientRect();
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#11111b';
-    ctx.fillRect(0, 0, rect.width, rect.height);
-}
-}
-
-// ── Note highlighting ────────────────────────────────────
 
 class NoteHighlighter {
     private editor: monaco.editor.IStandaloneCodeEditor;
@@ -681,8 +293,9 @@ async function main() {
 
     const presetLoader = new PresetLoader(import.meta.env.VITE_LIBRARY_URL);
     const preparation = new SongPresetPreparation(presetLoader);
-    const editorWrapper = document.querySelector('.editor-wrapper') as HTMLElement;
-    const presetBrowser = new PresetBrowser(editorWrapper, presetLoader, document.getElementById('preset-btn') ?? undefined);
+    const showTab = mountWorkspaceTabs();
+    const presetHost = document.getElementById('song-preset-host')!;
+    const presetBrowser = new PresetBrowser(presetHost, presetLoader, document.getElementById('preset-btn') ?? undefined);
     let choosingTrackPreset = false;
     let openedArchive: OpenSongArchive | undefined;
     let activePins = '';
@@ -691,6 +304,7 @@ async function main() {
     let workspacePlayback = (_song: Inspection | undefined, _call: TrackCall | undefined) => {};
     let workspaceRevision = (_snapshot: Snapshot | undefined) => {};
     const workspace = mountSongWorkspace(editor, {
+        showTab,
         playbackSource: source => openedArchive ? openedArchive.playbackSource(source) : source,
         soundChanged: () => sampleControls?.refresh(),
         playbackChanged: (song, call) => workspacePlayback(song, call),
@@ -726,9 +340,31 @@ async function main() {
         if (!openedArchive) saveSource(source);
     });
 
-    // Create visualiser and highlighter
-    const visualiser = new Visualiser(player);
-    setupPiano(editor, player);
+    // Listening gain is downstream of the song renderer. It does not affect exports.
+    const volume = document.querySelector<HTMLInputElement>('#song-volume')!;
+    const volumePreference = STORAGE_KEY + '_listening_volume';
+    let output: GainNode | undefined;
+    try {
+        const loaded = localStorage.getItem(volumePreference);
+        if (loaded !== null) volume.value = loaded;
+    } catch { /* Session only. */ }
+    function configureOutput() {
+        const analyser = player.getAnalyser();
+        if (!analyser) return;
+        const context = analyser.context as AudioContext;
+        if (!output) {
+            output = context.createGain();
+            output.gain.value = volume.valueAsNumber / 100;
+            analyser.disconnect(context.destination);
+            analyser.connect(output).connect(context.destination);
+        } else {
+            output.gain.setTargetAtTime(volume.valueAsNumber / 100, context.currentTime, .025);
+        }
+    }
+    volume.oninput = configureOutput;
+    volume.onchange = () => {
+        try { localStorage.setItem(volumePreference, volume.value); } catch { /* Session only. */ }
+    };
     const highlighter = new NoteHighlighter(editor, player);
 
     // UI elements
@@ -841,6 +477,7 @@ async function main() {
     const dependencyKey = (snapshot: Snapshot) => JSON.stringify([snapshot.song.required_presets, snapshot.song.libraries]);
     const mixOptions = (song: Inspection, mode: PlaybackTarget) => playbackOptions(song, mode, muted, backing.value === 'quieter');
     let pendingPreparation: AbortController | undefined;
+    let previewPresets = '';
 
     function beginPreparation(): AbortController {
         pendingPreparation?.abort();
@@ -872,6 +509,7 @@ async function main() {
         const request = beginPreparation();
         try {
             await player.unlock();
+            configureOutput();
             if (request.signal.aborted) return;
             const reference = getPresetRefString(entry);
             const json = await preparePresets([reference], request);
@@ -886,7 +524,6 @@ track previewNotes() {
     C4 E4 G4 C5
 }`;
             await player.playSource(previewSource, json);
-            if (!request.signal.aborted) visualiser.start();
         } catch (error) {
             if (!request.signal.aborted) showStatusError(String(error));
         }
@@ -962,6 +599,7 @@ track previewNotes() {
             const options = mixOptions(snapshot.song, target);
             if (startBeat !== undefined) options.startBeat = startBeat;
             await player.unlock();
+            configureOutput();
             if (request.signal.aborted) return;
             const presetsJson = await preparePresets(snapshot.song.required_presets, request, snapshot.song.libraries, openedArchive);
             if (request.signal.aborted) return;
@@ -977,9 +615,9 @@ track previewNotes() {
             updateMonitorControls();
             options.mix = mixOptions(snapshot.song, target).mix;
             await player.playDocument(snapshot.document, presetsJson, options);
+            previewPresets = presetsJson;
             if (!request.signal.aborted) {
                 changeMonitorMix();
-                visualiser.start();
                 if (snapshot.source === snapshot.playbackSource) highlighter.start();
             }
         } catch (error) {
@@ -1017,7 +655,6 @@ track previewNotes() {
                 });
                 if (request.signal.aborted) return;
                 changeMonitorMix();
-                visualiser.start();
                 if (snapshot.source === snapshot.playbackSource) highlighter.start();
             } catch (error) {
                 if (!request.signal.aborted) {
@@ -1029,7 +666,47 @@ track previewNotes() {
     };
     workspace.refresh();
 
-    const migrationTools = document.querySelector<HTMLDetailsElement>('#song-tools')!;
+    let recordClock = { at: 0, beat: 0, tempo: 120 };
+    function sourceTempo() {
+        const tempo = latestSong?.score.events.find(event => event.kind.SetProperty?.target === 'track.beatsPerMinute')?.kind.SetProperty?.value;
+        return Number(tempo) || player.currentBPM || 120;
+    }
+    function previewMidi(pitch: number, velocity: number, target?: { track: string; placement: number }) {
+        const instrument = workspace.recordingInstrument(target);
+        if (!instrument || instrument.preset_ref && !previewPresets) return;
+        void player.unlock().then(() => {
+            configureOutput();
+            return player.playNote(pitchName(pitch), velocity, JSON.stringify(instrument), previewPresets || undefined);
+        }).catch(error => showStatusWarning(String(error)));
+    }
+    const recorder = mountMidiRecorder({
+        findTarget: (position) => {
+            const beat = position ?? (player.isPlaying ? player.getCurrentBeat() : seek.valueAsNumber);
+            const target = workspace.recordingTarget(beat);
+            return target ? { ...target, version: editor.getModel()!.getVersionId() } : undefined;
+        },
+        async start() {
+            const beat = player.isPlaying ? player.getCurrentBeat() : seek.valueAsNumber;
+            await player.unlock();
+            configureOutput();
+            if (!player.isPlaying && (latestSong?.score.total_beats ?? 0) > beat) {
+                await compileAndPlay({ mode: 'song', startBeat: beat });
+            }
+            recordClock = { at: performance.now(), beat: player.isPlaying ? player.getCurrentBeat() : beat, tempo: sourceTempo() };
+        },
+        position(timestamp) {
+            const now = performance.now();
+            if (player.isPlaying) recordClock = { at: now, beat: player.getCurrentBeat(), tempo: player.currentBPM };
+            return Math.max(0, recordClock.beat + (timestamp - recordClock.at) * recordClock.tempo / 60_000);
+        },
+        tempo: sourceTempo,
+        keyPitch: workspace.trackerKeyPitch,
+        commit: (target, take, shared) => workspace.commitRecording(target, take, target.version, shared),
+        monitor: (pitch, velocity, on, target) => { if (on) previewMidi(pitch, velocity, target); },
+        recording: workspace.setTrackerRecording,
+        preview: workspace.showRecording,
+    });
+
     const migrationStatus = document.getElementById('song-migrate-status')!;
     const migrationOpen = document.querySelector<HTMLButtonElement>('#song-migrate-open')!;
     const migrationDownload = document.querySelector<HTMLButtonElement>('#song-migrate-download')!;
@@ -1043,7 +720,7 @@ track previewNotes() {
         };
         migrationOpen.hidden = false;
         migrationDownload.hidden = false;
-        migrationTools.open = true;
+        showTab('library');
         migrationStatus.textContent = 'Converted copy ready. Open it in the editor or download it.';
     }
 
@@ -1152,22 +829,23 @@ track previewNotes() {
         }
     }
 
-    function stop() {
+    function stop(commitRecording = true) {
+        if (recorder.isBusy()) recorder.finish(commitRecording);
         pendingPreparation?.abort();
         clearStatusErrors();
         paused = false;
         playingSource = '';
+        previewPresets = '';
         activeTarget = undefined;
         activeSnapshot = undefined;
         seek.value = '0';
         player.stop();
         updateMonitorControls();
-        visualiser.stop();
         highlighter.stop();
     }
 
     function replaceSource(source: string, archive?: OpenSongArchive, bytes?: Uint8Array) {
-        stop();
+        stop(false);
         muted.clear();
         instrumentControlsKey = '';
         instrumentSong = undefined;
@@ -1242,7 +920,6 @@ track previewNotes() {
             const snapshot = workspace.playbackSnapshot();
             paused = false;
             player.resume().then(() => {
-                visualiser.start();
                 if (snapshot.source === snapshot.playbackSource) highlighter.start();
             }).catch(error => showStatusError(String(error)));
         } else if (activeTarget && player.isPlaying) {
@@ -1272,7 +949,7 @@ track previewNotes() {
     loopBtn.addEventListener('click', () => playCall('loop'));
     pauseBtn.addEventListener('click', () => { paused = true; player.pause(); });
     document.getElementById('new-btn')!.addEventListener('click', () => replaceSource(DEFAULT_SONG));
-    stopBtn.addEventListener('click', stop);
+    stopBtn.addEventListener('click', () => stop());
 
     openBtn.addEventListener('click', async () => {
         ++exampleRequest;
@@ -1350,7 +1027,17 @@ track previewNotes() {
         player.seekToSeconds(seek.valueAsNumber * 60 / bpmForSeek);
         if (!player.isPlaying) workspace.setPlayhead(seek.valueAsNumber);
     });
+    let playheadFrame: number | undefined;
+    function refreshPlayhead() {
+        playheadFrame = undefined;
+        if (!player.isPlaying || !playingSource) return;
+        if (!document.getElementById('panel-editor')?.hidden && editor.getValue() === playingSource) {
+            workspace.setPlayhead(player.getCurrentBeat());
+        }
+        playheadFrame = requestAnimationFrame(refreshPlayhead);
+    }
     player.onState((state) => {
+        recorder.tick(performance.now());
         playBtn.textContent = paused ? 'Resume' : 'Play song';
         pauseBtn.disabled = !state.playing;
         bpmForSeek = state.bpm;
@@ -1361,14 +1048,19 @@ track previewNotes() {
             activeTarget = undefined;
             updateMonitorControls();
         }
-        workspace.setPlayhead(editor.getValue() === playingSource && (state.playing || paused) ? state.currentBeat : -1);
+        if (state.playing) {
+            if (playheadFrame === undefined) playheadFrame = requestAnimationFrame(refreshPlayhead);
+        } else {
+            if (playheadFrame !== undefined) cancelAnimationFrame(playheadFrame);
+            playheadFrame = undefined;
+            workspace.setPlayhead(paused && editor.getValue() === playingSource ? state.currentBeat : -1);
+        }
         if (state.playing) {
             statusEl.textContent = `▶ ${state.currentBeat.toFixed(1)} / ${state.totalBeats.toFixed(1)}  @${state.bpm} BPM`;
         } else {
             statusEl.textContent = state.totalBeats > 0
                 ? `${state.totalBeats.toFixed(1)} beats  @${state.bpm} BPM`
                 : 'Ready';
-            visualiser.stop();
             highlighter.stop();
         }
     });

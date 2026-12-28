@@ -45,7 +45,7 @@ async function readSongs() {
 }
 
 export function mountLocalLibrary(readContent: () => SongContent, openContent: (content: SavedSong) => boolean) {
-    const library = document.querySelector<HTMLDetailsElement>('#song-library')!;
+    const library = document.querySelector<HTMLElement>('#panel-saved')!;
     const name = library.querySelector<HTMLInputElement>('#song-project-name')!;
     const picker = library.querySelector<HTMLSelectElement>('#song-projects')!;
     const save = library.querySelector<HTMLButtonElement>('#song-project-save')!;
@@ -63,8 +63,8 @@ export function mountLocalLibrary(readContent: () => SongContent, openContent: (
     }
 
     picker.onchange = () => { open.disabled = busy || !picker.value; };
-    library.addEventListener('toggle', async () => {
-        if (!library.open || busy) return;
+    library.addEventListener('workspaceactivate', async () => {
+        if (busy) return;
         try { songs = await readSongs(); render(); } catch { status.textContent = 'Saved songs could not be read.'; }
     });
     save.onclick = async () => {
@@ -98,7 +98,7 @@ export function mountLocalLibrary(readContent: () => SongContent, openContent: (
             if (!song) return;
             status.textContent = openContent(song)
                 ? 'Opened ' + song.name + '.'
-                : 'A converted copy is ready in Tools and settings.';
+                : 'A converted copy is ready in Song Library.';
         } catch (error) {
             status.textContent = 'Could not open song. ' + String(error);
         }
