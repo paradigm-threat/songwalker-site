@@ -1,13 +1,15 @@
 import { beatText, midiPitch, pitchName, type PlottedNote } from './song-edit';
 import { trackerPitch, trackerTranspose, type TrackerProfile } from './tracker-keys';
 import type { TimedNote } from './song-recording-edit';
-import { impliedTrackerGates, type TrackerInstrument } from './tracker-edit';
+import { impliedTrackerGates } from './tracker-edit';
+import { trackerCallAt, trackerCellContext, type TrackerColumn } from './tracker-columns';
 
 type Cell = { row: number; column: number };
-type Lane = TrackerInstrument;
+type Lane = TrackerColumn;
 type Host = {
     page: (change: number) => void;
     select: (note: PlottedNote, goToSource: boolean) => void;
+    focusCall: (placement: number | undefined) => void;
     insert: (lane: Lane, notes: TimedNote[]) => boolean;
     edit: (notes: PlottedNote[], change: 'delete' | number | { velocity: number }) => void;
     history: (redo: boolean) => void;
@@ -70,7 +72,7 @@ export function mountTrackerGrid(host: Host) {
         const commands = [
             ['Arrows, Home, End, Page Up / Down', 'Move the edit cursor'],
             ['Shift + arrows', 'Extend the selection'],
-            ['Tab / Shift + Tab', 'Change instrument in step entry. Escape restores normal Tab navigation.'],
+            ['Tab / Shift + Tab', 'Change Tracker column in step entry. Escape restores normal Tab navigation.'],
             ['Note keys', currentProfile() === 'openmpt' ? 'Q, A and Z rows enter successive octaves in step entry.' : 'Z and Q rows with black keys enter two octaves in step entry.'],
             [currentProfile() === 'openmpt' ? 'Ctrl / Cmd + Q or A' : 'Alt + Q or A', 'Transpose up or down. Add Shift for an octave.'],
             [currentProfile() === 'openmpt' ? 'Enter, Space' : 'Enter, Space', 'Quick copy and paste in ModPlug. In Impulse Tracker mode, Enter goes to source and Space repeats the last copied notes.'],
@@ -99,7 +101,7 @@ export function mountTrackerGrid(host: Host) {
     }
     entry.onclick = () => {
         setEntry(!entered());
-        if (entered()) cellAt(current)?.focus();
+        if (entered()) focusCell();
     };
     resolution.onchange = () => draw(rendered);
     table.addEventListener('focusout', event => {
@@ -128,7 +130,7 @@ export function mountTrackerGrid(host: Host) {
         picker.replaceChildren(...options);
         picker.disabled = !notes.length;
         detailText.textContent = lane && times[current.row] !== undefined
-            ? `${lane.name} · beat ${beatText(times[current.row] + 1)}${notes.length ? '' : ' · empty'}` : '';
+            ? `${trackerCellContext(lane, times[current.row])} · beat ${beatText(times[current.row] + 1)}${notes.length ? '' : ' · empty'}` : '';
     }
     picker.onchange = () => {
         const note = notesAt(current)[picker.selectedIndex];
@@ -141,6 +143,26 @@ export function mountTrackerGrid(host: Host) {
         if (note) host.select(note, false);
     };
 
+    function revealCell(cell: HTMLTableCellElement) {
+        const bounds = scroll.getBoundingClientRect(), target = cell.getBoundingClientRect();
+        const header = table.tHead?.getBoundingClientRect();
+        const rowHeader = cell.parentElement?.querySelector('th')?.getBoundingClientRect();
+        const top = Math.max(bounds.top, header?.bottom ?? bounds.top);
+        const left = cell.cellIndex > 0 ? Math.max(bounds.left, rowHeader?.right ?? bounds.left) : bounds.left;
+        if (target.top < top) scroll.scrollTop += target.top - top;
+        else if (target.bottom > bounds.top + scroll.clientHeight) scroll.scrollTop += target.bottom - bounds.top - scroll.clientHeight;
+        if (cell.cellIndex === 0) return;
+        const right = bounds.left + scroll.clientWidth;
+        if (target.left < left || target.width > right - left) scroll.scrollLeft += target.left - left;
+        else if (target.right > right) scroll.scrollLeft += target.right - right;
+    }
+
+    function focusCell() {
+        const cell = cellAt(current);
+        cell?.focus({ preventScroll: true });
+        if (cell) revealCell(cell);
+    }
+
     function move(row: number, column: number, extend = false) {
         draft = undefined;
         if (extend) anchor ??= current;
@@ -149,7 +171,9 @@ export function mountTrackerGrid(host: Host) {
             column: Math.max(0, Math.min(lanes.length - 1, column)) };
         paintSelection();
         if (details.open) updateDetails();
-        cellAt(current)?.focus();
+        focusCell();
+        const lane = laneAt(current.column);
+        if (lane) host.focusCall(trackerCallAt(lane, times[current.row], true)?.index);
     }
     function playhead(beat: number) {
         highlightedPosition = beat;
@@ -171,7 +195,11 @@ export function mountTrackerGrid(host: Host) {
         draft = undefined;
         const restoreFocus = table.contains(document.activeElement);
         const previousTime = reset ? next.position : times[current.row];
-        const previousLane = reset ? next.focused : laneAt(current.column)?.key;
+        const previousColumn = laneAt(current.column);
+        const previousInstrument = previousColumn?.instrument.key;
+        const previousLane = reset ? next.focused : previousColumn?.key;
+        const previousCall = !reset && previousColumn && previousTime !== undefined
+            ? trackerCallAt(previousColumn, previousTime, true)?.key : undefined;
         rendered = next;
         lanes = next.lanes;
         const subdivision = Number(resolution.value) || 4;
@@ -197,7 +225,11 @@ export function mountTrackerGrid(host: Host) {
             notesByCell.set(key, events);
         }
         const nextRow = times.findIndex(time => time >= (previousTime ?? next.start) - .000001);
-        current = { row: nextRow < 0 ? 0 : nextRow, column: laneIndex.get(previousLane ?? '') ?? 0 };
+        const nextCallColumn = previousCall ? lanes.findIndex(lane => lane.instrument.key === previousInstrument &&
+            lane.calls.some(call => call.key === previousCall)) : -1;
+        const nextColumn = nextCallColumn >= 0 ? nextCallColumn :
+            laneIndex.get(previousLane ?? '') ?? lanes.findIndex(lane => lane.instrument.key === previousInstrument);
+        current = { row: nextRow < 0 ? 0 : nextRow, column: Math.max(0, nextColumn) };
         anchor = undefined;
         table.replaceChildren();
         playing = undefined;
@@ -214,8 +246,9 @@ export function mountTrackerGrid(host: Host) {
         for (const lane of lanes) {
             const th = document.createElement('th');
             th.scope = 'col';
-            th.textContent = lane.name;
-            th.dataset.instrument = lane.key;
+            th.textContent = lane.label;
+            th.dataset.instrument = lane.instrument.key;
+            th.dataset.track = lane.track ?? '';
             trackRow.append(th);
         }
         const body = table.createTBody();
@@ -234,7 +267,8 @@ export function mountTrackerGrid(host: Host) {
                 if (notes.length) soundingCells.push({ cell, notes });
                 cell.dataset.row = String(rowNumber);
                 cell.dataset.column = String(channel);
-                cell.dataset.instrument = lane.key;
+                cell.dataset.instrument = lane.instrument.key;
+                cell.dataset.track = lane.track ?? '';
                 if (!snapped) cell.dataset.offgrid = '';
                 if (next.focused === lane.key) cell.dataset.trackFocus = '';
                 const pitches = notes.slice(0, 3).map(note => {
@@ -243,15 +277,18 @@ export function mountTrackerGrid(host: Host) {
                 }).join(' + ');
                 const more = notes.length > 3 ? ' +' + (notes.length - 3) : '';
                 cell.textContent = pitches ? pitches + more : '···';
-                cell.setAttribute('aria-label', `Beat ${beatText(beat + 1)}, ${lane.name}, ` +
+                cell.setAttribute('aria-label', `Beat ${beatText(beat + 1)}, ${trackerCellContext(lane, beat)}, ` +
                     (notes.map(note => `${note.pitch}, length ${beatText(note.gate)} beats`).join('; ') || 'empty'));
             });
         });
         paintSelection();
         playhead(highlightedPosition);
         if (details.open) updateDetails();
-        if (restoreFocus) cellAt(current)?.focus({ preventScroll: true });
-        if (reset) scroll.scrollTop = cellAt(current)?.parentElement?.offsetTop ?? 0;
+        if (restoreFocus) focusCell();
+        else if (reset) {
+            const cell = cellAt(current);
+            if (cell) revealCell(cell);
+        }
     }
 
     function codeCursor(beat?: number, lane?: string) {
@@ -270,14 +307,7 @@ export function mountTrackerGrid(host: Host) {
         if (!cell) return;
         codeCell = cell;
         cell.dataset.codeCursor = '';
-        const bounds = scroll.getBoundingClientRect();
-        const target = cell.getBoundingClientRect();
-        const header = table.tHead?.getBoundingClientRect();
-        const top = Math.max(bounds.top, header?.bottom ?? bounds.top);
-        if (target.top < top) scroll.scrollTop += target.top - top;
-        else if (target.bottom > bounds.bottom) scroll.scrollTop += target.bottom - bounds.bottom;
-        if (target.right > bounds.right) scroll.scrollLeft += target.right - bounds.right;
-        else if (target.left < bounds.left) scroll.scrollLeft += target.left - bounds.left;
+        revealCell(cell);
     }
 
     table.onclick = event => {
@@ -299,7 +329,7 @@ export function mountTrackerGrid(host: Host) {
     function paste() {
         const lane = laneAt(current.column);
         if (!pasted?.notes.length || !lane) return;
-        if (pasted.laneCount > 1) { host.notice('Copy notes from one instrument at a time.'); return; }
+        if (pasted.laneCount > 1) { host.notice('Copy notes from one Tracker column at a time.'); return; }
         host.insert(lane, pasted.notes.map(note => ({ ...note, beat: times[current.row] + note.beat })));
     }
 
@@ -354,7 +384,7 @@ export function mountTrackerGrid(host: Host) {
             draft = undefined;
             const lane = laneAt(chord.cell.column);
             if (lane && host.insert(lane, [...chord.notes.values()])) {
-                move(chord.cell.row + (step.valueAsNumber || 0), chord.cell.column);
+                move(current.row + (step.valueAsNumber || 0), current.column);
             }
         }
         return true;
@@ -368,9 +398,9 @@ export function mountTrackerGrid(host: Host) {
         if (!table.contains(event.relatedTarget as Node | null)) draft = undefined;
     });
 
-    function preview(instrument: string | undefined, take: TimedNote[]) {
+    function preview(column: string | undefined, take: TimedNote[]) {
         table.querySelectorAll('.tracker-recorded-note').forEach(note => note.remove());
-        const lane = lanes.findIndex(item => item.key === instrument);
+        const lane = lanes.findIndex(item => item.key === column);
         if (lane < 0) return;
         for (const note of take) {
             if (note.beat < rendered.start || note.beat >= rendered.end) continue;

@@ -5,12 +5,12 @@ const choir = loadPreset("Aspirin/Choir Aahs")
 track.beatsPerMinute = 60
 track.tuningPitch = 432
 
-pad_layer(warmPad)
-shimmer(newAge)
-voices(choir)
+pad_layer()
+shimmer()
+voices()
 
-track pad_layer(inst) {
-    track.instrument = inst
+track pad_layer() {
+    track.instrument = warmPad
     track.noteLength = 2
 
     // Long evolving chords
@@ -20,8 +20,8 @@ track pad_layer(inst) {
     [A2, E3, A3] /4
 }
 
-track shimmer(inst) {
-    track.instrument = inst
+track shimmer() {
+    track.instrument = newAge
     track.noteLength = 1
 
     // Gentle movement over pads
@@ -35,8 +35,8 @@ track shimmer(inst) {
     A4 /2
 }
 
-track voices(inst) {
-    track.instrument = inst
+track voices() {
+    track.instrument = choir
     track.noteLength = 1
 
     // Sparse choir accents

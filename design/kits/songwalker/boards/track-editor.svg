@@ -41,13 +41,17 @@
       <g fill="#cfb6ff" font-family="ui-monospace,monospace" font-size="14">
         <text x="684" y="213">▸ const roundedBass = Oscillator({ … })</text>
         <text x="684" y="242">▸ const glassLead = Oscillator({ … })</text>
-        <text x="684" y="285">section(kit, roundedBass, glassLead) 8;</text>
-        <text x="684" y="314">section(kit, roundedBass, glassLead) 8;</text>
-        <text x="684" y="361">track section(drums, bass, lead) {</text>
-        <text x="703" y="391">percussion(drums) 0;</text>
-        <text x="703" y="420">bassline(bass) 0;</text>
-        <text x="703" y="450">melody(lead) 0;</text>
+        <text x="684" y="285">section() 8;</text>
+        <text x="684" y="314">section() 8;</text>
+        <text x="684" y="361">track section() {</text>
+        <text x="703" y="391">percussion() 0;</text>
+        <text x="703" y="420">bassline() 0;</text>
+        <text x="703" y="450">melody() 0;</text>
         <text x="684" y="480">}</text>
+        <text x="684" y="525">track melody() {</text>
+        <text x="703" y="555">track.instrument = glassLead;</text>
+        <text x="703" y="585">…</text>
+        <text x="684" y="615">}</text>
       </g>
     </g>
     <g id="narrow-sound-inspector">

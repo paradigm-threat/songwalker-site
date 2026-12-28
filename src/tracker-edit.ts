@@ -1,31 +1,32 @@
 import {
-    beatText, midiPitch, pitchName, plottedNotes, sourceOffsets, tracksOf,
+    applyEdits, beatText, midiPitch, pitchName, plottedNotes, sourceOffsets, tracksOf,
     type Call, type Duration, type Edit, type Inspection, type PlottedNote, type Statement, type Track,
 } from './song-edit.ts';
-import { recordNotes, type TimedNote } from './song-recording-edit.ts';
+import { recordedTrackNames, recordNotes, type TimedNote } from './song-recording-edit.ts';
+import { trackCalls } from './track-playback.ts';
+import { instrumentKey, trackerCallAt, trackerCallKey, type TrackerColumn } from './tracker-columns.ts';
 
-export type TrackerInstrument = Inspection['instruments'][number];
+type Instrument = TrackerColumn['instrument'];
 
-export function instrumentKey(song: Inspection, note: PlottedNote): string {
-    return song.instruments[note.origin.instrument ?? 0]?.key ?? 'default';
+function sourceCallKeys(song: Inspection) {
+    return trackCalls(song.placements).map(trackerCallKey);
 }
 
-export function trackerInstruments(song: Inspection, notes: readonly PlottedNote[]): TrackerInstrument[] {
-    const used = new Set(notes.map(note => instrumentKey(song, note)));
-    const columns = song.instruments.filter(item => used.has(item.key) || item.key !== 'default');
-    return columns.length ? columns : [{ key: 'default', name: 'Default instrument' }];
+function recordingParents(song: Inspection, source: string) {
+    const recorded = recordedTrackNames(song, source, sourceOffsets(source));
+    return song.placements.map(placement => recorded.has(placement.track) ? placement.parent : undefined);
 }
 
 /** Gates matching the next distinct onset can be implied, including across page boundaries. */
 export function impliedTrackerGates(notes: readonly PlottedNote[], lookup: (note: PlottedNote) => string): Set<number> {
-    const nextByInstrument = new Map<string, { onset: number; next?: number }>();
+    const nextByColumn = new Map<string, { onset: number; next?: number }>();
     const implied = new Set<number>();
     for (let i = notes.length - 1; i >= 0; i--) {
         const note = notes[i], key = lookup(note);
-        let position = nextByInstrument.get(key);
+        let position = nextByColumn.get(key);
         if (!position || beatText(position.onset) !== beatText(note.time)) {
             position = { onset: note.time, next: position?.onset };
-            nextByInstrument.set(key, position);
+            nextByColumn.set(key, position);
         }
         if (position.next !== undefined && beatText(note.time + note.gate) === beatText(position.next)) {
             implied.add(note.index);
@@ -118,14 +119,14 @@ function insertAtTrackBoundary(source: string, song: Inspection, offset: (byte: 
 }
 
 /** Promote an unused inline sound without creating a second copy of the instrument. */
-function nameInlineInstrument(source: string, song: Inspection, offset: (byte: number) => number, column: TrackerInstrument) {
-    const scope = /^inline:([^:]+):0$/.exec(column.key)?.[1];
+function nameInlineInstrument(source: string, song: Inspection, offset: (byte: number) => number, instrument: Instrument) {
+    const scope = /^inline:([^:]+):0$/.exec(instrument.key)?.[1];
     const track = scope && tracksOf(song).find(item => item.name === scope);
     const assignments = track ? track.body.flatMap(statement =>
         statement.Assignment?.target === 'track.instrument' && !statement.Assignment.value.Identifier
             ? [statement.Assignment] : []) : [];
     if (!track || assignments.length !== 1 || song.instruments.some(item =>
-        item.key !== column.key && item.key.startsWith('inline:' + track.name + ':'))) {
+        item.key !== instrument.key && item.key.startsWith('inline:' + track.name + ':'))) {
         throw Error('Give this inline instrument a song-level name in Code before entering its first note.');
     }
     const assignment = assignments[0];
@@ -141,16 +142,16 @@ function nameInlineInstrument(source: string, song: Inspection, offset: (byte: n
 }
 
 function prependSongTrack(source: string, song: Inspection, offset: (byte: number) => number,
-    column: TrackerInstrument, notes: readonly TimedNote[], declaration = ''): Edit[] {
+    instrument: Instrument, notes: readonly TimedNote[], declaration = ''): { name: string; edits: Edit[] } {
     const names = new Set(song.program.statements.flatMap(item => [
         item.TrackDef?.name, item.ConstDecl?.name,
     ]));
-    const prefix = column.key.startsWith('const:') ? column.name + '_part' : 'instrument_part';
+    const prefix = instrument.key.startsWith('const:') ? instrument.name + '_part' : 'instrument_part';
     let name = prefix;
     for (let suffix = 2; names.has(name); suffix++) name = prefix + '_' + suffix;
     const first = song.program.statements.find(item => item.TrackCall && item.TrackCall.name !== 'library')?.TrackCall;
     const start = first ? offset(first.span_start) : source.length;
-    const binding = column.key.startsWith('const:') ? '    track.instrument = ' + column.name + ';\n' : '';
+    const binding = instrument.key.startsWith('const:') ? '    track.instrument = ' + instrument.name + ';\n' : '';
     const lines: string[] = [];
     let cursor = 0;
     const byBeat = new Map<number, TimedNote[]>();
@@ -165,13 +166,13 @@ function prependSongTrack(source: string, song: Inspection, offset: (byte: numbe
         cursor = beat;
     }
     if (start === source.length) {
-        return [{ start, end: start, text: '\n' + declaration + name + '();\n\ntrack ' + name + '() {\n' + binding + lines.join('\n') + '\n}\n' }];
+        return { name, edits: [{ start, end: start, text: '\n' + declaration + name + '();\n\ntrack ' + name + '() {\n' + binding + lines.join('\n') + '\n}\n' }] };
     }
-    return [
+    return { name, edits: [
         { start, end: start, text: declaration + name + '();\n' },
         { start: source.length, end: source.length,
             text: '\n\ntrack ' + name + '() {\n' + binding + lines.join('\n') + '\n}\n' },
-    ];
+    ] };
 }
 
 type TrackerEdit = {
@@ -179,18 +180,32 @@ type TrackerEdit = {
     authored: Array<{ start: number; end: number }>;
     removed: Set<number>;
     entered: TimedNote[];
-    column: string;
+    instrument: string;
+    destinations: Map<string, string>;
+    editedSource: string;
 };
 
 /**
  * Use note origins as edit addresses. Mutations of a shared range automatically apply to every call.
  * For a new event inside a complex track, reuse the editor's zero-step child recording mechanism.
  */
-export function planTrackerEdit(source: string, song: Inspection, column: TrackerInstrument,
+export function planTrackerEdit(source: string, song: Inspection, column: TrackerColumn | undefined,
     entries: readonly TimedNote[], deleted: readonly PlottedNote[] = []): TrackerEdit {
     const offset = sourceOffsets(source), notes = plottedNotes(song);
-    const lane = notes.filter(note => instrumentKey(song, note) === column.key);
-    let destinationKey = column.key;
+    const owners = recordingParents(song, source);
+    const callKeys = sourceCallKeys(song);
+    const inColumn = new Set(column?.calls.map(call => call.index));
+    const ownerOf = (note: PlottedNote) => {
+        const index = note.origin.placement;
+        return index === undefined ? undefined : owners[index] ?? index;
+    };
+    const lane = notes.filter(note => {
+        if (!column || instrumentKey(song, note) !== column.instrument.key) return false;
+        const owner = ownerOf(note);
+        return owner === undefined ? column.track === '' : inColumn.has(owner);
+    });
+    let destinationKey = column?.instrument.key ?? '';
+    const destinations = new Map<string, string>();
     const steps = sourceSteps(song.program.statements);
     const calls = lookupCalls(song.program.statements);
     const replacements = new Map<number, { note: PlottedNote; chord: TimedNote[] }>();
@@ -213,7 +228,9 @@ export function planTrackerEdit(source: string, song: Inspection, column: Tracke
 
     const empty: TimedNote[] = [];
     for (const [time, chord] of incoming) {
-        const occupied = lane.filter(note => beatText(note.time) === time);
+        if (!column) throw Error('Select a Tracker column.');
+        const call = trackerCallAt(column, chord[0].beat);
+        const occupied = lane.filter(note => beatText(note.time) === time && ownerOf(note) === call?.index);
         if (!occupied.length) { empty.push(...chord); continue; }
         for (const note of occupied) {
             const previous = replacements.get(note.source_start);
@@ -221,6 +238,7 @@ export function planTrackerEdit(source: string, song: Inspection, column: Tracke
             replacements.set(note.source_start, { note, chord: [] });
         }
         const destination = occupied.at(-1)!;
+        destinations.set(time, call ? callKeys[call.index] : '');
         replacements.set(destination.source_start, { note: destination, chord });
     }
 
@@ -232,37 +250,47 @@ export function planTrackerEdit(source: string, song: Inspection, column: Tracke
             text: chord.length ? noteSource(chord, step) : '\n    ' + (step || '.') + '\n    ' };
     });
 
-    if (empty.length) {
+    if (empty.length && column) {
         const first = empty[0].beat;
-        const owner = lane.filter(note => note.time < first).at(-1) ?? lane[0];
-        let ownerIndex = owner?.origin.placement;
-        if (ownerIndex === undefined) {
-            if (owner) throw Error('This sound is played from source the Tracker cannot extend. Open the note in Code.');
-            if (column.key.startsWith('inline:')) {
-                const named = nameInlineInstrument(source, song, offset, column);
+        const owner = trackerCallAt(column, first, true);
+        if (!owner) {
+            if (column.track === '') throw Error('Move these song-level notes into a track in Code before adding to this column.');
+            const instrument = column.instrument;
+            let created;
+            if (instrument.key.startsWith('inline:')) {
+                const named = nameInlineInstrument(source, song, offset, instrument);
                 destinationKey = 'const:' + named.name;
-                edits.push(named.change, ...prependSongTrack(source, song, offset,
-                    { name: named.name, key: destinationKey }, empty, named.declaration));
+                edits.push(named.change);
+                created = prependSongTrack(source, song, offset, { name: named.name, key: destinationKey }, empty, named.declaration);
             } else {
-                edits.push(...prependSongTrack(source, song, offset, column, empty));
+                created = prependSongTrack(source, song, offset, instrument, empty);
             }
+            edits.push(...created.edits);
+            for (const note of empty) destinations.set(beatText(note.beat), trackerCallKey({ lane: created.name, occurrence: 0 }));
         } else {
-            // Repeated entry extends the same owner rather than nesting Tracker helpers on every edit.
-            let placement = song.placements[ownerIndex];
-            let definition = tracksOf(song).find(track => track.name === placement.track)!;
-            if (placement.parent !== undefined && source.slice(offset(definition.span_start), offset(definition.span_end)).includes('\n    // Tracker notes\n')) {
-                ownerIndex = placement.parent;
-                placement = song.placements[ownerIndex];
-                definition = tracksOf(song).find(track => track.name === placement.track)!;
-            }
-            const later = song.placements.findIndex(item =>
-                item.track === placement.track && item.beat > placement.beat && item.beat <= first && first < item.end_beat);
-            if (later >= 0) { ownerIndex = later; placement = song.placements[later]; }
+            const ownerIndex = owner.index;
+            const placement = song.placements[ownerIndex];
+            const definition = tracksOf(song).find(track => track.name === placement.track)!;
             if (placement.generated) throw Error('This onset comes from a generated track call. Open its track in Code to extend it.');
+            const relative = new Map<string, TimedNote[]>();
+            for (const [time, chord] of incoming) {
+                if (destinations.has(time)) continue;
+                const target = trackerCallAt(column, chord[0].beat, true)!;
+                if (target.index !== ownerIndex && (!trackerCallAt(column, chord[0].beat) ||
+                    chord.some(note => note.beat + note.length > target.end) || song.placements[target.index].generated)) {
+                    throw Error('Paste within a single editable track call to extend it.');
+                }
+                const shift = song.placements[target.index].beat - placement.beat;
+                const at = beatText(chord[0].beat - shift);
+                if (relative.has(at)) throw Error('This paste targets the same shared row twice. Use Make Unique for separate edits.');
+                relative.set(at, chord.map(note => ({ ...note, beat: note.beat - shift })));
+                destinations.set(time, callKeys[target.index]);
+            }
+            const entries = [...relative.values()].flat().sort((a, b) => a.beat - b.beat);
             const callChanges = new Map<Call, { step?: number; gate?: number }>();
             let leadIn = 0;
-            if (first < placement.beat) {
-                leadIn = placement.beat - first;
+            if (entries[0].beat < placement.beat) {
+                leadIn = placement.beat - entries[0].beat;
                 const roots = song.placements.filter(item => item.parent === undefined);
                 const track = placement.track;
                 if (roots[0]?.track === track || song.placements.some(item =>
@@ -281,7 +309,7 @@ export function planTrackerEdit(source: string, song: Inspection, column: Tracke
                     callChanges.set(call, { step, gate });
                 }
             }
-            const end = Math.max(...empty.map(note => note.beat + note.length));
+            const end = Math.max(...entries.map(note => note.beat + note.length));
             for (let index: number | undefined = ownerIndex; index !== undefined;) {
                 const item: Inspection['placements'][number] = song.placements[index];
                 const call = calls.get(item.source_start);
@@ -293,12 +321,12 @@ export function planTrackerEdit(source: string, song: Inspection, column: Tracke
                 index = item.parent;
             }
             edits.push(...[...callChanges].map(([call, change]) => editCall(source, offset, call, change)));
-            const direct = leadIn === 0 && insertAtTrackBoundary(source, song, offset, definition, ownerIndex, lane, empty);
+            const direct = leadIn === 0 && insertAtTrackBoundary(source, song, offset, definition, ownerIndex, lane, entries);
             if (direct) edits.push(direct);
             else {
-                const binding = column.key.startsWith('const:') ? column.name : '';
+                const binding = column.instrument.key.startsWith('const:') ? column.instrument.name : '';
                 edits.push(...recordNotes(source, song, offset, { track: placement.track, placement: ownerIndex },
-                    empty, { instrument: binding, wait: leadIn }));
+                    entries, { instrument: binding, wait: leadIn }));
             }
         }
     }
@@ -323,22 +351,26 @@ export function planTrackerEdit(source: string, song: Inspection, column: Tracke
         byte = end;
         preceding = edit.end;
     }
-    return { edits: ordered, authored, removed: new Set(replacements.keys()), entered: [...entries], column: destinationKey };
+    return { edits: ordered, authored, removed: new Set(replacements.keys()), entered: [...entries],
+        instrument: destinationKey, destinations, editedSource: applyEdits(source, ordered) };
 }
 
 export function validateTrackerEdit(before: Inspection, after: Inspection, plan: TrackerEdit) {
     const beforeNotes = plottedNotes(before), afterNotes = plottedNotes(after);
-    const key = (song: Inspection, note: PlottedNote) => [
-        beatText(note.time), midiPitch(note.pitch), beatText(note.gate), beatText(note.velocity), instrumentKey(song, note), note.track,
-    ].join('|');
+    const beforeCalls = sourceCallKeys(before), afterCalls = sourceCallKeys(after);
+    const afterOwners = recordingParents(after, plan.editedSource);
+    const key = (song: Inspection, calls: string[], note: PlottedNote) => JSON.stringify([
+        beatText(note.time), midiPitch(note.pitch), beatText(note.gate), beatText(note.velocity),
+        instrumentKey(song, note), note.origin.placement === undefined ? '' : calls[note.origin.placement],
+    ]);
     const expected = new Map<string, number>();
     for (const note of beforeNotes) {
         if (plan.removed.has(note.source_start)) continue;
-        const hash = key(before, note);
+        const hash = key(before, beforeCalls, note);
         expected.set(hash, (expected.get(hash) ?? 0) + 1);
     }
     for (const note of afterNotes) {
-        const hash = key(after, note), count = expected.get(hash) ?? 0;
+        const hash = key(after, afterCalls, note), count = expected.get(hash) ?? 0;
         if (count) {
             if (count === 1) expected.delete(hash);
             else expected.set(hash, count - 1);
@@ -354,8 +386,12 @@ export function validateTrackerEdit(before: Inspection, after: Inspection, plan:
         wanted.set(at, pitches);
     }
     for (const [at, pitches] of wanted) {
-        const actual = afterNotes.filter(note => beatText(note.time) === at && instrumentKey(after, note) === plan.column)
-            .map(note => midiPitch(note.pitch)).sort((a, b) => a - b);
+        const actual = afterNotes.filter(note => {
+            if (beatText(note.time) !== at || instrumentKey(after, note) !== plan.instrument) return false;
+            const index = note.origin.placement;
+            const call = index === undefined ? '' : afterCalls[afterOwners[index] ?? index];
+            return call === plan.destinations.get(at);
+        }).map(note => midiPitch(note.pitch)).sort((a, b) => a - b);
         pitches.sort((a, b) => a - b);
         if (actual.length !== pitches.length || actual.some((pitch, index) => pitch !== pitches[index])) {
             throw Error('The new notes do not fit this instrument at the selected beat. Check the track call and instrument in Code.');

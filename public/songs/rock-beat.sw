@@ -4,12 +4,12 @@ const bass = loadPreset("FluidR3_GM/Fingered Bass")
 const guitar = loadPreset("FluidR3_GM/Overdriven Guitar")
 track.beatsPerMinute = 120
 
-beat(drums)
-bassline(bass)
-riff(guitar)
+beat()
+bassline()
+riff()
 
-track beat(kit) {
-    track.instrument = kit
+track beat() {
+    track.instrument = drums
     track.noteLength = 1/4
 
     // C2=Kick, F#2=HiHat, D2=Snare (GM drum map)
@@ -22,8 +22,8 @@ track beat(kit) {
     }
 }
 
-track bassline(inst) {
-    track.instrument = inst
+track bassline() {
+    track.instrument = bass
     track.noteLength = 1/4
 
     for (let i = 0; i < 4; i++) {
@@ -32,8 +32,8 @@ track bassline(inst) {
     }
 }
 
-track riff(inst) {
-    track.instrument = inst
+track riff() {
+    track.instrument = guitar
     track.noteLength = 1/8
 
     for (let i = 0; i < 4; i++) {

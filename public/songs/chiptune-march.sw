@@ -1,15 +1,14 @@
 // Chiptune March — Retro 8-bit style using oscillators
 const square = Oscillator({type: 'square', attack: 0.01, release: 0.1})
 const pulse = Oscillator({type: 'square', attack: 0.01, release: 0.05, gain: 0.6})
-const noise = Oscillator({type: 'sawtooth', attack: 0.005, release: 0.05, gain: 0.3})
 track.beatsPerMinute = 160
 
-melody(square)
-harmony(pulse)
-bass(pulse)
+melody()
+harmony()
+bass()
 
-track melody(inst) {
-    track.instrument = inst
+track melody() {
+    track.instrument = square
     track.noteLength = 1/8
 
     // Main theme
@@ -25,8 +24,8 @@ track melody(inst) {
     C5 /1
 }
 
-track harmony(inst) {
-    track.instrument = inst
+track harmony() {
+    track.instrument = pulse
     track.noteLength = 1/4
 
     [E4, G4] /2  [E4, G4] /2
@@ -40,8 +39,8 @@ track harmony(inst) {
     [E4, G4] /1
 }
 
-track bass(inst) {
-    track.instrument = inst
+track bass() {
+    track.instrument = pulse
     track.noteLength = 1/4
 
     C3 /2  C3 /2

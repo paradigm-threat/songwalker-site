@@ -118,6 +118,9 @@ try {
       bassline(); lead();
       track bassline() { track.instrument = bass; [C3, G3]@0.5 1; E3@0.5 1 }
       track lead() { track.instrument = keys; C5@0.5 1 }`;
+    const overlappingTrackerSong = Array.from({ length: 8 }, (_, i) => 'const other' + i + ' = Oscillator();').join('\n') +
+        '\nconst pad = Oscillator(); section(); track section() { verse() 4; verse() }' +
+        '\ntrack verse() {\n    track.instrument = pad;\n    C4@0.5 1;\n    G4@0.5 7\n}';
     const recordingSong = 'track.beatsPerMinute = 120; verse(); track verse() { track.instrument = "sine"; C4@1 4 E4@1 4 }';
     const denseSong = Array.from({ length: 360 }, () => 'phrase() 4;').join('\n') +
         '\ntrack phrase() { track.instrument = "sine"; A4@0.4 1 G4@0.4 1 F4@0.4 1 E4@0.4 1 }';
@@ -137,6 +140,7 @@ try {
               else if (location.search === '?drag-test') localStorage.setItem(${storageKey}, ${JSON.stringify(denseSong)});
               else if (location.search === '?completion-test') localStorage.setItem(${storageKey}, 'track.no');
               else if (location.search === '?tracker-test') localStorage.setItem(${storageKey}, ${JSON.stringify(trackerSong)});
+              else if (location.search === '?overlapping-tracker-test') localStorage.setItem(${storageKey}, ${JSON.stringify(overlappingTrackerSong)});
               else if (location.search === '?recording-test') localStorage.setItem(${storageKey}, ${JSON.stringify(recordingSong)});
               else if (location.search === '?audition-test') localStorage.setItem(${storageKey}, ${JSON.stringify(auditionSong)});
               else localStorage.setItem(${storageKey}, ${JSON.stringify(source)});
@@ -220,7 +224,7 @@ try {
         step.value = '0';
         document.querySelector('#tracker-edit').click();
     })()`);
-    assert.deepEqual(await evalJs(`[...document.querySelectorAll('#tracker-grid th[data-instrument]')].map(el => el.textContent)`), ['bass', 'keys']);
+    assert.deepEqual(await evalJs(`[...document.querySelectorAll('#tracker-grid th[data-instrument]')].map(el => el.textContent)`), ['bass / bassline()', 'keys / lead()']);
     const cellText = () => evalJs(`document.querySelector('#tracker-grid tbody td[data-instrument="const:bass"]')?.textContent`);
     assert.match(await cellText(), /C-3.*G-3/);
     const trackerKeys = async (type, key, code, keyCode) =>
@@ -254,6 +258,72 @@ try {
         window.sendStepMidi([128, 61, 0]); window.sendStepMidi([128, 66, 0]);`);
     await until(async () => /C#4.*F#4/.test(await cellText()), 'MIDI chord did not replace the complete selected cell');
     console.log('Chrome verified instrument columns, whole-cell replacement, keyboard and MIDI chords, details, and Undo.');
+
+    await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?overlapping-tracker-test' });
+    await until(() => evalJs('window.musicPlayAttached'), 'The overlap fixture did not load');
+    await evalJs(`const view = document.querySelector('#song-view');
+        view.value = 'tracker'; view.dispatchEvent(new Event('change'));
+        document.querySelector('#tracker-step').value = '0';`);
+    await evalJs(`[...document.querySelectorAll('td[data-track="verse"][aria-label^="Beat 5,"]')][1].click();
+        document.querySelector('#song-note-source').click();`);
+    await trackerKeys('rawKeyDown', 'ArrowDown', 'ArrowDown', 40);
+    await trackerKeys('keyUp', 'ArrowDown', 'ArrowDown', 40);
+    await until(() => evalJs(`document.querySelector('#tracker-grid td[data-code-cursor]')?.getAttribute('aria-label').includes('Beat 6, pad / verse() · 2')`),
+        'The shared Code caret lost the selected nested call');
+    const overlapCells = 'td[data-track="verse"][aria-label^="Beat 7,"]';
+    assert.deepEqual(await evalJs(`[...document.querySelectorAll(${JSON.stringify(overlapCells)})].map(cell => cell.getAttribute('aria-label'))`), [
+        'Beat 7, pad / verse() · 1, call starts at beat 1, empty',
+        'Beat 7, pad / verse() · 2, call starts at beat 5, empty',
+    ]);
+    await evalJs(`document.querySelector(${JSON.stringify(overlapCells)}).click();`);
+    await trackerKeys('rawKeyDown', 'ArrowRight', 'ArrowRight', 39);
+    await trackerKeys('keyUp', 'ArrowRight', 'ArrowRight', 39);
+    const focusedName = 'Beat 7, pad / verse() · 2, call starts at beat 5, empty';
+    assert.equal(await evalJs('document.activeElement.getAttribute("aria-label")'), focusedName);
+    const dom = await send('DOM.getDocument');
+    const focusedCell = await send('DOM.querySelector', { nodeId: dom.root.nodeId, selector: '#tracker-grid td[tabindex="0"]' });
+    const axCell = await send('Accessibility.getPartialAXTree', { nodeId: focusedCell.nodeId, fetchRelatives: false });
+    assert.equal(axCell.nodes[0].role.value, 'gridcell');
+    assert.equal(axCell.nodes[0].name.value, focusedName);
+    assert.equal(await evalJs(`(() => {
+        const cell = document.activeElement;
+        const scroll = document.getElementById('tracker-scroll');
+        const rowHeader = cell.parentElement.querySelector('th').getBoundingClientRect();
+        const focused = cell.getBoundingClientRect();
+        const viewport = scroll.getBoundingClientRect();
+        return scroll.scrollLeft > 0 && rowHeader.right <= focused.left + 1 && focused.right <= viewport.left + scroll.clientWidth + 1;
+    })()`), true, 'Keyboard focus should scroll past the sticky beat label');
+    await evalJs('document.querySelector("#tracker-edit").click()');
+    await trackerKeys('rawKeyDown', 'e', 'KeyE', 69);
+    await trackerKeys('keyUp', 'e', 'KeyE', 69);
+    await until(() => evalJs(`[...document.querySelectorAll(${JSON.stringify(overlapCells)})][1].textContent.includes('D-4')`),
+        'Step entry did not reach the later overlapping call');
+    assert.equal(await evalJs(`document.querySelector(${JSON.stringify(overlapCells)}).textContent`), '···');
+    assert.match(await evalJs(`document.querySelector('td[data-track="verse"][aria-label^="Beat 3,"]').textContent`), /D-4/,
+        'Editing the shared callback should also play the note two beats into the first call');
+    await evalJs('document.querySelector("#song-undo").click()');
+    await until(() => evalJs(`[...document.querySelectorAll(${JSON.stringify(overlapCells)})][1].textContent === '···'`),
+        'Undo did not restore the blank overlapping cell');
+    await evalJs(`const seek = document.querySelector('#song-seek'); seek.value = '6';
+        const record = document.querySelector('#song-record');
+        record.focus(); record.click();`);
+    await until(() => evalJs('document.querySelector("#song-record-status").textContent.startsWith("Recording into")'),
+        'Recording did not arm the later overlapping call');
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'w', code: 'KeyW', windowsVirtualKeyCode: 87, text: 'w' });
+    await until(() => evalJs(`document.querySelector('.tracker-recorded-note')?.parentElement.getAttribute('aria-label').includes('call starts at beat 5')`),
+        'Recording preview did not stay in the later call column').catch(async error => {
+        const details = await evalJs(`JSON.stringify({
+            preview: document.querySelector('.tracker-recorded-note')?.parentElement.getAttribute('aria-label'),
+            position: document.querySelector('#song-seek').value, focused: document.activeElement.id,
+            recordStatus: document.querySelector('#song-record-status').textContent
+        })`);
+        throw Error(error.message + ': ' + details);
+    });
+    await trackerKeys('keyUp', 'w', 'KeyW', 87);
+    await evalJs(`document.querySelector('#stop-btn').click(); document.querySelector('#song-record-apply').click();`);
+    await until(() => evalJs('document.querySelector("#song-record-status").textContent.startsWith("Added")'),
+        'The recording did not apply to the shared callback');
+    console.log('Chrome verified blank overlap editing, visible keyboard focus, and recording into the chosen call.');
 
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?recording-test' });
     await until(() => evalJs('window.musicPlayAttached'), 'The editor did not initialize for recording');
@@ -662,7 +732,7 @@ try {
 
     await evalJs('document.querySelector("#tab-instruments").click(); document.querySelector("#song-instrument-copy").click()');
     assert.match((await saved()).slice(0, 1100), /const glassLead_copy = Oscillator/);
-    assert.match((await saved()).slice(0, 1500), /melody\(glassLead_copy\) 0/);
+    assert.match(await saved(), /track melody\(\)\s*\{\s*track\.instrument = glassLead_copy/);
     await evalJs('document.querySelector("#song-undo").click()');
     await until(() => evalJs(`!document.querySelector('#song-effect-fields').disabled && !localStorage.getItem(${storageKey}).includes('glassLead_copy')`), 'Undo did not restore the shared lead');
     await evalJs(`(() => {
@@ -713,7 +783,7 @@ try {
     assert.match(await evalJs('document.querySelector(".piano-roll-note[data-code-cursor]")?.getAttribute("aria-label")'), /F4, beat 9.5/);
     assert.equal(await evalJs('document.querySelector("#song-seek").value'), seekBeforeCaret);
     await evalJs(`const mode = document.querySelector('#song-view'); mode.value = 'tracker'; mode.dispatchEvent(new Event('change'));`);
-    assert.match(await evalJs('document.querySelector("#tracker-grid td[data-code-cursor]")?.getAttribute("aria-label")'), /Beat 9.5, glassLead, F4/);
+    assert.match(await evalJs('document.querySelector("#tracker-grid td[data-code-cursor]")?.getAttribute("aria-label")'), /Beat 9.5, glassLead \/ melody\(\), call starts at beat 9, F4/);
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 });
