@@ -9,15 +9,33 @@ export const modernExamples = [
 track.beatsPerMinute = 104;
 song.chorusMix = 0.09;
 song.roomMix = 0.055;
+library("Rhythm", "./songwalker-rhythm/v1/index.json", "abd7259e213cccb91aa8619312de687db4b650286a9d6bbb7f034ef75b518a73");
+const drums = loadPreset("Rhythm/Rhythm Kit");
+drums.noteNames = {
+    kick: { voiceId: "kick", note: "C2" },
+    snare: { voiceId: "snare", note: "D2" },
+    hat: { voiceId: "hat.closed", note: "F#2" },
+};
 const bass = loadPreset("ModernEssentials/Round Sub");
 const keys = loadPreset("ModernEssentials/Wide Poly");
 const pluck = loadPreset("ModernEssentials/Glass Pluck");
 section() 4;
 section() 4;
-track section() { bassPart(); chords(); detail(); }
+track section() { bassPart(); chords(); detail(); percussion(); }
 track bassPart() { track.instrument = bass; A2*67@0.8 1 E2*63@0.6 1 G2*63@0.8 1 D2*61@0.7 1 }
 track chords() { track.instrument = keys; C4*45@1.7 E4*42@1.7 2 D4*45@1.7 F4*42@1.7 2 }
 track detail() { track.instrument = pluck; 0.5 E5*52@0.34 1.5 C5*45@0.3 1 G4*49@0.6 1 }
+track percussion() {
+    track.instrument = drums;
+    kick*74@0.25 hat*38@0.1 0.5
+    hat*43@0.1 0.5
+    snare*62@0.2 hat*35@0.1 0.5
+    hat*47@0.1 0.5
+    kick*68@0.25 hat*39@0.1 0.5
+    kick*48@0.2 0.5
+    snare*64@0.2 hat*38@0.1 0.5
+    hat*44@0.1 0.5
+}
 `],
     ['additive-keys', 'Additive Keys', `
 track.beatsPerMinute = 96;
@@ -110,5 +128,5 @@ export async function addModernEssentials(assets, directory) {
             `library(${[alias, url, digest].map(value => JSON.stringify(value)).join(', ')});\n` + source.trim() + '\n';
         assets.set(`songs/${slug}.sw`, ['text/plain; charset=utf-8', Buffer.from(song)]);
     }
-    return { alias, url, digest, presets, mixes, archives: modernExamples.map(([name]) => [name, base + '/']) };
+    return { alias, url, digest, presets, mixes };
 }

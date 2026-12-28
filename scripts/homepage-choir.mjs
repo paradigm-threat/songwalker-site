@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
+import { externalAudio } from './release-sample-catalog.mjs';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const json = value => Buffer.from(JSON.stringify(value));
@@ -162,29 +163,78 @@ export function homepageExamples() {
     return { source, assets };
 }
 
-export async function homepageExamplesPlugin({ assets }, sdkDirectory, buildPackage, extraArchives = []) {
-    const compiled = new Map();
-    {
-        const sdk = await import(/* @vite-ignore */ pathToFileURL(resolve(sdkDirectory, 'index.js')).href);
-        sdk.initSync({ module: readFileSync(resolve(sdkDirectory, 'wasm/songwalker_core_bg.wasm')) });
-        const archives = [['first-groove', 'songwalker-drums/'], ['sleep-choir', 'songwalker-samples/'], ...extraArchives];
-        for (const [name] of buildPackage ? archives : []) {
-            const document = new sdk.SongDocument(assets.get(`songs/${name}.sw`)[1].toString('utf8'));
-            try { compiled.set(`songs/${name}.score.json`, document.package_bytes()); }
-            finally { document.free(); }
+const archiveOrigin = 'https://songwalker-archive.invalid/';
+
+function assetPath(reference, base = archiveOrigin) {
+    const url = new URL(reference, base);
+    if (typeof reference !== 'string' || /^[a-z][a-z0-9+.-]*:|^\//i.test(reference)
+        || url.origin !== new URL(archiveOrigin).origin || url.search || url.hash) {
+        throw Error('Example assets require a relative archive path: ' + reference);
+    }
+    return url.pathname.slice(1);
+}
+
+function packExampleAssets(builder, song, assets) {
+    const added = new Set();
+    function embedded(path, sha) {
+        const data = assets.get(path)?.[1];
+        if (!data || typeof sha !== 'string' || digest(data) !== sha.toLowerCase()) {
+            throw Error('Missing or invalid embedded asset ' + path);
         }
-        for (const [name, directory] of archives) {
-            const builder = new sdk.SongArchiveBuilder(`${name}.sw`);
-            try {
-                builder.append(`${name}.sw`, assets.get(`songs/${name}.sw`)[1]);
-                for (const [path, [, data]] of assets) {
-                    if (path.startsWith(directory)) builder.append(path, data, `./${path}`);
-                }
-                const archive = builder.finish();
-                assets.set(`songs/${name}.swa`, ['application/octet-stream', archive]);
-            } finally {
-                builder.free();
+        if (!added.has(path)) {
+            builder.append(path, data, './' + path);
+            added.add(path);
+        }
+        return data;
+    }
+    const libraries = new Map(song.libraries.map(library => [library.alias, library]));
+    for (const ref of song.required_presets) {
+        const split = ref.indexOf('/');
+        const library = split > 0 && libraries.get(ref.slice(0, split));
+        if (!library) throw Error('No pinned library for ' + ref);
+        const indexPath = assetPath(library.index);
+        const index = JSON.parse(embedded(indexPath, library.sha256));
+        const entry = index.entries.find(entry => entry.type === 'preset' && entry.name === ref.slice(split + 1));
+        if (!entry) throw Error('No indexed preset for ' + ref);
+        const indexUrl = new URL(indexPath, archiveOrigin);
+        const presetPath = assetPath(entry.path, indexUrl);
+        const root = indexPath.slice(0, indexPath.lastIndexOf('/') + 1);
+        if (!presetPath.startsWith(root)) throw Error('Preset escapes its library: ' + ref);
+        const preset = JSON.parse(embedded(presetPath, index.integrity[entry.path]));
+        for (const sample of externalAudio(preset.node ?? preset.graph)) {
+            const path = assetPath(sample.path ?? sample.url, new URL(presetPath, archiveOrigin));
+            if (!path.startsWith(root) || index.integrity[path.slice(root.length)] !== sample.sha256) {
+                throw Error('Sample is missing from the pinned index: ' + path);
             }
+            embedded(path, sample.sha256);
+        }
+    }
+}
+
+export async function homepageExamplesPlugin({ assets }, sdkDirectory, buildPackage, slugs = ['first-groove', 'sleep-choir']) {
+    const compiled = new Map();
+    const sdk = await import(/* @vite-ignore */ pathToFileURL(resolve(sdkDirectory, 'index.js')).href);
+    sdk.initSync({ module: readFileSync(resolve(sdkDirectory, 'wasm/songwalker_core_bg.wasm')) });
+    for (const slug of slugs) {
+        const name = `${slug}.sw`;
+        const source = assets.get(`songs/${name}`)?.[1];
+        if (!source) throw Error('Missing source for example ' + slug);
+        let document;
+        try { document = new sdk.SongDocument(source.toString('utf8')); }
+        catch (error) { throw Error(`Cannot read example ${slug}: ${error}`, { cause: error }); }
+        const builder = new sdk.SongArchiveBuilder(name);
+        try {
+            builder.append(name, source);
+            packExampleAssets(builder, document.inspection(), assets);
+            const archive = builder.finish();
+            if (archive.length >= sdk.SONG_ARCHIVE_LIMIT) throw Error('Example archive exceeds 5 MB');
+            assets.set(`songs/${slug}.swa`, ['application/octet-stream', archive]);
+            if (buildPackage) compiled.set(`songs/${slug}.score.json`, document.package_bytes());
+        } catch (error) {
+            throw Error(`Cannot package ${slug}: ${error.message}`, { cause: error });
+        } finally {
+            builder.free();
+            document.free();
         }
     }
     return {
@@ -193,7 +243,7 @@ export async function homepageExamplesPlugin({ assets }, sdkDirectory, buildPack
             server.middlewares.use((request, response, next) => {
                 const path = new URL(request.url, 'http://localhost').pathname.slice(1);
                 const asset = assets.get(path);
-                if (!asset) return next();
+                if (!asset || path.endsWith('.sw')) return next();
                 const [type, bytes] = asset;
                 response.setHeader('Content-Type', type);
                 response.end(bytes);
@@ -201,7 +251,9 @@ export async function homepageExamplesPlugin({ assets }, sdkDirectory, buildPack
         },
         generateBundle() {
             for (const [fileName, source] of compiled) this.emitFile({ type: 'asset', fileName, source });
-            for (const [fileName, [, source]] of assets) this.emitFile({ type: 'asset', fileName, source });
+            for (const [fileName, [, source]] of assets) {
+                if (!fileName.endsWith('.sw')) this.emitFile({ type: 'asset', fileName, source });
+            }
         },
     };
 }

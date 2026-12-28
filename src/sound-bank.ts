@@ -7,7 +7,6 @@ export type SoundBank = {
     digest: string;
     presets: { name: string; description: string; tags: string[] }[];
     mixes: { name: string; settings: Partial<Record<EffectKey, number>> }[];
-    archives: string[];
 };
 
 export function factoryLibrary(bank: SoundBank): SampleLibrary {
