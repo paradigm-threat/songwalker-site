@@ -371,6 +371,13 @@
     </header>
 
     <main id="song-editor">
+    <div class="workspace-tabs" role="tablist" aria-label="Workspace">
+        <button type="button" role="tab" id="tab-editor" aria-controls="panel-editor" aria-selected="true">Editor</button>
+        <button type="button" role="tab" id="tab-library" aria-controls="panel-library" aria-selected="false" tabindex="-1">Song Library</button>
+        <button type="button" role="tab" id="tab-saved" aria-controls="panel-saved" aria-selected="false" tabindex="-1">Saved Songs</button>
+        <button type="button" role="tab" id="tab-instruments" aria-controls="panel-instruments" aria-selected="false" tabindex="-1">Instruments and Effects</button>
+        <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
+    </div>
     <div class="toolbar">
         <button id="play-btn" class="primary" title="Play song (Ctrl+Enter)">Play song</button>
         <button id="pause-btn" type="button" disabled>Pause</button>
@@ -385,13 +392,6 @@
         <button id="song-record-apply" type="button" hidden>Apply recording to shared function</button>
         <button id="song-record-destination" type="button" hidden>Use selected track</button>
         <button id="song-record-discard" type="button" hidden>Discard recording</button>
-    </div>
-    <div class="workspace-tabs" role="tablist" aria-label="Workspace">
-        <button type="button" role="tab" id="tab-editor" aria-controls="panel-editor" aria-selected="true">Editor</button>
-        <button type="button" role="tab" id="tab-library" aria-controls="panel-library" aria-selected="false" tabindex="-1">Song Library</button>
-        <button type="button" role="tab" id="tab-saved" aria-controls="panel-saved" aria-selected="false" tabindex="-1">Saved Songs</button>
-        <button type="button" role="tab" id="tab-instruments" aria-controls="panel-instruments" aria-selected="false" tabindex="-1">Instruments and Effects</button>
-        <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
     </div>
     <div id="song-preset-host"></div>
     <section class="workspace-panel" id="panel-library" role="tabpanel" aria-labelledby="tab-library" hidden>
