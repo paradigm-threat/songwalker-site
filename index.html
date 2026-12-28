@@ -203,196 +203,6 @@
             position: relative;
         }
 
-        /* --- Piano Keyboard Styles --- */
-        .piano-container {
-            background: #11111b;
-            border-top: 1px solid var(--border);
-            height: 100px;
-            width: 100%;
-            overflow-x: auto;
-            overflow-y: hidden;
-            user-select: none;
-            position: relative;
-            scrollbar-width: thin;
-            scrollbar-color: var(--border) transparent;
-        }
-
-        .piano-keys {
-            display: flex;
-            height: 100%;
-            padding: 0 1rem;
-            min-width: fit-content;
-        }
-
-        .piano-key {
-            position: relative;
-            flex-shrink: 0;
-            width: 32px;
-            height: 100%;
-            background: #e6e9ef;
-            border: 1px solid #313244;
-            border-bottom-left-radius: 4px;
-            border-bottom-right-radius: 4px;
-            cursor: pointer;
-            z-index: 1;
-        }
-
-        .piano-key.black {
-            width: 20px;
-            height: 60%;
-            background: #11111b;
-            margin-left: -10px;
-            margin-right: -10px;
-            z-index: 2;
-        }
-
-        .piano-key:hover {
-            background: #b4befe;
-        }
-
-        .piano-key.black:hover {
-            background: #45475a;
-        }
-
-        .piano-key.active {
-            background: var(--accent) !important;
-        }
-
-        .piano-key.black.active {
-            background: var(--accent) !important;
-        }
-
-        .piano-label {
-            position: absolute;
-            bottom: 4px;
-            left: 0;
-            right: 0;
-            text-align: center;
-            font-size: 9px;
-            color: #11111b;
-            font-weight: bold;
-            pointer-events: none;
-        }
-
-        .piano-key.black .piano-label {
-            color: #cdd6f4;
-        }
-
-        .editor-main {
-            flex: 1;
-            display: flex;
-            flex-direction: row;
-            min-height: 0;
-            overflow: hidden;
-        }
-
-        #editor-container {
-            flex: 1;
-            min-width: 0;
-            min-height: 0;
-        }
-
-        /* ── Right-side visualizer panel ─────────────── */
-        .viz-panel {
-            width: 180px;
-            min-width: 120px;
-            display: flex;
-            flex-direction: column;
-            border-left: 1px solid var(--border);
-            background: var(--surface);
-            gap: 0;
-            overflow: hidden;
-        }
-
-        .viz-section {
-            display: flex;
-            flex-direction: column;
-            padding: 0.5rem;
-            border-bottom: 1px solid var(--border);
-        }
-
-        .viz-section:last-child {
-            border-bottom: none;
-            flex: 1;
-            min-height: 0;
-        }
-
-        .viz-label {
-            font-size: 0.65rem;
-            font-family: var(--font-mono);
-            color: var(--subtext);
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            margin-bottom: 0.35rem;
-        }
-
-        /* Peak meter */
-        .peak-meter {
-            display: flex;
-            align-items: flex-end;
-            gap: 2px;
-            height: 80px;
-            background: var(--overlay);
-            border-radius: 3px;
-            padding: 4px;
-            position: relative;
-        }
-
-        .peak-bar-track {
-            flex: 1;
-            height: 100%;
-            display: flex;
-            align-items: flex-end;
-            position: relative;
-        }
-
-        .peak-bar {
-            width: 100%;
-            background: var(--green);
-            border-radius: 1px;
-            transition: height 0.05s linear;
-            min-height: 1px;
-        }
-
-        .peak-bar.hot {
-            background: var(--peach);
-        }
-
-        .peak-bar.clip {
-            background: var(--red);
-        }
-
-        .peak-value {
-            font-size: 0.65rem;
-            font-family: var(--font-mono);
-            color: var(--subtext);
-            text-align: center;
-            margin-top: 0.25rem;
-        }
-
-        /* Waveform display */
-        .waveform-container {
-            flex: 1;
-            min-height: 0;
-            position: relative;
-        }
-
-        #waveform-canvas {
-            width: 100%;
-            height: 100%;
-            display: block;
-            border-radius: 3px;
-        }
-
-        /* Spectrum display */
-        #spectrum-canvas {
-            width: 100%;
-            height: 60px;
-            display: block;
-            border-radius: 3px;
-            background: var(--overlay);
-        }
-
         /* ── Editor Status Bar ─────────────────────── */
         .editor-statusbar {
             display: flex;
@@ -540,16 +350,12 @@
             .separator {
                 display: none;
             }
-
-            .viz-panel {
-                display: none;
-            }
         }
     </style>
-  <script type="module" crossorigin src="/assets/main-B8G9vQ43.js"></script>
+  <script type="module" crossorigin src="/assets/main-D_jVGLKt.js"></script>
   <link rel="modulepreload" crossorigin href="/assets/monaco-editor-cmCfzw9_.js">
   <link rel="stylesheet" crossorigin href="/assets/monaco-editor-lE0XZrts.css">
-  <link rel="stylesheet" crossorigin href="/assets/main-Br8aoCp4.css">
+  <link rel="stylesheet" crossorigin href="/assets/main-DvNNvTzV.css">
 </head>
 
 <body>
@@ -569,6 +375,27 @@
         <button id="play-btn" class="primary" title="Play song (Ctrl+Enter)">Play song</button>
         <button id="pause-btn" type="button" disabled>Pause</button>
         <button id="stop-btn" type="button">Stop</button>
+        <button id="song-record" type="button" aria-pressed="false">Record</button>
+        <button id="song-code-toggle" type="button" hidden aria-controls="song-code song-visual">Show Code</button>
+        <label class="song-seek-label">Position <input id="song-seek" type="range" min="0" max="1" value="0" step="0.25" disabled></label>
+        <button id="song-play-from" type="button" disabled>Play from here</button>
+        <label class="song-volume-label">Volume <input id="song-volume" type="range" min="0" max="100" value="100"></label>
+        <span id="status">Ready</span>
+        <span id="song-record-status" role="status"></span>
+        <button id="song-record-apply" type="button" hidden>Apply recording to shared function</button>
+        <button id="song-record-destination" type="button" hidden>Use selected track</button>
+        <button id="song-record-discard" type="button" hidden>Discard recording</button>
+    </div>
+    <div class="workspace-tabs" role="tablist" aria-label="Workspace">
+        <button type="button" role="tab" id="tab-editor" aria-controls="panel-editor" aria-selected="true">Editor</button>
+        <button type="button" role="tab" id="tab-library" aria-controls="panel-library" aria-selected="false" tabindex="-1">Song Library</button>
+        <button type="button" role="tab" id="tab-saved" aria-controls="panel-saved" aria-selected="false" tabindex="-1">Saved Songs</button>
+        <button type="button" role="tab" id="tab-instruments" aria-controls="panel-instruments" aria-selected="false" tabindex="-1">Instruments and Effects</button>
+        <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
+    </div>
+    <div id="song-preset-host"></div>
+    <section class="workspace-panel" id="panel-library" role="tabpanel" aria-labelledby="tab-library" hidden>
+        <div class="roll-tools">
         <button id="new-btn" type="button">New Song</button>
         <select id="song-select" aria-label="Load an example song">
             <option value="">— Examples —</option>
@@ -587,21 +414,28 @@
             <option value="432hz-meditation">432 Hz Meditation</option>
             <option value="composite-demo">Composite Demo</option>
         </select>
-        <button id="song-code-toggle" type="button" hidden aria-controls="song-code song-visual">Show Code</button>
-        <label class="song-seek-label">Position <input id="song-seek" type="range" min="0" max="1" value="0" step="0.25" disabled></label>
-        <button id="song-play-from" type="button" disabled>Play from here</button>
-        <span id="status">Ready</span>
-    </div>
-    <div class="workspace-drawers">
-        <details class="song-library song-tools" id="song-tools">
-            <summary>Tools and settings</summary>
-            <div class="roll-tools">
                 <button id="open-btn" type="button">Open .sw or .swa</button>
                 <button id="save-btn" type="button">Export .sw</button>
                 <button id="song-migrate-file" type="button" aria-describedby="song-migrate-status">Convert legacy song</button>
                 <button id="export-btn" type="button">Export WAV</button>
                 <button id="preset-btn" type="button">Presets</button>
-                <button id="fullscreen-btn" type="button">Fullscreen</button>
+                <button id="song-migrate-open" type="button" hidden>Open converted copy</button>
+                <button id="song-migrate-download" type="button" hidden>Download converted copy</button>
+                <span id="song-migrate-status" role="status"></span>
+        </div>
+    </section>
+    <section class="workspace-panel" id="panel-saved" role="tabpanel" aria-labelledby="tab-saved" hidden>
+        <div class="roll-tools">
+            <label>Song name <input id="song-project-name" maxlength="80" placeholder="Untitled song"></label>
+            <button id="song-project-save" type="button">Save to My Songs</button>
+            <label>Saved song <select id="song-projects"></select></label>
+            <button id="song-project-open" type="button" disabled>Open saved song</button>
+            <p id="song-project-status" role="status"></p>
+        </div>
+    </section>
+    <section class="workspace-panel" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+        <div class="roll-tools">
+            <button id="fullscreen-btn" type="button">Fullscreen</button>
                 <label>Missing samples
                     <select id="sample-fallback">
                         <option value="tone">Quiet fallback tone</option>
@@ -615,27 +449,24 @@
                         <option value="quieter">Quieter backing</option>
                     </select>
                 </label>
-                <button id="song-migrate-open" type="button" hidden>Open converted copy</button>
-                <button id="song-migrate-download" type="button" hidden>Download converted copy</button>
-                <span id="song-migrate-status" role="status"></span>
-            </div>
-        </details>
-    <details class="song-library" id="song-library">
-        <summary>My Songs</summary>
-        <div class="roll-tools">
-            <label>Song name <input id="song-project-name" maxlength="80" placeholder="Untitled song"></label>
-            <button id="song-project-save" type="button">Save to My Songs</button>
-            <label>Saved song <select id="song-projects"></select></label>
-            <button id="song-project-open" type="button" disabled>Open saved song</button>
-            <p id="song-project-status" role="status"></p>
+                <label id="song-panel-width-label" hidden>Song panel width
+                    <input id="song-panel-width" type="range" min="30" max="70" value="56">
+                </label>
+            <label>Tracker shortcuts
+                <select id="tracker-profile">
+                    <option value="openmpt">ModPlug / OpenMPT</option>
+                    <option value="impulse">Impulse Tracker</option>
+                </select>
+            </label>
+            <button id="song-midi-connect" type="button">Connect MIDI</button>
+            <label>MIDI input <select id="song-midi-input" disabled><option value="">Computer keys</option></select></label>
+            <span id="song-midi-status" role="status"></span>
+            <label><input type="checkbox" id="song-record-countin"> One-bar count-in</label>
+            <label><input type="checkbox" id="song-record-quantize"> Quantize recorded note starts</label>
         </div>
-    </details>
-    <details class="song-library">
-        <summary>Mute instruments</summary>
-        <div id="song-monitor-instruments" class="roll-tools" role="group" aria-label="Instrument mutes"></div>
-    </details>
-    </div>
-    <div class="editor-wrapper">
+        <div id="tracker-shortcuts" class="shortcut-reference"></div>
+    </section>
+    <div class="editor-wrapper" id="panel-editor" role="tabpanel" aria-labelledby="tab-editor">
         <div id="song-workspace" class="song-workspace">
             <section id="song-visual" aria-labelledby="song-visual-title">
                 <div class="workspace-heading">
@@ -645,14 +476,16 @@
                             <option value="piano">Piano Roll</option>
                             <option value="arrange">Arrange</option>
                             <option value="tracker">Tracker</option>
+                            <option value="events">Event List</option>
                         </select>
                     </label>
-                    <label>Phrase <select id="song-track"><option value="*">All phrases</option></select></label>
-                    <button id="song-new-phrase" type="button">Add phrase</button>
+                    <label>Track function <select id="song-track"><option value="*">All tracks</option></select></label>
+                    <button id="song-new-phrase" type="button">Add track</button>
                 </div>
                 <div class="roll-tools">
                     <button id="song-prev" type="button" aria-label="Previous eight beats">←</button>
                     <span id="song-page-label">Beats 1–8</span>
+                    <label><input id="song-follow" type="checkbox" checked> Follow playback</label>
                     <button id="song-next" type="button" aria-label="Next eight beats">→</button>
                     <button id="song-lower" type="button" aria-label="Lower octave">Octave −</button>
                     <button id="song-higher" type="button" aria-label="Higher octave">Octave +</button>
@@ -661,7 +494,18 @@
                     <div id="song-ruler" class="song-ruler" aria-hidden="true"></div>
                     <div id="song-grid" class="song-grid"></div>
                 </div>
-                <div id="song-tracker" class="song-tracker" hidden>
+                <div id="song-tracker" hidden>
+                    <div class="roll-tools">
+                        <button id="tracker-edit" type="button" aria-pressed="false">Step entry</button>
+                        <label>Octave <input id="tracker-octave" type="number" min="0" max="8" value="4"></label>
+                        <label>Step <input id="tracker-step" type="number" min="0" max="16" value="1"></label>
+                        <label>Rows per beat <select id="tracker-resolution"><option>4</option><option>8</option><option>12</option><option>16</option></select></label>
+                    </div>
+                    <div class="song-tracker" id="tracker-scroll">
+                        <table id="tracker-grid" role="grid" aria-label="Song Tracker" aria-multiselectable="true"></table>
+                    </div>
+                </div>
+                <div id="song-events" class="song-tracker" hidden>
                     <table>
                         <caption>Notes in the visible beat range</caption>
                         <thead><tr><th scope="col">Beat</th><th scope="col">Note</th><th scope="col">Length</th><th scope="col">Velocity</th><th scope="col">Phrase</th></tr></thead>
@@ -671,11 +515,12 @@
                 <div id="song-arrange" hidden>
                     <div class="song-arrange" role="region" aria-label="Track timeline" tabindex="0">
                         <div id="song-arrange-ruler" class="arrange-row arrange-ruler" aria-hidden="true"></div>
-                        <ul class="arrange-lanes" aria-label="Placed phrases"></ul>
+                        <ul class="arrange-lanes" aria-label="Track calls"></ul>
                     </div>
                     <div class="roll-tools">
                         <button id="song-clip-notes" type="button" disabled>Open notes</button>
                         <button id="song-clip-instrument" type="button" disabled>Edit instrument</button>
+                        <button id="song-copy-call" type="button" disabled>Copy call</button>
                         <button id="song-clip-source" type="button" disabled>Go to track call</button>
                         <button id="song-clip-earlier" type="button" disabled>Move phrase earlier</button>
                         <button id="song-clip-later" type="button" disabled>Move phrase later</button>
@@ -706,16 +551,41 @@
                     <button id="song-note-apply" type="button">Apply note edit</button>
                     <button id="song-note-delete" type="button">Delete note</button>
                 </fieldset>
-                <details class="capture-tools">
-                    <summary>Capture a passage</summary>
-                    <div class="roll-tools">
-                        <label>From beat <input id="song-capture-start" type="number" min="1" step="any" value="1" required></label>
-                        <label>To beat <input id="song-capture-end" type="number" min="1" step="any" value="9" required></label>
-                        <button id="song-capture" type="button">Make Editable Copy</button>
+                <p id="song-edit-status" role="status"></p>
+            </section>
+            <div id="song-panel-divider" class="song-panel-divider" hidden tabindex="0"
+                role="separator" aria-orientation="vertical" aria-labelledby="song-visual-title"
+                aria-controls="song-visual" aria-valuemin="30" aria-valuemax="70" aria-valuenow="56"></div>
+            <section id="song-code" aria-labelledby="song-code-title">
+                <div class="workspace-heading">
+                    <h2 id="song-code-title">Code</h2>
+                    <button id="song-fold-settings" type="button">Fold configuration</button>
+                    <button id="song-expand-settings" type="button">Expand configuration</button>
+                </div>
+                <div class="song-code-surface">
+                    <div id="editor-container"></div>
+                    <div id="song-code-preview" class="song-code-preview" hidden aria-hidden="true">
+                        <span>Move preview</span>
+                        <pre></pre>
                     </div>
-                </details>
-                <details id="song-sound-panel" class="capture-tools song-sound-panel">
-                    <summary>Instrument and effects</summary>
+                </div>
+            </section>
+        </div>
+        <div class="editor-statusbar">
+            <div class="status-left">
+                <span id="status-errors" class="status-errors" role="alert"></span>
+                <span id="status-warnings" class="status-warnings" role="status"></span>
+            </div>
+            <span class="spacer"></span>
+            <div class="status-right">
+                <span id="status-version">loading…</span>
+            </div>
+        </div>
+    </div>
+
+    <section id="panel-instruments" class="workspace-panel" role="tabpanel" aria-labelledby="tab-instruments" hidden>
+        <div id="song-sound-panel" class="song-sound-panel">
+            <div id="song-monitor-instruments" class="roll-tools" role="group" aria-label="Instrument mutes"></div>
                     <fieldset id="song-instrument-fields" class="roll-tools note-edit-tools">
                         <legend>Instrument</legend>
                         <p id="song-instrument-status"></p>
@@ -756,70 +626,8 @@
                         <legend>Song effects</legend>
                         <div id="song-effect-controls" class="sound-controls"></div>
                     </fieldset>
-                </details>
-                <p id="song-edit-status" role="status"></p>
-            </section>
-            <section id="song-code" aria-labelledby="song-code-title">
-                <div class="workspace-heading">
-                    <h2 id="song-code-title">Code</h2>
-                    <button id="song-fold-settings" type="button">Fold configuration</button>
-                    <button id="song-expand-settings" type="button">Expand configuration</button>
-                </div>
-                <div class="song-code-surface">
-                    <div id="editor-container"></div>
-                    <div id="song-code-preview" class="song-code-preview" hidden aria-hidden="true">
-                        <span>Move preview</span>
-                        <pre></pre>
-                    </div>
-                </div>
-            </section>
         </div>
-        <details class="output-panel">
-            <summary>Keyboard and audio meters</summary>
-            <div class="viz-panel">
-                <div class="viz-section">
-                    <div class="viz-label">Peak</div>
-                    <div class="peak-meter">
-                        <div class="peak-bar-track">
-                            <div id="peak-bar-l" class="peak-bar" style="height: 1px;"></div>
-                        </div>
-                        <div class="peak-bar-track">
-                            <div id="peak-bar-r" class="peak-bar" style="height: 1px;"></div>
-                        </div>
-                    </div>
-                    <div id="peak-value" class="peak-value">-∞ dB</div>
-                </div>
-                <div class="viz-section">
-                    <div class="viz-label">Spectrum</div>
-                    <canvas id="spectrum-canvas"></canvas>
-                </div>
-                <div class="viz-section">
-                    <div class="viz-label">Output</div>
-                    <div class="waveform-container">
-                        <canvas id="waveform-canvas"></canvas>
-                    </div>
-                </div>
-            </div>
-        <!-- Piano Keyboard -->
-        <div id="piano" class="piano-container">
-            <div id="piano-keys" class="piano-keys">
-                <!-- Keys generated via JS -->
-            </div>
-        </div>
-
-        </details>
-        <div class="editor-statusbar">
-            <div class="status-left">
-                <span id="status-errors" class="status-errors" role="alert"></span>
-                <span id="status-warnings" class="status-warnings" role="status"></span>
-            </div>
-            <span class="spacer"></span>
-            <div class="status-right">
-                <span id="status-version">loading…</span>
-            </div>
-        </div>
-    </div>
-
+    </section>
     </main>
 
     <div class="footer">
