@@ -891,3 +891,19 @@ test('the explicit kit version update preserves alias text and pins the new trig
     ]);
     assert.deepEqual(after.kit_bindings, [{preset:'New/Workshop',voice_id:'kick.main',midi:38}]);
 });
+
+test('duplicating an inline voice preserves harmonics, filters and modulation', () => {
+    const source = `phrase();
+track phrase() {
+    track.instrument = Oscillator({type: 'additive', partials: [1, 0.4], brightness: 0.8,
+        lowpass: 1500, highpass: 30, tremoloRate: 0.75, tremoloDepth: 0.12,
+        vibratoDepth: 16, filterMotion: 0.6});
+    A4@1 1
+}`;
+    const original = inspect_song(source);
+    const notes = plottedNotes(original);
+    const sounds = new SoundSource(source, original, notes);
+    const copied = applyEdits(source, sounds.duplicate(sounds.binding(notes[0])));
+    assert.match(copied, /track.instrument = instrument_copy;/);
+    assert.deepEqual(plottedNotes(inspect_song(copied))[0].instrument, notes[0].instrument);
+});

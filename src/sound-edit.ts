@@ -1,6 +1,6 @@
 import type { KitAlias, SampleLibrary } from 'songwalker-js';
 import {
-    pitchSpan, plottedNotes, sourceOffsets, tracksOf, type Assignment, type Call, type Declaration, type Edit,
+    instrumentSource, pitchSpan, plottedNotes, sourceOffsets, tracksOf, type Assignment, type Call, type Declaration, type Edit,
     type Expression, type Inspection, type Instrument, type PlottedNote, type Span, type Statement,
 } from './song-edit.ts';
 
@@ -452,9 +452,7 @@ export class SoundSource {
         const at = declaration ? this.range(declaration).start : this.timingHeaderEnd();
         let text = binding.resolved && this.source.slice(binding.resolved.range.start, binding.resolved.range.end);
         if (!declaration || text === undefined) {
-            const { waveform, preset_ref, attack, decay, sustain, release, detune, mixer } = binding.config;
-            text = preset_ref ? `loadPreset(${JSON.stringify(preset_ref)})`
-                : `Oscillator(${JSON.stringify({ type: waveform, attack, decay, sustain, release, detune, mixer })})`;
+            text = instrumentSource(binding.config);
         }
         const aliases = this.kitAliases(binding);
         const noteMap = Object.keys(aliases).length ? name + '.noteNames = ' + this.noteMapValue(aliases) + ';\n' : '';

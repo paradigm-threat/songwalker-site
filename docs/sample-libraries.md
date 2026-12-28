@@ -62,3 +62,5 @@ In Sounds, filter the bank by family, preview at a quieter level, and apply the 
 For an editable native additive oscillator, give `Oscillator` the type `'additive'` and one to sixteen consecutive partial gains between 0 and 1. The first gain is the fundamental. Use a zero to leave out a harmonic. Brightness progressively attenuates higher partials. Songwalker normalizes the partial gains for headroom, fades high partials before Nyquist, and processes the same oscillator in live playback, seek, and export.
 
 `lowpass` and `highpass` are optional oscillator cutoffs in Hz. `tremoloRate` and `tremoloDepth` shape amplitude with a slow oscillator. Add `song.delayBeats` and `song.delayFeedback` at beat zero to adjust the song delay. Its beat length uses the song tempo, with a two-second maximum. Older songs keep their existing delay timing.
+
+Use `vibratoDepth` for peak pitch movement in cents (0 to 100). Use `filterMotion` for peak low-pass cutoff movement in octaves (0 to 2) and set `lowpass` to the cutoff in Hz. Both use `tremoloRate` as their modulation rate. You can set these properties directly in Code.
