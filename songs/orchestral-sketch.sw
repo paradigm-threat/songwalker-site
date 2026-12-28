@@ -13,16 +13,16 @@ track strings_part() {
     track.noteLength = 1/2
 
     // Majestic opening
-    [C3, G3, E4] /1
-    [D3, A3, F4] /1
-    [E3, B3, G4] /2  [D3, A3, F4] /2
-    [C3, G3, E4] /1
+    C3 0 G3 0 E4 /1
+    D3 0 A3 0 F4 /1
+    E3 0 B3 0 G4 /2  D3 0 A3 0 F4 /2
+    C3 0 G3 0 E4 /1
 
     // Rising passage
-    [F3, C4, A4] /1
-    [G3, D4, B4] /1
-    [A3, E4, C5] /2  [G3, D4, B4] /2
-    [C3, G3, C4, E4] /2
+    F3 0 C4 0 A4 /1
+    G3 0 D4 0 B4 /1
+    A3 0 E4 0 C5 /2  G3 0 D4 0 B4 /2
+    C3 0 G3 0 C4 0 E4 /2
 }
 
 track brass_part() {

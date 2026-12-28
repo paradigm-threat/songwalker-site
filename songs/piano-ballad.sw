@@ -35,14 +35,14 @@ track chords() {
     track.noteLength = 1
 
     // I - IV - V - I
-    [C3, E3, G3] /1
-    [F3, A3, C4] /1
-    [G3, B3, D4] /1
-    [C3, E3, G3] /1
+    C3 0 E3 0 G3 /1
+    F3 0 A3 0 C4 /1
+    G3 0 B3 0 D4 /1
+    C3 0 E3 0 G3 /1
 
     // vi - IV - V - I
-    [A2, C3, E3] /1
-    [F3, A3, C4] /1
-    [G3, B3, D4] /1
-    [C3, E3, G3] /1
+    A2 0 C3 0 E3 /1
+    F3 0 A3 0 C4 /1
+    G3 0 B3 0 D4 /1
+    C3 0 E3 0 G3 /1
 }

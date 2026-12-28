@@ -29,15 +29,15 @@ track string_bed() {
     track.noteLength = 1
 
     // Sustained harmonies
-    [C3, G3] /2
-    [F3, C4] /2
-    [G3, D4] /2
-    [C3, G3] /2
+    C3 0 G3 /2
+    F3 0 C4 /2
+    G3 0 D4 /2
+    C3 0 G3 /2
 
-    [C3, G3] /2
-    [D3, A3] /2
-    [G2, D3] /2
-    [C3, G3] /2
+    C3 0 G3 /2
+    D3 0 A3 /2
+    G2 0 D3 /2
+    C3 0 G3 /2
 }
 
 track celeste_melody() {
