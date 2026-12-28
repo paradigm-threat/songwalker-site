@@ -1,3 +1,5 @@
+song.timing = "explicit";
+library("FluidR3_GM", "./songwalker-example-catalog/FluidR3_GM/0f9c9fc43ab8d0358c7479b4cd115b2dcfc76c9418eb81ede0b40c250a984409/index.json", "0f9c9fc43ab8d0358c7479b4cd115b2dcfc76c9418eb81ede0b40c250a984409");
 // Latin Groove — Nylon guitar, flute, and percussion
 const guitar = loadPreset("FluidR3_GM/Acoustic Guitar (nylon)")
 const flute = loadPreset("FluidR3_GM/Flute")
@@ -14,14 +16,24 @@ track rhythm_guitar() {
 
     // Bossa-nova style pattern
     for (let i = 0; i < 2; i++) {
-        A3 0 C4 0 E4 /4; 1/8  A3 0 C4 0 E4 /8
-        1/4  D3 0 F3 0 A3 /4
-        D3 0 F3 0 A3 /4; 1/8  D3 0 F3 0 A3 /8
-        1/4  E3 0 G#3 0 B3 /4
+        A3 C4 E4
+        1/4; 1/8  A3 C4 E4
+        1/8
+        1/4  D3 F3 A3
+        1/4
+        D3 F3 A3
+        1/4; 1/8  D3 F3 A3
+        1/8
+        1/4  E3 G#3 B3
+        1/4
 
-        A3 0 C4 0 E4 /4; 1/8  A3 0 C4 0 E4 /8
-        1/4  F3 0 A3 0 C4 /4
-        E3 0 G#3 0 B3 /2; 1/2
+        A3 C4 E4
+        1/4; 1/8  A3 C4 E4
+        1/8
+        1/4  F3 A3 C4
+        1/4
+        E3 G#3 B3
+        1/2; 1/2
     }
 }
 
@@ -30,18 +42,34 @@ track flute_melody() {
     track.noteLength = 1/4
 
     1/2
-    E5 /4  F5 /8  E5 /8
-    D5 /4  C5 /4
-    B4 /2
-
-    A4 /4  B4 /4
-    C5 /4  D5 /4
-    E5 /2
+    E5
+    1/4  F5
+    1/8  E5
+    1/8
+    D5
+    1/4  C5
+    1/4
+    B4
     1/2
 
-    E5 /4  D5 /4
-    C5 /4  B4 /4
-    A4 /1
+    A4
+    1/4  B4
+    1/4
+    C5
+    1/4  D5
+    1/4
+    E5
+    1/2
+    1/2
+
+    E5
+    1/4  D5
+    1/4
+    C5
+    1/4  B4
+    1/4
+    A4
+    1/1
 
     1/1
 }
@@ -51,9 +79,16 @@ track bass_line() {
     track.noteLength = 1/4
 
     for (let i = 0; i < 2; i++) {
-        A2 /2  E2 /2
-        D2 /2  A2 /2
-        A2 /2  C3 /2
-        E2 /1
+        A2
+        1/2  E2
+        1/2
+        D2
+        1/2  A2
+        1/2
+        A2
+        1/2  C3
+        1/2
+        E2
+        1/1
     }
 }

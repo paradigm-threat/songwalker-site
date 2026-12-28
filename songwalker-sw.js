@@ -13,7 +13,7 @@ self.addEventListener('fetch', event => {
     const request = event.request;
     const url = new URL(request.url);
     if (request.method !== 'GET' || url.origin !== location.origin ||
-        !(request.mode === 'navigate' || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/songs/'))) return;
+        !(request.mode === 'navigate' || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/songs/') || url.pathname === '/editor-icons.svg')) return;
     event.respondWith((async () => {
         const cache = await caches.open(cacheName);
         const hit = await cache.match(request);
