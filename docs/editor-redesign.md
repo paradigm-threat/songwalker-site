@@ -86,14 +86,12 @@ Use Kit aliases in Instruments and Effects to import or edit the names that the 
 
 ### Shared Songwalker and SNESology releases
 
-Build the Songwalker site with `npm run build`. Build the SNESology editor with
-`VITE_SITE_VARIANT=snesology npm run build`. Both builds use the SDK revision
-pinned in the lockfile. SNESology keeps its original draft storage key, preset
+For production, set `SONGWALKER_EXAMPLE_CATALOG` to the checked-out, corrected GitLab `songwalker-library` catalog before running `npm run build`. Set `VITE_SITE_VARIANT=snesology` for the SNESology build. The release builds pin the example presets and publish their verified sample assets under `songwalker-example-catalog/`. Publish that directory with the example songs. Both builds use the SDK revision pinned in the lockfile. SNESology keeps its original draft storage key, preset
 catalog, keyboard page, branding assets and chat channel. The SNESology Relay
 release overlays the built editor, its hashed assets, example songs and their
 sample directories, and the editor service worker on the existing park tree.
 
-Run `npm run test:source` and `npm run test:browser` against the production bundle
+Run `npm run test:source` and `SONGWALKER_TEST_PACKAGED_CATALOG=1 npm run test:browser` against the production bundle
 before publishing. For SNESology set `VITE_SITE_VARIANT=snesology` for the browser
 test as well, so it checks the site's draft key and canonical URL. The browser test
 also reports cold editor timing and measures preview and commit for a dense

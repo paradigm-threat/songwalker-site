@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { readFile, readdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { homepageExamples, homepageExamplesPlugin } from '../scripts/homepage-choir.mjs';
+import { addReleaseSampleCatalog } from '../scripts/release-sample-catalog.mjs';
 import { SoundSource } from '../src/sound-edit.ts';
 import { arrangeLanes } from '../src/arrangement.ts';
 import { playbackOptions, trackCalls } from '../src/track-playback.ts';
@@ -22,6 +24,41 @@ const engine = process.env.SONGWALKER_JS_DIST
     : new URL('../node_modules/songwalker-js/dist/index.js', import.meta.url);
 const { inspect_song, initWasm, SongDocument, SongStream, PresetLoader, SongPresetPreparation, openSongArchive } = await import(engine);
 await initWasm({ module_or_path: await readFile(new URL('wasm/songwalker_core_bg.wasm', engine)) });
+
+test('release examples pin only their verified sampler files and reject changed bytes', async t => {
+    const directory = await mkdtemp(join(tmpdir(), 'songwalker-release-catalog-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const songs = join(directory, 'songs');
+    const catalog = join(directory, 'catalog');
+    const library = join(catalog, 'TestKit');
+    await mkdir(songs);
+    await mkdir(library, { recursive: true });
+    const source = 'song.timing = "explicit";\nconst kit = loadPreset("TestKit/Hit");\nbeat();\ntrack beat() { track.instrument = kit; C2 1 }\n';
+    const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+    const wave = homepageExamples().assets.get('songwalker-drums/kick.wav')[1];
+    await writeFile(join(songs, 'example.sw'), source);
+    await writeFile(join(library, 'sample.wav'), wave);
+    await writeFile(join(library, 'index.json'), JSON.stringify({ name: 'TestKit', entries: [
+        { type: 'preset', name: 'Hit', path: 'hit.json' },
+        { type: 'preset', name: 'Unused', path: 'absent.json' },
+    ] }));
+    const preset = JSON.stringify({ name: 'Hit', node: { type: 'sampler', config: { zones: [
+        { audio: { type: 'external', path: 'sample.wav', codec: 'wav', sha256: sha(wave) } },
+    ] } } });
+    await writeFile(join(library, 'hit.json'), preset);
+    const assets = new Map();
+    const sdkDirectory = fileURLToPath(new URL('.', engine));
+    await addReleaseSampleCatalog({ assets }, catalog, songs, sdkDirectory);
+    const sourceOutput = assets.get('songs/example.sw')[1].toString();
+    const [pin] = inspect_song(sourceOutput).libraries;
+    assert.deepEqual(assets.get(pin.index.slice(2).replace('index.json', 'sample.wav'))[1], wave);
+    const index = assets.get(pin.index.slice(2))[1];
+    assert.equal(sha(index), pin.sha256);
+    assert.deepEqual(JSON.parse(index).integrity, { 'hit.json': sha(preset), 'sample.wav': sha(wave) });
+    assert.deepEqual(plottedNotes(inspect_song(sourceOutput)).map(note => [note.time, note.pitch]), [[0, 'C2']]);
+    await writeFile(join(library, 'sample.wav'), 'changed');
+    await assert.rejects(addReleaseSampleCatalog({ assets: new Map() }, catalog, songs, sdkDirectory), /SHA-256 differs/);
+});
 
 function withMove(source, index, action) {
     const document = new SongDocument(source);

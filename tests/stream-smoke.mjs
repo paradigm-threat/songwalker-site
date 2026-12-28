@@ -179,11 +179,14 @@ browserSuite: try {
         'Inline configuration controls were not attached');
     const bass = '[aria-label="Edit roundedBass oscillator"]';
     const disclose = '[aria-label="Source for roundedBass oscillator"]';
-    const rootForConfiguration = (await send('DOM.getDocument')).root.nodeId;
-    const { nodeId: configurationControl } = await send('DOM.querySelector', { nodeId: rootForConfiguration, selector: bass });
-    const { nodes: configurationAX } = await send('Accessibility.getPartialAXTree', { nodeId: configurationControl, fetchRelatives: false });
-    assert.ok(configurationAX.some(node => !node.ignored && node.role?.value === 'button' &&
-        node.name?.value === 'Edit roundedBass oscillator'));
+    await until(async () => {
+        const rootForConfiguration = (await send('DOM.getDocument')).root.nodeId;
+        const { nodeId } = await send('DOM.querySelector', { nodeId: rootForConfiguration, selector: bass });
+        if (!nodeId) return false;
+        const { nodes } = await send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false });
+        return nodes.some(node => !node.ignored && node.role?.value === 'button' &&
+            node.name?.value === 'Edit roundedBass oscillator');
+    }, 'The inline edit button was absent from the accessibility tree');
     const draft = () => evalJs(`localStorage.getItem(${storageKey})`);
     const originalConfiguration = await draft();
     await until(() => evalJs(`document.querySelector(${JSON.stringify(disclose)})?.getAttribute('aria-expanded') === 'false'`),
@@ -1077,7 +1080,7 @@ browserSuite: try {
     await until(() => evalJs(`window.audioChunks.length > ${chunksBefore}`), 'The converted archive did not play offline');
     console.log('Chrome verified keyboard conversion and offline reopening and playback for legacy source and archive copies.');
 
-    if (sampleCatalog) {
+    if (sampleCatalog || process.env.SONGWALKER_TEST_PACKAGED_CATALOG === '1') {
         suppressChoirSample = false;
         await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: archiveOfflineScript.identifier });
         await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
