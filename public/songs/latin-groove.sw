@@ -15,23 +15,23 @@ track rhythm_guitar() {
 
     // Bossa-nova style pattern
     for (let i = 0; i < 2; i++) {
-        [A3 C4 E4]
-        1/4; 1/8  [A3 C4 E4]
+        A3 C4 E4
+        1/4; 1/8  A3 C4 E4
         1/8
-        1/4  [D3 F3 A3]
+        1/4  D3 F3 A3
         1/4
-        [D3 F3 A3]
-        1/4; 1/8  [D3 F3 A3]
+        D3 F3 A3
+        1/4; 1/8  D3 F3 A3
         1/8
-        1/4  [E3 G#3 B3]
+        1/4  E3 G#3 B3
         1/4
 
-        [A3 C4 E4]
-        1/4; 1/8  [A3 C4 E4]
+        A3 C4 E4
+        1/4; 1/8  A3 C4 E4
         1/8
-        1/4  [F3 A3 C4]
+        1/4  F3 A3 C4
         1/4
-        [E3 G#3 B3]
+        E3 G#3 B3
         1/2; 1/2
     }
 }

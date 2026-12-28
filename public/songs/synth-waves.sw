@@ -57,13 +57,13 @@ track synth_pad() {
     track.noteLength = 1
 
     // Sustained chords
-    [C3 Eb3 G3]
+    C3 Eb3 G3
     1/2
-    [F3 Ab3 C4]
+    F3 Ab3 C4
     1/2
-    [G3 Bb3 D4]
+    G3 Bb3 D4
     1/2
-    [C3 Eb3 G3]
+    C3 Eb3 G3
     1/2
 }
 

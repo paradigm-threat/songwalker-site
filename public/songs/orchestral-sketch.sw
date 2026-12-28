@@ -14,25 +14,25 @@ track strings_part() {
     track.noteLength = 1/2
 
     // Majestic opening
-    [C3 G3 E4]
+    C3 G3 E4
     1/1
-    [D3 A3 F4]
+    D3 A3 F4
     1/1
-    [E3 B3 G4]
-    1/2  [D3 A3 F4]
+    E3 B3 G4
+    1/2  D3 A3 F4
     1/2
-    [C3 G3 E4]
+    C3 G3 E4
     1/1
 
     // Rising passage
-    [F3 C4 A4]
+    F3 C4 A4
     1/1
-    [G3 D4 B4]
+    G3 D4 B4
     1/1
-    [A3 E4 C5]
-    1/2  [G3 D4 B4]
+    A3 E4 C5
+    1/2  G3 D4 B4
     1/2
-    [C3 G3 C4 E4]
+    C3 G3 C4 E4
     1/2
 }
 

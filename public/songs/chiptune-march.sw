@@ -59,29 +59,29 @@ track harmony() {
     track.instrument = pulse
     track.noteLength = 1/4
 
-    [E4 G4]
-    1/2  [E4 G4]
+    E4 G4
+    1/2  E4 G4
     1/2
-    [D4 G4]
-    1/2  [D4 G4]
+    D4 G4
+    1/2  D4 G4
     1/2
-    [E4 G4]
-    1/2  [E4 G4]
+    E4 G4
+    1/2  E4 G4
     1/2
-    [F4 A4]
-    1/2  [E4 G4]
+    F4 A4
+    1/2  E4 G4
     1/2
 
-    [F4 A4]
-    1/2  [E4 G4]
+    F4 A4
+    1/2  E4 G4
     1/2
-    [F4 A4]
-    1/2  [E4 G4]
+    F4 A4
+    1/2  E4 G4
     1/2
-    [F4 A4]
-    1/2  [E4 G4]
+    F4 A4
+    1/2  E4 G4
     1/2
-    [E4 G4]
+    E4 G4
     1/1
 }
 

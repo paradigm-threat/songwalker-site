@@ -90,22 +90,22 @@ track string_bed() {
     track.noteLength = 1
 
     // Sustained harmonies
-    [C3 G3]
+    C3 G3
     1/2
-    [F3 C4]
+    F3 C4
     1/2
-    [G3 D4]
+    G3 D4
     1/2
-    [C3 G3]
+    C3 G3
     1/2
 
-    [C3 G3]
+    C3 G3
     1/2
-    [D3 A3]
+    D3 A3
     1/2
-    [G2 D3]
+    G2 D3
     1/2
-    [C3 G3]
+    C3 G3
     1/2
 }
 

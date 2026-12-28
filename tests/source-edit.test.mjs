@@ -216,7 +216,7 @@ test('visual inspection and audio share one Rust document revision', () => {
     }
 });
 
-test('all published examples bind named instruments at the start of each playable track', async () => {
+test('all published examples use individual notes and named instruments in playable tracks', async () => {
     const folder = new URL('../public/songs/', import.meta.url);
     const sources = await Promise.all((await readdir(folder)).filter(name => name.endsWith('.sw'))
         .map(async name => [name, await readFile(new URL(name, folder), 'utf8')]));
@@ -233,6 +233,7 @@ test('all published examples bind named instruments at the start of each playabl
             const track = stmt.TrackDef;
             if (!track) continue;
             assert.deepEqual(track.params, [], name + ' · ' + track.name);
+            assert.ok(!track.body.some(item => item.Chord), name + ' · ' + track.name);
             if (notes.some(note => note.track === track.name)) {
                 const entry = track.body.find(item => !('Comment' in item));
                 assert.equal(entry?.Assignment?.target, 'track.instrument', name + ' · ' + track.name);

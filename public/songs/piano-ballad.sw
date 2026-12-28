@@ -60,22 +60,22 @@ track chords() {
     track.noteLength = 1
 
     // I - IV - V - I
-    [C3 E3 G3]
+    C3 E3 G3
     1/1
-    [F3 A3 C4]
+    F3 A3 C4
     1/1
-    [G3 B3 D4]
+    G3 B3 D4
     1/1
-    [C3 E3 G3]
+    C3 E3 G3
     1/1
 
     // vi - IV - V - I
-    [A2 C3 E3]
+    A2 C3 E3
     1/1
-    [F3 A3 C4]
+    F3 A3 C4
     1/1
-    [G3 B3 D4]
+    G3 B3 D4
     1/1
-    [C3 E3 G3]
+    C3 E3 G3
     1/1
 }

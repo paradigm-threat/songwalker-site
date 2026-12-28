@@ -16,27 +16,27 @@ track comping() {
     track.noteLength = 1/2
 
     // Dm7 - G7 - Cmaj7 - A7
-    [D3 F3 A3 C4]
-    1/2; 1/4  [D3 F3 A3 C4]
+    D3 F3 A3 C4
+    1/2; 1/4  D3 F3 A3 C4
     1/4
-    [G3 B3 D4 F4]
-    1/2; 1/4  [G3 B3 D4 F4]
+    G3 B3 D4 F4
+    1/2; 1/4  G3 B3 D4 F4
     1/4
-    [C3 E3 G3 B3]
-    1/2; 1/4  [C3 E3 G3 B3]
+    C3 E3 G3 B3
+    1/2; 1/4  C3 E3 G3 B3
     1/4
-    [A3 C#4 E4 G4]
-    1/2; 1/4  [A3 C#4 E4 G4]
+    A3 C#4 E4 G4
+    1/2; 1/4  A3 C#4 E4 G4
     1/4
 
     // Dm7 - G7 - Cmaj7
-    [D3 F3 A3 C4]
-    1/2; 1/4  [D3 F3 A3 C4]
+    D3 F3 A3 C4
+    1/2; 1/4  D3 F3 A3 C4
     1/4
-    [G3 B3 D4 F4]
-    1/2; 1/4  [G3 B3 D4 F4]
+    G3 B3 D4 F4
+    1/2; 1/4  G3 B3 D4 F4
     1/4
-    [C3 E3 G3 B3]
+    C3 E3 G3 B3
     1/1
     1/1
 }

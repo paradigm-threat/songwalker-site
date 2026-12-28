@@ -15,13 +15,13 @@ track pad_layer() {
     track.noteLength = 2
 
     // Long evolving chords
-    [A2 E3 A3]
+    A2 E3 A3
     1/4
-    [D3 A3 D4]
+    D3 A3 D4
     1/4
-    [E3 B3 E4]
+    E3 B3 E4
     1/4
-    [A2 E3 A3]
+    A2 E3 A3
     1/4
 }
 
