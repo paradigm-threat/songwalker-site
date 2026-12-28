@@ -24,6 +24,7 @@ song.delayMix = 0.05;
 song.roomMix = 0.10;
 song.endMode = 'tail';
 
+// Each section starts these three track functions together. The caller advances eight beats.
 section(kit, roundedBass, glassLead) 8;
 section(kit, roundedBass, glassLead) 8;
 

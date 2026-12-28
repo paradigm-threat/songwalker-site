@@ -132,6 +132,43 @@ export function pitchSpan(source: string, offset: (byte: number) => number, note
     return [from, from + literal.length];
 }
 
+export type CodeLocation = { beat: number; placement?: number; notes: number[] };
+
+export function codeLocationAt(source: string, offset: (byte: number) => number, song: Inspection,
+    notes: PlottedNote[], character: number, preferred?: number, selected?: number): CodeLocation | undefined {
+    const contains = (start: number, end: number) => offset(start) <= character && character < offset(end);
+    // A child of the selected invocation takes precedence over an earlier call to the same function.
+    const inPreferredCall = (index: number | undefined) => {
+        if (preferred === undefined) return false;
+        while (index !== undefined) {
+            if (index === preferred) return true;
+            index = song.placements[index].parent;
+        }
+        return false;
+    };
+    const matching = notes.filter(note => contains(note.source_start, note.source_end));
+    if (matching.length) {
+        const members = matching.filter(note => {
+            if (note.origin.chord_member === undefined) return false;
+            try {
+                const [start, end] = pitchSpan(source, offset, note);
+                return start <= character && character < end;
+            } catch {
+                return false;
+            }
+        });
+        const candidates = members.length ? members : matching;
+        const note = candidates.find(item => item.index === selected && inPreferredCall(item.origin.placement))
+            ?? candidates.find(item => inPreferredCall(item.origin.placement)) ?? candidates[0];
+        return { beat: note.time, placement: note.origin.placement, notes: candidates
+            .filter(item => item.origin.placement === note.origin.placement && item.time === note.time)
+            .map(item => item.index) };
+    }
+    const call = song.placements.findIndex((item, index) => inPreferredCall(index) && contains(item.source_start, item.source_end));
+    const index = call < 0 ? song.placements.findIndex(item => contains(item.source_start, item.source_end)) : call;
+    if (index >= 0) return { beat: song.placements[index].beat, placement: index, notes: [] };
+}
+
 export function noteEdit(source: string, offset: (byte: number) => number, note: PlottedNote,
     change: { pitch?: number; gate?: number; velocity?: number }): Edit {
     if (note.origin.generated) throw Error('Use Go to source to edit the shared note in Code.');

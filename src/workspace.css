@@ -166,6 +166,22 @@
 .editor-playhead {
     position: absolute; pointer-events: none; block-size: 100%; inline-size: 2px; inset-block-start: 0; background: #ffd978; z-index: 4;
 }
+.editor-code-cursor {
+    position: absolute;
+    inset-block: 0;
+    border-inline-start: 2px dashed #bfe9ff;
+    pointer-events: none;
+    z-index: 4;
+}
+.song-workspace .piano-roll-note[data-code-cursor],
+#tracker-grid [data-code-cursor] {
+    outline: 2px dashed #bfe9ff;
+    outline-offset: -2px;
+}
+@media (forced-colors: active) {
+    .editor-code-cursor, .song-workspace .piano-roll-note[data-code-cursor],
+    #tracker-grid [data-code-cursor] { border-color: Highlight; outline-color: Highlight; }
+}
 .note-edit-tools { margin: .35rem .75rem; border: 1px solid var(--border); border-radius: .35rem; }
 .note-edit-tools legend { padding-inline: .35rem; font-size: .85rem; }
 .song-arrange { max-block-size: 24rem; }

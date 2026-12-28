@@ -29,6 +29,7 @@ export function mountTrackerGrid(host: Host) {
     let anchor: Cell | undefined;
     let recording = false;
     let playing: HTMLTableRowElement | undefined;
+    let codeCell: HTMLTableCellElement | undefined;
     let soundingCells: Array<{ cell: HTMLTableCellElement; notes: PlottedNote[] }> = [];
     let notesByCell: Map<string, PlottedNote[]>;
     let lanes: Lane[] = [];
@@ -147,6 +148,7 @@ export function mountTrackerGrid(host: Host) {
         for (let index = 0; index < (next.end - next.start) * subdivision; index++) {
             beats.add(Number(beatText(next.start + index / subdivision)));
         }
+        if (next.position >= next.start && next.position < next.end) beats.add(Number(beatText(next.position)));
         const visible = next.notes.filter(note => note.time >= next.start && note.time < next.end);
         for (const note of visible) beats.add(Number(beatText(note.time)));
         times = [...beats].sort((a, b) => a - b);
@@ -167,6 +169,7 @@ export function mountTrackerGrid(host: Host) {
         anchor = undefined;
         table.replaceChildren();
         playing = undefined;
+        codeCell = undefined;
         soundingCells = [];
         const title = table.createCaption();
         title.textContent = `Song timeline · beats ${beatText(next.start + 1)}–${beatText(next.end)}`;
@@ -225,6 +228,32 @@ export function mountTrackerGrid(host: Host) {
         playhead(highlightedPosition);
         if (restoreFocus) cellAt(current)?.focus({ preventScroll: true });
         if (reset) scroll.scrollTop = cellAt(current)?.parentElement?.offsetTop ?? 0;
+    }
+
+    function codeCursor(beat?: number, lane?: string) {
+        if (codeCell) delete codeCell.dataset.codeCursor;
+        codeCell = undefined;
+        if (beat === undefined || beat < rendered.start || beat >= rendered.end) return;
+        const time = Number(beatText(beat));
+        let index = times.indexOf(time);
+        if (index < 0) {
+            draw({ ...rendered, position: beat });
+            index = times.indexOf(time);
+        }
+        const channel = lanes.findIndex(item => item.label === lane);
+        const row = table.tBodies[0]?.rows[index];
+        const cell = row?.cells[channel < 0 ? 0 : channel * fields.length + 1];
+        if (!cell) return;
+        codeCell = cell;
+        cell.dataset.codeCursor = '';
+        const bounds = scroll.getBoundingClientRect();
+        const target = cell.getBoundingClientRect();
+        const header = table.tHead?.getBoundingClientRect();
+        const top = Math.max(bounds.top, header?.bottom ?? bounds.top);
+        if (target.top < top) scroll.scrollTop += target.top - top;
+        else if (target.bottom > bounds.bottom) scroll.scrollTop += target.bottom - bounds.bottom;
+        if (target.right > bounds.right) scroll.scrollLeft += target.right - bounds.right;
+        else if (target.left < bounds.left) scroll.scrollLeft += target.left - bounds.left;
     }
 
     table.onclick = event => {
@@ -307,6 +336,6 @@ export function mountTrackerGrid(host: Host) {
         }
     }
 
-    return { draw, playhead, preview, keyPitch, setRecording: (value: boolean) => { recording = value; },
+    return { draw, playhead, codeCursor, preview, keyPitch, setRecording: (value: boolean) => { recording = value; },
         activeLane: () => laneAt(current.column) };
 }
