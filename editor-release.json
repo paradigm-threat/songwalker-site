@@ -1,5 +1,5 @@
 {
-  "editor": "c4df2d74b8c1d191013868a8f724ee9c38040033",
+  "editor": "709e24d25393ea8fe58b17b6de23bd4b65539159",
   "sdk": "dae69c7e8e70afd2f7a77938e6f3b2aed56987a1",
   "site": "songwalker-web",
   "archiveFormat": 1,
@@ -8,5 +8,6 @@
   "legacyRestPlayback": false,
   "coreWasmSha256": "e6792db5a9307b336e12416dba2fef46e39dc7acb8195b70153281182d9a6d80",
   "codeCursor": 1,
-  "firstGrooveSha256": "8ff6cf367839bde7848fe6f3f2b62b27194e0854730bd98d1fffd71480731852"
+  "firstGrooveSha256": "8ff6cf367839bde7848fe6f3f2b62b27194e0854730bd98d1fffd71480731852",
+  "tvAdjacentFocus": 1
 }
