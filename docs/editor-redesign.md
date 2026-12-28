@@ -1,6 +1,6 @@
 # Songwalker editor redesign
 
-The homepage opens on a playable example. Editor, Song Library, Saved Songs, Instruments and Effects, and Settings are workspace tabs with a shared transport. The Editor has a resizable Song and Code split. Narrow windows open the visual workspace and offer a Code switch.
+The homepage opens on a playable example. Editor, Songs, Sounds, and Settings share one transport. Songs contains examples, saved songs, and file tools. Sounds exposes instruments and effects. The Editor has a resizable Song and Code split. Narrow windows open the visual workspace and offer a Code switch. Simple shows the transport and core editing actions. The Advanced switch remembers its state locally and reveals recurring tools. Open Selection for details about a note or track call.
 
 ## Function-based editing
 
@@ -16,7 +16,7 @@ The editor writes note data into a parallel function that owns the recording's t
 
 ModPlug/OpenMPT is the default Tracker keyboard profile. Impulse Tracker is selectable in Settings. Use arrows to navigate, Shift to extend a selection, and Tab to move by column when step entry is active. Escape exits step entry. The Settings tab lists implemented shortcuts and adapted bindings. In Piano Roll, arrows move a focused note in pitch or time, Shift with vertical arrows changes octave, Delete removes it, and F2 opens the source. Numeric fields provide exact edits.
 
-HTML remains the editable rendering path. Tracker uses visible beat ranges and the same playback clock as Piano Roll. Use an accelerated surface only if profiling shows a device-level bottleneck and parity can be verified.
+HTML remains the editable rendering path. Tracker scrolls through a continuous timeline and renders only the visible rows and a small buffer. Its footer keeps the visible beat range, eight-beat jumps, and playback follow in reach. Advanced shows step-entry options below the footer. The compact Beat column shows fractions such as 9¼ and keeps exact timing. Note cells use names such as D2 and F#2. It uses the same playback clock as Piano Roll. Manual scrolling pauses Tracker follow, and Return to playhead resumes it without seeking or moving the edit cursor. Use an accelerated surface only if profiling shows a device-level bottleneck and parity can be verified.
 
 ## Build and test
 
@@ -74,18 +74,24 @@ Entering a note or chord replaces the contents of the selected cell. Empty cells
 
 Moving the Code caret onto a note shows its beat and pitch in Piano Roll or its row and lane in Tracker. The dashed source marker is independent of audio playback. When a function repeats, the editor keeps the selected invocation in view when its source matches. Go to source moves focus explicitly.
 
-The Code pane can fold multiline oscillator options and the contiguous Song Effects section. Folding changes the editor view and has no effect on the text, score, or export. See the [versioned kit](../design/kits/songwalker/README.md) for the arrangement, inspector, and responsive layouts.
+Code opens with long configurations folded by default. The inline source action reveals the original formatting. The separate Edit action opens the matching oscillator, kit, library or preset in its workspace tab. Wide windows keep Code beside the form, and narrow windows return to the triggering line when the form closes. Apply commits the draft in one Undo step. Folding itself changes only the editor view. See the [Songwalker design kit](../design/kits/songwalker/README.md) for layouts and shortcuts.
+
+### Explicit note timing and drum kits
+
+New songs use song.timing = "explicit". Separate simultaneous notes with spaces or newlines. Advance with a standalone wait. Keep bracket groups for shared settings, such as [C4 E4 G4]@1. Existing songs retain their timing. Songs offers an explicit conversion that opens or downloads a new copy.
+
+Each Tracker column for a kit starts collapsed and names the hits in each beat cell. Use its header button to expand the voices. A collapsed cell edits its group of hits. An expanded cell edits only one voice. Overlapping calls keep their separate columns.
+
+Use Kit aliases in Instruments and Effects to import or edit the names that the song uses. A kit defines stable voice IDs and the song stores the aliases and resolved pitches. On a kit upgrade, review changes before applying and select a replacement when the new kit no longer offers the matching voice. Upgrade a linked kit from the plain song source. An archive keeps its existing pinned kit and samples.
 
 ### Shared Songwalker and SNESology releases
 
-Build the Songwalker site with `npm run build`. Build the SNESology editor with
-`VITE_SITE_VARIANT=snesology npm run build`. Both builds use the SDK revision
-pinned in the lockfile. SNESology keeps its original draft storage key, preset
+For production, set `SONGWALKER_EXAMPLE_CATALOG` to the checked-out, corrected GitLab `songwalker-library` catalog before running `npm run build`. Set `VITE_SITE_VARIANT=snesology` for the SNESology build. The release builds pin the example presets and publish their verified sample assets under `songwalker-example-catalog/`. Publish that directory with the example songs. Both builds use the SDK revision pinned in the lockfile. SNESology keeps its original draft storage key, preset
 catalog, keyboard page, branding assets and chat channel. The SNESology Relay
 release overlays the built editor, its hashed assets, example songs and their
 sample directories, and the editor service worker on the existing park tree.
 
-Run `npm run test:source` and `npm run test:browser` against the production bundle
+Run `npm run test:source` and `SONGWALKER_TEST_PACKAGED_CATALOG=1 npm run test:browser` against the production bundle
 before publishing. For SNESology set `VITE_SITE_VARIANT=snesology` for the browser
 test as well, so it checks the site's draft key and canonical URL. The browser test
 also reports cold editor timing and measures preview and commit for a dense
@@ -117,7 +123,7 @@ downloaded. GitLab builds still publish the original demonstration kit.
 
 ### Convert older songs
 
-Choose **Song Library → Convert legacy song** to select a `.sw` or `.swa`.
+Choose **Songs → File tools → Convert legacy song** to select a `.sw` or `.swa`.
 The editor also offers conversion when an opened song uses the old `rest`
 spelling. Choose **Open converted copy** to load it in the editor or
 **Download converted copy** to keep a separate file. If the song was in

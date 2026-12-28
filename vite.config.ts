@@ -4,9 +4,17 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'path';
 import { fileURLToPath } from 'node:url';
 import { homepageExamples, homepageExamplesPlugin } from './scripts/homepage-choir.mjs';
+import { addReleaseSampleCatalog } from './scripts/release-sample-catalog.mjs';
 
 const examples = homepageExamples();
 const rootDirectory = fileURLToPath(new URL('.', import.meta.url));
+const sdkDirectory = process.env.SONGWALKER_JS_DIST || resolve(rootDirectory, 'node_modules/songwalker-js/dist');
+
+async function examplePlugin(build: boolean) {
+    const catalog = process.env.SONGWALKER_EXAMPLE_CATALOG;
+    if (catalog) await addReleaseSampleCatalog(examples, catalog, resolve(rootDirectory, 'public/songs'), sdkDirectory);
+    return homepageExamplesPlugin(examples, sdkDirectory, build);
+}
 
 function exampleRevision(): string {
     const songs = readdirSync(resolve(rootDirectory, 'public/songs'))
@@ -76,9 +84,7 @@ function siteBranding(): Plugin {
 export default defineConfig(async ({ command }) => ({
     root: '.',
     publicDir: 'public',
-    plugins: [siteBranding(), await homepageExamplesPlugin(examples,
-        process.env.SONGWALKER_JS_DIST || resolve(rootDirectory, 'node_modules/songwalker-js/dist'),
-        command === 'build')],
+    plugins: [siteBranding(), await examplePlugin(command === 'build')],
     define: {
         __SW_DEFAULT_EXAMPLE__: JSON.stringify(examples.source),
         // The examples plugin has generated the archives by the time this runs.

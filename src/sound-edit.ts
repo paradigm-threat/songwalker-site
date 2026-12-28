@@ -1,5 +1,6 @@
+import type { KitAlias, SampleLibrary } from 'songwalker-js';
 import {
-    sourceOffsets, tracksOf, type Assignment, type Call, type Declaration, type Edit,
+    pitchSpan, plottedNotes, sourceOffsets, tracksOf, type Assignment, type Call, type Declaration, type Edit,
     type Expression, type Inspection, type Instrument, type PlottedNote, type Span, type Statement,
 } from './song-edit.ts';
 
@@ -12,6 +13,13 @@ export type SoundBinding = {
     name?: string;
     preset?: string;
     config: Instrument;
+};
+export type SoundConfiguration = Range & {
+    kind: 'oscillator' | 'kit' | 'preset' | 'library';
+    label: string;
+    binding?: SoundBinding;
+    library?: SampleLibrary;
+    expression?: Expression;
 };
 type Token = Range & { text: string };
 
@@ -31,21 +39,54 @@ function bounds(pieces: Token[]): Range | undefined {
 }
 
 /** The compiler owns expression meaning. These source tokens only locate its editable text. */
-function delimited(all: Token[], opening: number): { entries: Token[][]; close: Token } | undefined {
+function delimited(all: Token[], opening: number): { entries: Token[][]; close: Token; commas: Token[] } | undefined {
     if (opening < 0) return undefined;
     const entries: Token[][] = [];
+    const commas: Token[] = [];
     let depth = 0;
     let start = opening + 1;
     for (let i = start; i < all.length; i++) {
         const text = all[i].text;
         if (depth === 0 && (text === ',' || closers.has(text))) {
             if (i > start) entries.push(all.slice(start, i));
-            if (closers.has(text)) return { entries, close: all[i] };
+            if (closers.has(text)) return { entries, close: all[i], commas };
+            commas.push(all[i]);
             start = i + 1;
         } else if (openers.has(text)) depth++;
         else if (closers.has(text)) depth--;
     }
     return undefined;
+}
+
+function propertyName(entry: Token[]) {
+    return entry[0].text.replace(/^['"]|['"]$/g, '');
+}
+
+function literalEdit(entry: Token[], text: string): Edit {
+    const range = bounds(entry);
+    if (entry.length !== 1 || !range) throw Error('Edit this expression in Code.');
+    return { ...range, text };
+}
+
+function addToList(source: string, list: NonNullable<ReturnType<typeof delimited>>, additions: string[]): Edit | undefined {
+    if (!additions.length) return undefined;
+    const last = list.entries.at(-1)?.at(-1);
+    if (!last) return { start: list.close.start, end: list.close.start, text: additions.join(', ') };
+    // Insert before the trailing delimiter or comment, keeping the author's closing layout.
+    const multiline = source.slice(last.end, list.close.start).includes('\n');
+    const separator = multiline ? ',\n    ' : ', ';
+    return { start: last.end, end: last.end, text: separator + additions.join(separator) };
+}
+
+function removeFromList(list: NonNullable<ReturnType<typeof delimited>>, removed: Set<number>): Edit[] {
+    const edits = [...removed].map(index => ({ ...bounds(list.entries[index])!, text: '' }));
+    const keep = [...list.entries.keys()].filter(index => !removed.has(index)).at(-1) ?? -1;
+    for (const [index, comma] of list.commas.entries()) {
+        if (removed.has(index) || (index === keep && index < list.entries.length - 1)) {
+            edits.push({ start: comma.start, end: comma.end, text: '' });
+        }
+    }
+    return edits;
 }
 
 function assignmentValue(source: string, range: Range): Range | undefined {
@@ -93,6 +134,8 @@ export class SoundSource {
     private readonly effects = new Map<string, Assignment[]>();
     private readonly inherited = new Map<number, { value: Assignment; placement?: number } | null>();
     private readonly usageBySource = new Map<number, string[]>();
+    private readonly configBySource = new Map<number, Instrument>();
+    private configurationSites?: SoundConfiguration[];
 
     constructor(source: string, song: Inspection, notes: PlottedNote[]) {
         this.source = source;
@@ -128,6 +171,7 @@ export class SoundSource {
             const binding = this.binding(note, assignment);
             if (!binding?.resolved) continue;
             const start = binding.resolved.range.start;
+            this.configBySource.set(start, binding.config);
             if (!references.has(start)) references.set(start, new Set());
             references.get(start)!.add(note.track);
         }
@@ -218,6 +262,126 @@ export class SoundSource {
         return binding.resolved ? this.usageBySource.get(binding.resolved.range.start) ?? [] : [];
     }
 
+    configurations(): SoundConfiguration[] {
+        if (this.configurationSites) return this.configurationSites;
+        const result: SoundConfiguration[] = [];
+        const makeBinding = (statement: Declaration | Assignment, name?: string): SoundBinding | undefined => {
+            const range = assignmentValue(this.source, this.range(statement));
+            const call = statement.value.FunctionCall;
+            if (!range || !call || !['Oscillator', 'loadPreset'].includes(call.function)) return;
+            const fields = new Map(call.args.find(arg => arg.ObjectLit)?.ObjectLit ?? []);
+            const waveform = fields.get('type')?.StringLit ?? 'triangle';
+            const preset = call.function === 'loadPreset' && call.args[0]?.StringLit !== 'Oscillator'
+                ? call.args[0]?.StringLit : undefined;
+            return { name, local: range, resolved: { expression: statement.value, range }, preset,
+                config: this.configBySource.get(range.start) ?? {
+                    waveform, mixer: (fields.get('mixer') ?? fields.get('gain'))?.Number,
+                    attack: fields.get('attack')?.Number, decay: fields.get('decay')?.Number,
+                    sustain: fields.get('sustain')?.Number, release: fields.get('release')?.Number,
+                    detune: fields.get('detune')?.Number,
+                } };
+        };
+        walk(this.song.program.statements, statement => {
+            const declaration = statement.ConstDecl;
+            const assignment = statement.Assignment;
+            const value = declaration ?? (assignment?.target === 'track.instrument' ? assignment : undefined);
+            if (value) {
+                const binding = makeBinding(value, declaration?.name);
+                if (!binding) return;
+                const call = value.value.FunctionCall!;
+                const kind = call.function === 'Oscillator' || call.args[0]?.StringLit === 'Oscillator' ? 'oscillator' : 'preset';
+                result.push({ ...this.range(value), kind, binding, expression: value.value,
+                    label: `${declaration?.name ?? 'track instrument'} ${kind}` });
+            } else if (assignment?.value.ObjectLit && assignment.target.endsWith('.noteNames')) {
+                const name = assignment.target.slice(0, -'.noteNames'.length);
+                const owner = this.declarations.get(name);
+                const binding = owner && makeBinding(owner, name);
+                if (binding) result.push({ ...this.range(assignment), kind: 'kit', label: `${name} kit aliases`, binding });
+            } else if (statement.TrackCall?.name === 'library') {
+                const call = statement.TrackCall;
+                const library = this.song.libraries?.find(item => item.alias === call.args[0]?.StringLit);
+                if (library) result.push({ ...this.range(call), kind: 'library', label: `${library.alias} library`, library });
+            }
+        });
+        this.configurationSites = result;
+        return result;
+    }
+
+    oscillatorFields(binding: SoundBinding): ReadonlySet<InstrumentKey> {
+        const call = binding.resolved?.expression.FunctionCall;
+        const args = call?.function === 'loadPreset' ? call.args.slice(1) : call?.args ?? [];
+        const object = args.find(arg => arg.ObjectLit);
+        if (args.some(arg => !arg.ObjectLit)) return new Set();
+        const fields = new Map(object?.ObjectLit ?? []);
+        return new Set(instrumentFields.filter(({key}) => {
+            const declarations = object?.ObjectLit?.filter(([name]) => name === key || (key === 'mixer' && name === 'gain'));
+            if ((declarations?.length ?? 0) > 1) return false;
+            const value = fields.get(key) ?? (key === 'mixer' ? fields.get('gain') : undefined);
+            return !value || (key === 'type' ? value.StringLit !== undefined : value.Number !== undefined);
+        }).map(field => field.key));
+    }
+
+    configureOscillator(binding: SoundBinding, values: ReadonlyMap<InstrumentKey, string | number>): Edit[] {
+        const editable = this.oscillatorFields(binding);
+        const merged = new Map<string, Edit>();
+        for (const [key, value] of values) {
+            if (!editable.has(key)) throw Error('This field is computed. Edit it in Code.');
+            for (const edit of this.changeInstrument(binding, key, value)) {
+                const id = `${edit.start}:${edit.end}`;
+                const earlier = merged.get(id);
+                if (!earlier) merged.set(id, edit);
+                else if (edit.start === edit.end && edit.text.includes('{') && earlier.text.endsWith('}')) {
+                    earlier.text = earlier.text.slice(0, -1) + ', ' + edit.text.slice(edit.text.indexOf('{') + 1);
+                } else if (edit.start === edit.end) {
+                    earlier.text += edit.text.startsWith(',') ? edit.text : ', ' + edit.text;
+                } else throw Error('These fields overlap. Edit them in Code.');
+            }
+        }
+        return [...merged.values()];
+    }
+
+    changePresetReference(site: SoundConfiguration, next: string): Edit[] {
+        if (site.expression?.FunctionCall?.args[0]?.StringLit === undefined || !site.binding?.resolved) {
+            throw Error('Edit the preset expression in Code.');
+        }
+        const parts = tokens(this.source, site.binding.resolved.range);
+        const list = delimited(parts, parts.findIndex(token => token.text === '('));
+        return [literalEdit(list?.entries[0] ?? [], JSON.stringify(next))];
+    }
+
+    changeLibrary(site: SoundConfiguration, next: SampleLibrary): Edit[] {
+        const current = site.library;
+        if (!current) throw Error('Choose a library declaration.');
+        const parts = tokens(this.source, site);
+        const list = delimited(parts, parts.findIndex(token => token.text === '('));
+        if (!list) throw Error('Open this library in Code.');
+        const previous = [current.alias, current.index, current.sha256, ...(current.mirrors ?? [])];
+        const values = [next.alias, next.index, next.sha256, ...(next.mirrors ?? [])];
+        const edits = values.slice(0, list.entries.length).flatMap((value, index) =>
+            value === previous[index] ? [] : [literalEdit(list.entries[index], JSON.stringify(value))]);
+        const addition = addToList(this.source, list, values.slice(list.entries.length).map(value => JSON.stringify(value)));
+        if (addition) edits.push(addition);
+        if (values.length < list.entries.length) {
+            edits.push(...removeFromList(list, new Set(list.entries.map((_, index) => index).slice(values.length))));
+        }
+        if (next.alias !== current.alias) edits.push(...this.libraryReferences(current.alias).map(({range, name}) => ({
+            ...range, text: JSON.stringify(next.alias + name.slice(current.alias.length)),
+        })));
+        return edits;
+    }
+
+    libraryReferences(alias: string): Array<{ range: Range; name: string }> {
+        // The lexer keeps comments and quoted strings separate, so prose and lookalike calls are untouched.
+        const pieces = tokens(this.source, { start: 0, end: this.source.length });
+        return pieces.flatMap((token, index) => {
+            if (token.text !== 'loadPreset' || pieces[index - 1]?.text === '.' || pieces[index + 1]?.text !== '(') return [];
+            const literal = pieces[index + 2];
+            if (!literal || !/^["']/.test(literal.text) || ![')', ','].includes(pieces[index + 3]?.text)) return [];
+            const name = literal.text.slice(1, -1);
+            return name.startsWith(alias + '/') ? [{ range: { start: literal.start, end: literal.end }, name }] : [];
+        });
+    }
+
     changeInstrument(binding: SoundBinding, key: InstrumentKey, value: string | number): Edit[] {
         if (binding.preset) throw Error('Choose or replace the preset before editing oscillator values.');
         const serialized = JSON.stringify(value);
@@ -275,15 +439,123 @@ export class SoundSource {
         // Insert immediately before the earliest source expression that may need the copy.
         // A declaration derived from a named patch still has access to its preceding constants.
         const declaration = binding.name && this.declarations.get(binding.name);
-        const at = declaration ? this.range(declaration).start : 0;
+        const at = declaration ? this.range(declaration).start : this.timingHeaderEnd();
         let text = binding.resolved && this.source.slice(binding.resolved.range.start, binding.resolved.range.end);
         if (!declaration || text === undefined) {
             const { waveform, preset_ref, attack, decay, sustain, release, detune, mixer } = binding.config;
             text = preset_ref ? `loadPreset(${JSON.stringify(preset_ref)})`
                 : `Oscillator(${JSON.stringify({ type: waveform, attack, decay, sustain, release, detune, mixer })})`;
         }
-        return [{ start: at, end: at, text: `const ${name} = ${text};\n` },
+        const aliases = this.kitAliases(binding);
+        const noteMap = Object.keys(aliases).length ? name + '.noteNames = ' + this.noteMapValue(aliases) + ';\n' : '';
+        return [{ start: at, end: at, text: 'const ' + name + ' = ' + text + ';\n' + noteMap },
             this.rebind(binding, name)];
+    }
+
+    private timingHeaderEnd(): number {
+        const marker = this.effects.get('song.timing')?.[0];
+        return marker ? this.afterStatement(this.range(marker).end) : 0;
+    }
+
+    private afterStatement(end: number): number {
+        return end + (/^[ \t]*;/.exec(this.source.slice(end))?.[0].length ?? 0);
+    }
+
+    kitAliases(binding: SoundBinding): Record<string, KitAlias> {
+        return this.song.instruments.find(item => item.key === 'const:' + binding.name)?.hits ?? {};
+    }
+
+    private noteMapValue(aliases: Record<string, KitAlias>): string {
+        const records = Object.fromEntries(Object.entries(aliases).map(([name, hit]) =>
+            [name, hit.voice_id ? { voiceId: hit.voice_id, note: hit.note } : hit.note]));
+        return JSON.stringify(records, null, 4);
+    }
+
+    changeKitAliases(binding: SoundBinding, aliases: Record<string, KitAlias>, rename: ReadonlyMap<string, string> = new Map()): Edit[] {
+        const name = binding.name;
+        const declaration = name && this.declarations.get(name);
+        if (!declaration || !this.song.explicit_timing) throw Error('Use a named kit in an explicit-timing song.');
+        const target = name + '.noteNames';
+        const previous = this.effects.get(target)?.[0];
+        const text = this.noteMapValue(aliases);
+        const edits: Edit[] = [];
+        if (previous) {
+            const range = assignmentValue(this.source, this.range(previous));
+            if (!range) throw Error('Open the note map in Code.');
+            const pieces = tokens(this.source, range);
+            const object = previous.value.ObjectLit && delimited(pieces, 0);
+            if (!object) throw Error('Edit the computed note map in Code.');
+            const removed = new Set<number>();
+            const remaining = new Map(Object.entries(aliases));
+            const original = this.kitAliases(binding);
+            for (const [index, entry] of object.entries.entries()) {
+                const before = propertyName(entry);
+                const after = rename.get(before) ?? before;
+                const hit = remaining.get(after);
+                if (!hit) { removed.add(index); continue; }
+                remaining.delete(after);
+                if (before !== after) edits.push(literalEdit([entry[0]], JSON.stringify(after)));
+                if (hit.note === original[before]?.note && hit.voice_id === original[before]?.voice_id) continue;
+                const old = entry.slice(entry.findIndex(token => token.text === ':') + 1);
+                const fields = old[0]?.text === '{' && delimited(old, 0);
+                if (fields && hit.voice_id) {
+                    const values = new Map([['voiceId', hit.voice_id], ['note', hit.note]]);
+                    for (const field of fields.entries) {
+                        const key = propertyName(field);
+                        const value = values.get(key);
+                        if (value !== undefined) {
+                            edits.push(literalEdit(field.slice(2), JSON.stringify(value)));
+                            values.delete(key);
+                        }
+                    }
+                    const additional = addToList(this.source, fields, [...values].map(([key, value]) => `${key}: ${JSON.stringify(value)}`));
+                    if (additional) edits.push(additional);
+                } else {
+                    if (fields) throw Error('To remove a stable voice from an existing alias, edit that alias in Code.');
+                    const replacement = hit.voice_id ? { voiceId: hit.voice_id, note: hit.note } : hit.note;
+                    edits.push(literalEdit(old, JSON.stringify(replacement)));
+                }
+            }
+            const additions = [...remaining].map(([key, hit]) => JSON.stringify(key) + ': ' +
+                JSON.stringify(hit.voice_id ? { voiceId: hit.voice_id, note: hit.note } : hit.note));
+            edits.push(...removeFromList(object, removed));
+            if (additions.length) {
+                const kept = object.entries.filter((_, index) => !removed.has(index));
+                const additional = addToList(this.source, { ...object, entries: kept }, additions);
+                if (additional) edits.push(additional);
+            }
+        } else {
+            const at = this.afterStatement(this.range(declaration).end);
+            edits.push({ start: at, end: at, text: '\n' + target + ' = ' + text + ';' });
+        }
+        if (!rename.size) return edits;
+        const locations = new Map<number, Edit>();
+        const notes = plottedNotes(this.song);
+        const instrument = this.song.instruments.findIndex(item => item.key === 'const:' + name);
+        const shared = new Set(notes.filter(note => note.origin.alias && note.origin.instrument !== instrument)
+            .map(note => note.origin.member_span?.[0] ?? note.source_start));
+        for (const note of notes) {
+            const alias = note.origin.alias && rename.get(note.origin.alias);
+            if (!alias || note.origin.instrument !== instrument) continue;
+            if (shared.has(note.origin.member_span?.[0] ?? note.source_start)) {
+                throw Error('This hit is shared by more than one instrument. Make the calling track unique before renaming it.');
+            }
+            const [start, end] = pitchSpan(this.source, this.offset, note);
+            locations.set(start, { start, end, text: alias });
+        }
+        return [...edits, ...locations.values()];
+    }
+
+    upgradeKit(binding: SoundBinding, library: SampleLibrary, presetName: string, aliases: Record<string, KitAlias>): Edit[] {
+        const marker = this.timingHeaderEnd();
+        const declaration = binding.name && this.declarations.get(binding.name);
+        if (!declaration || !binding.resolved || !marker) throw Error('Use a named kit in an explicit-timing song.');
+        const definition = 'library(' + [library.alias, library.index, library.sha256].map(value => JSON.stringify(value)).join(', ') + ');';
+        return [
+            { start: marker, end: marker, text: '\n' + definition + '\n' },
+            ...this.replacePreset(binding, library.alias + '/' + presetName),
+            ...this.changeKitAliases(binding, aliases),
+        ];
     }
 
     effectsValue(key: EffectKey): number | undefined {
@@ -307,6 +579,7 @@ export class SoundSource {
                 return { ...range, text: String(value) };
             });
         }
-        return [{ start: 0, end: 0, text: `${key} = ${value};\n` }];
+        const at = this.timingHeaderEnd();
+        return [{ start: at, end: at, text: (at ? '\n' : '') + key + ' = ' + value + ';\n' }];
     }
 }

@@ -21,6 +21,14 @@ Publish immutable HTTPS addresses and use a new version directory when changing 
 
 The legacy configured catalog still supports references such as `loadPreset("FluidR3_GM/Acoustic Grand Piano")`. Pick licensed instruments and record their source and redistribution terms before creating public mirrors. This repository generates its own choir instrument note for the homepage. It ships no extracted soundfont files.
 
+Catalog presets used by the examples require full SHA-256 digests for external samples. Verify those digests against the sampled files and test playback with the original samples before publishing an updated catalog. A display short form of a digest cannot be used in a preset descriptor.
+
+## Named drum hits
+
+A sampler preset can publish a kitVoices list with an id, MIDI note, and optional label and suggested alias for each hit. Keep the ID stable across kit revisions. Publish changed keys or samples as a new pinned revision. Give distinct voices distinct keys.
+
+The song stores its own alias and resolved pitch in the instrument note map. A stable voice ID ties the mapping to the kit descriptor when present. A pitch-only mapping such as k: "C2" remains available for existing presets. Descriptive labels can change without invalidating aliases. The player checks voice IDs and triggers against the selected pinned kit before it prepares the samples.
+
 ## Playback
 
 The editor uses the same compiled score for the note view, playback, and published packages. Play and WAV export share instrument preparation. Preparation loads only the referenced instruments, decodes their zones, and maps loop points into decoded frames. Keep loops on aligned waveform boundaries and leave enough sample data after the loop for the intended release. Upload original source, the compiled score, and the indexed sample library as separate artifacts.
@@ -39,4 +47,8 @@ These SDK interfaces do not install a new station or extend the existing LANcast
 
 The Vite build generates three Workshop Kit one-shots for the First Groove homepage song and a single-note WAV and composite preset for the Evening Choir example. It emits the pinned indexes and compiled packages for both songs. The choir uses a phase-aligned sample loop, quiet layered synthesis, soft envelopes, 432 Hz tuning, gentle chorus and echo, a short room, and optional compression. Other examples remain available in the selector.
 
+Jazz Café, Funk Slap, and Rock Beat use the versioned Rhythm Kit. It shares the original Workshop kick, snare, and closed hi-hat and adds a ride cymbal. Each song binds its own hit names to the kit's stable voice IDs.
+
 Build the matching core and SDK first. During joint development, point `SONGWALKER_JS_DIST` at the SDK’s local `dist` directory. Use the new GitLab SDK revision in the website dependency lock when releasing the browser bundle.
+
+To include every example in the browser playback check, build with `VITE_LIBRARY_URL=/test-catalog`, then run `SONGWALKER_TEST_CATALOG=/path/to/songwalker-library npm run test:browser`. The test serves your catalog on loopback and checks that each example plays with its configured instruments. Set `VITE_SITE_VARIANT=snesology` for the SNESology build and test.

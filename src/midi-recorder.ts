@@ -17,6 +17,7 @@ type Held = { group: string; note: TimedNote; released?: boolean };
 
 export function mountMidiRecorder(host: Host) {
     const record = document.querySelector<HTMLButtonElement>('#song-record')!;
+    const recordLabel = document.getElementById('song-record-label')!;
     const apply = document.querySelector<HTMLButtonElement>('#song-record-apply')!;
     const discard = document.querySelector<HTMLButtonElement>('#song-record-discard')!;
     const destination = document.querySelector<HTMLButtonElement>('#song-record-destination')!;
@@ -42,8 +43,8 @@ export function mountMidiRecorder(host: Host) {
     let startBeat = 0;
 
     function updateButton() {
-        record.textContent = active ? 'Finish recording' : pending ? 'Cancel count-in' : 'Record';
-        record.setAttribute('aria-pressed', String(active || pending));
+        recordLabel.textContent = active ? 'Finish recording' : pending ? 'Cancel count-in' : 'Record';
+        record.toggleAttribute('data-recording', Boolean(active || pending));
         host.recording(active || pending);
         apply.hidden = discard.hidden = destination.hidden = active || pending || !take.length;
     }
@@ -69,6 +70,10 @@ export function mountMidiRecorder(host: Host) {
     }
 
     function noteOn(key: string, group: string, pitch: number, velocity: number, timestamp: number) {
+        if (target?.voice !== undefined) {
+            if (group === 'computer') pitch = target.voice;
+            else if (pitch !== target.voice) return;
+        }
         monitored.set(key, pitch);
         host.monitor(pitch, velocity, true, target);
         if (!active || timestamp < startedAt) return;
@@ -81,6 +86,7 @@ export function mountMidiRecorder(host: Host) {
     }
 
     function noteOff(key: string, pitch: number, timestamp: number) {
+        pitch = monitored.get(key) ?? pitch;
         monitored.delete(key);
         if (![...monitored.values()].includes(pitch)) host.monitor(pitch, 0, false);
         if (!active) return;

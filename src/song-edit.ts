@@ -1,4 +1,4 @@
-import type { SampleLibrary } from 'songwalker-js';
+import type { KitAlias, KitBinding, SampleLibrary } from 'songwalker-js';
 
 export type Span = { span_start: number; span_end: number };
 export type Track = Span & { name: string; params: string[]; body: Statement[] };
@@ -31,26 +31,32 @@ export type Instrument = {
 export type Note = {
     pitch: string; gate: number; velocity: number; source_start: number; source_end: number; instrument: Instrument;
 };
-export type Origin = { placement?: number; instrument?: number; chord_member?: number; step?: number; generated: boolean };
+export type Origin = {
+    placement?: number; instrument?: number; chord_member?: number; member_span?: [number, number];
+    alias?: string; step?: number; generated: boolean;
+};
 export type Placement = {
     track: string; source_start: number; source_end: number; beat: number; end_beat: number;
     parent?: number; generated: boolean;
 };
 export type Inspection = {
     program: { statements: Statement[] };
+    explicit_timing?: boolean;
+    kit_bindings?: KitBinding[];
     score: { events: Array<{ time: number; kind: { Note?: Note; SetProperty?: { target: string; value: string } }; track_name?: string }>; total_beats: number };
     cursor_beat: number;
     required_presets: string[];
     libraries?: SampleLibrary[];
     origins: Origin[];
     placements: Placement[];
-    instruments: Array<{ key: string; name: string }>;
+    instruments: Array<{ key: string; name: string; hits?: Record<string, KitAlias> }>;
 };
 export type PlottedNote = Note & {
     index: number; time: number; track: string; origin: Origin;
 };
 export type Edit = { start: number; end: number; text: string };
-export const DEFAULT_SONG = `const melodyTone = Oscillator({ type: "triangle" });
+export const DEFAULT_SONG = `song.timing = "explicit";
+const melodyTone = Oscillator({ type: "triangle" });
 track.beatsPerMinute = 100;
 
 melody();
@@ -66,6 +72,29 @@ const pitchPattern = /^[A-Ga-g][#b♯♭]?[+-]?\d+/;
 const durationPattern = /^(?:\/\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)?|\.+)/;
 export const pitchNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 export const beatText = (beats: number) => String(Math.round(beats * 1_000_000) / 1_000_000);
+
+// Display labels only. Keep literal decimals in source, edit fields, and scheduling.
+const beatFractions: Readonly<Record<string, string>> = {
+    '1/2': '½', '1/3': '⅓', '2/3': '⅔', '1/4': '¼', '3/4': '¾',
+    '1/6': '⅙', '5/6': '⅚', '1/8': '⅛', '3/8': '⅜', '5/8': '⅝', '7/8': '⅞',
+};
+
+export function displayBeat(beat: number): string {
+    if (Number.isInteger(beat)) return String(beat);
+    const whole = Math.floor(beat);
+    const microbeats = Math.round((beat - whole) * 1_000_000);
+    for (const denominator of [2, 3, 4, 6, 8, 12, 16]) {
+        const numerator = Math.round((beat - whole) * denominator);
+        if (numerator <= 0 || numerator >= denominator || Math.round(numerator / denominator * 1_000_000) !== microbeats) continue;
+        const fraction = beatFractions[numerator + '/' + denominator] ?? `${numerator}⁄${denominator}`;
+        return whole === 0 ? fraction : whole + (fraction.includes('⁄') ? ' ' : '') + fraction;
+    }
+    return beatText(beat);
+}
+
+export function displayNoteName(note: PlottedNote): string {
+    return note.origin.alias ?? note.pitch;
+}
 
 export function midiPitch(value: string): number {
     const match = /^([A-Ga-g])([#b♯♭]?)([+-]?\d+)$/.exec(value);
@@ -120,9 +149,10 @@ export function rootPlacement(inspection: Inspection, index: number | undefined)
 }
 
 export function pitchSpan(source: string, offset: (byte: number) => number, note: PlottedNote): [number, number] {
-    const start = offset(note.source_start), end = offset(note.source_end);
+    const [memberStart, memberEnd] = note.origin.member_span ?? [note.source_start, note.source_end];
+    const start = offset(memberStart), end = offset(memberEnd);
     let from = start;
-    if (note.origin.chord_member !== undefined) {
+    if (!note.origin.member_span && note.origin.chord_member !== undefined) {
         from++;
         for (let member = 0; member < note.origin.chord_member; member++) {
             const comma = source.indexOf(',', from);
@@ -131,6 +161,9 @@ export function pitchSpan(source: string, offset: (byte: number) => number, note
         }
     }
     while (from < end && /\s/.test(source[from])) from++;
+    if (note.origin.alias && source.slice(from,from + note.origin.alias.length) === note.origin.alias) {
+        return [from, from + note.origin.alias.length];
+    }
     const literal = pitchPattern.exec(source.slice(from, end))?.[0];
     if (!literal || midiPitch(literal) !== midiPitch(note.pitch)) throw Error('The note changed.');
     return [from, from + literal.length];
@@ -177,10 +210,10 @@ export function noteEdit(source: string, offset: (byte: number) => number, note:
     change: { pitch?: number; gate?: number; velocity?: number }): Edit {
     if (note.origin.generated) throw Error('Use Go to source to edit the shared note in Code.');
     const [start, pitchEnd] = pitchSpan(source, offset, note);
-    const pitch = change.pitch === undefined ? source.slice(start, pitchEnd) : pitchName(change.pitch);
+    const pitch = change.pitch === undefined || change.pitch === midiPitch(note.pitch) ? source.slice(start, pitchEnd) : pitchName(change.pitch);
     if (change.gate === undefined && change.velocity === undefined) return { start, end: pitchEnd, text: pitch };
 
-    const tail = source.slice(pitchEnd, offset(note.source_end));
+    const tail = source.slice(pitchEnd, offset(note.origin.member_span?.[1] ?? note.source_end));
     const velocity = /^\s*\*\s*\d+(?:\.\d+)?/.exec(tail)?.[0] ?? '';
     const gateStart = velocity.length;
     const marker = /^\s*@\s*/.exec(tail.slice(gateStart))?.[0] ?? '';
@@ -287,6 +320,13 @@ function simpleNote(source: string, offset: (byte: number) => number, note: Plot
 export function removeNote(source: string, offset: (byte: number) => number, note: PlottedNote): Edit {
     if (note.origin.generated) throw Error('Use Go to source to edit the shared note in Code.');
     if (note.origin.chord_member !== undefined) {
+        if (note.origin.member_span) {
+            const [start, end] = note.origin.member_span.map(offset);
+            const after = /^\s*,\s*/.exec(source.slice(end,offset(note.source_end)));
+            if (after) return { start, end: end + after[0].length, text: '' };
+            const before = /,\s*$/.exec(source.slice(offset(note.source_start),start));
+            return { start: before ? start - before[0].length : start, end, text: '' };
+        }
         const [start, end] = pitchSpan(source, offset, note);
         const chordStart = offset(note.source_start), chordEnd = offset(note.source_end);
         const next = /^[^,\]]*([,\]])/.exec(source.slice(end, chordEnd));
@@ -297,7 +337,7 @@ export function removeNote(source: string, offset: (byte: number) => number, not
         throw Error('Remove this one-note chord in Code.');
     }
     const statement = simpleNote(source, offset, note);
-    return { start: statement.start, end: statement.end, text: '\n    ' + beatText(statement.step) + '\n    ' };
+    return { start: statement.start, end: statement.end, text: statement.step ? '\n    ' + beatText(statement.step) + '\n    ' : ' ' };
 }
 
 export function movePlacement(source: string, model: Inspection, offset: (byte: number) => number,

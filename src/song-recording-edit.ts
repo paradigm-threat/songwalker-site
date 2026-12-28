@@ -1,12 +1,16 @@
 import { beatText, midiPitch, pitchName, plottedNotes, tracksOf, type Edit, type Inspection, type Placement } from './song-edit.ts';
 
-export type TimedNote = { beat: number; pitch: number; velocity: number; length: number };
-export type RecordingTarget = { track: string; placement: number; instrument?: string };
+export type TimedNote = { beat: number; pitch: number; velocity: number; length: number; alias?: string };
+export type RecordingTarget = { track: string; placement: number; instrument?: string; voice?: number };
 
 const recordingMarker = '    // Recorded notes';
 const trackerMarker = '    // Tracker notes';
 
-function formatRecording(name: string, start: number, notes: readonly TimedNote[], trackerInstrument?: string) {
+export function noteToken(note: TimedNote): string {
+    return (note.alias ?? pitchName(note.pitch)) + '*' + beatText(note.velocity) + '@' + beatText(note.length);
+}
+
+function formatRecording(name: string, start: number, notes: readonly TimedNote[], explicit: boolean, trackerInstrument?: string) {
     const lines: string[] = [trackerInstrument === undefined ? recordingMarker : trackerMarker];
     if (trackerInstrument) lines.push('    track.instrument = ' + trackerInstrument + ';');
     let time = start;
@@ -16,7 +20,7 @@ function formatRecording(name: string, start: number, notes: readonly TimedNote[
             throw Error('Recorded notes must have a valid time inside the selected track call.');
         }
         if (wait > 0.000001) lines.push('    ' + beatText(wait));
-        lines.push(`    ${pitchName(note.pitch)}*${beatText(note.velocity)}@${beatText(note.length)} 0`);
+        lines.push('    ' + noteToken(note) + (explicit ? '' : ' 0'));
         time = note.beat;
     }
     return `track ${name}() {
@@ -42,6 +46,7 @@ export function recordNotes(source: string, song: Inspection, offset: (byte: num
     }
     if (!notes.length || notes.length > 2048) throw Error('Record between 1 and 2,048 notes in one pass.');
 
+    const explicit = Boolean(song.explicit_timing);
     const recorded = recordedTrackNames(song, source, offset);
     const priorIndex = tracker?.wait ? -1 : song.placements.findIndex(placement =>
         placement.parent === target.placement && placement.beat === call.beat &&
@@ -51,11 +56,11 @@ export function recordNotes(source: string, song: Inspection, offset: (byte: num
         const previous = definitions.find(track => track.name === child.track)!;
         const start = offset(previous.span_start), end = offset(previous.span_end);
         const original = plottedNotes(song).filter(note => note.origin.placement === priorIndex).map(note => ({
-            beat: note.time, pitch: midiPitch(note.pitch), velocity: note.velocity, length: note.gate,
+            beat: note.time, pitch: midiPitch(note.pitch), velocity: note.velocity, length: note.gate, alias: note.origin.alias,
         }));
         // Preserve hand-written code and comments if the author changed the recording function.
-        if (source.slice(start, end) === formatRecording(child.track, call.beat, original, tracker?.instrument)) {
-            return [{ start, end, text: formatRecording(child.track, call.beat, [...original, ...notes], tracker?.instrument) }];
+        if (source.slice(start, end) === formatRecording(child.track, call.beat, original, explicit, tracker?.instrument)) {
+            return [{ start, end, text: formatRecording(child.track, call.beat, [...original, ...notes], explicit, tracker?.instrument) }];
         }
     }
     const brace = offset(definition.span_end) - 1;
@@ -74,7 +79,7 @@ export function recordNotes(source: string, song: Inspection, offset: (byte: num
     return [
         { start: insertion, end: insertion, text: '\n    ' + name + '();\n    ' + padding },
         { start: source.length, end: source.length,
-            text: '\n\n' + formatRecording(name, call.beat - wait, notes, tracker?.instrument) + '\n' },
+            text: '\n\n' + formatRecording(name, call.beat - wait, notes, explicit, tracker?.instrument) + '\n' },
     ];
 }
 

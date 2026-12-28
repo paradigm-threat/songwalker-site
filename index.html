@@ -359,32 +359,51 @@
     <a class="skip-editor" href="#song-editor">Skip to editor</a>
     <header class="site-header">
         <h1><a href="/">%SITE_NAME%</a></h1>
-        <nav aria-label="%SITE_NAME%">
-            <a href="/" class="nav-link active" aria-current="page">Editor</a>
-            <!-- site-learn-link -->
-            <a href="/keyboard.html" class="nav-link">Keyboard</a>
-            <!-- site-downloads-link -->
-        </nav>
+        <details class="site-help">
+            <summary>Help</summary>
+            <nav aria-label="Help">
+                <!-- site-learn-link -->
+                <a href="/keyboard.html" class="nav-link">Keyboard</a>
+                <!-- site-downloads-link -->
+            </nav>
+        </details>
     </header>
 
     <main id="song-editor">
     <div class="workspace-tabs" role="tablist" aria-label="Workspace">
         <button type="button" role="tab" id="tab-editor" aria-controls="panel-editor" aria-selected="true">Editor</button>
-        <button type="button" role="tab" id="tab-library" aria-controls="panel-library" aria-selected="false" tabindex="-1">Song Library</button>
-        <button type="button" role="tab" id="tab-saved" aria-controls="panel-saved" aria-selected="false" tabindex="-1">Saved Songs</button>
-        <button type="button" role="tab" id="tab-instruments" aria-controls="panel-instruments" aria-selected="false" tabindex="-1">Instruments and Effects</button>
+        <button type="button" role="tab" id="tab-library" aria-controls="panel-library" aria-selected="false" tabindex="-1">Songs</button>
+        <button type="button" role="tab" id="tab-instruments" aria-controls="panel-instruments" aria-selected="false" tabindex="-1" aria-label="Sounds, instruments and effects">Sounds</button>
         <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
     </div>
     <div class="toolbar">
-        <button id="play-btn" class="primary" title="Play song (Ctrl+Enter)">Play song</button>
-        <button id="pause-btn" type="button" disabled>Pause</button>
-        <button id="stop-btn" type="button">Stop</button>
-        <button id="song-record" type="button" aria-pressed="false">Record</button>
-        <button id="song-code-toggle" type="button" hidden aria-controls="song-code song-visual">Show Code</button>
-        <label class="song-seek-label">Position <input id="song-seek" type="range" min="0" max="1" value="0" step="0.25" disabled></label>
-        <button id="song-play-from" type="button" disabled>Play from here</button>
-        <label class="song-volume-label">Volume <input id="song-volume" type="range" min="0" max="100" value="100"></label>
-        <span id="status">Ready</span>
+        <div class="transport-actions">
+            <button id="play-btn" class="primary" type="button">
+                <svg aria-hidden="true" class="play-icon"><use href="/editor-icons.svg#play"></use></svg>
+                <svg aria-hidden="true" class="pause-icon"><use href="/editor-icons.svg#pause"></use></svg>
+                <span id="song-play-label">Play</span>
+            </button>
+            <button id="stop-btn" type="button"><svg aria-hidden="true"><use href="/editor-icons.svg#stop"></use></svg>Stop</button>
+            <button id="song-record" type="button"><svg aria-hidden="true"><use href="/editor-icons.svg#record"></use></svg><span id="song-record-label">Record</span></button>
+        </div>
+        <div class="transport-sliders">
+            <label class="song-seek-label">Position <input id="song-seek" type="range" min="0" max="1" value="0" step="0.25" disabled></label>
+            <label class="song-volume-label">Volume <input id="song-volume" type="range" min="0" max="100" value="100"></label>
+        </div>
+        <div class="transport-options">
+            <details class="playback-options compact-disclosure">
+                <summary>Playback</summary>
+                <div>
+                    <button id="song-play-from" type="button" disabled>Play from here</button>
+                    <button id="song-play-full" type="button" hidden>Play full mix</button>
+                </div>
+            </details>
+            <div class="editor-tools">
+                <button id="song-code-toggle" type="button" hidden aria-controls="song-code song-visual">Show Code</button>
+                <button id="song-advanced" type="button" aria-label="Advanced controls" aria-pressed="false" aria-controls="song-advanced-visual song-advanced-tracker song-advanced-code">Advanced</button>
+            </div>
+            <span id="status" data-idle>Ready</span>
+        </div>
         <span id="song-record-status" role="status"></span>
         <button id="song-record-apply" type="button" hidden>Apply recording to shared function</button>
         <button id="song-record-destination" type="button" hidden>Use selected track</button>
@@ -392,42 +411,56 @@
     </div>
     <div id="song-preset-host"></div>
     <section class="workspace-panel" id="panel-library" role="tabpanel" aria-labelledby="tab-library" hidden>
-        <div class="roll-tools">
-        <button id="new-btn" type="button">New Song</button>
-        <select id="song-select" aria-label="Load an example song">
-            <option value="">— Examples —</option>
-            <option value="first-groove">First Groove</option>
-            <option value="sleep-choir">Evening Choir</option>
-            <option value="synth-waves">Synth Waves</option>
-            <option value="chiptune-march">Chiptune March</option>
-            <option value="piano-ballad">Piano Ballad</option>
-            <option value="rock-beat">Rock Beat</option>
-            <option value="jazz-cafe">Jazz Café</option>
-            <option value="funk-slap">Funk Slap</option>
-            <option value="latin-groove">Latin Groove</option>
-            <option value="orchestral-sketch">Orchestral Sketch</option>
-            <option value="harp-and-strings">Harp &amp; Strings</option>
-            <option value="ambient-drift">Ambient Drift</option>
-            <option value="432hz-meditation">432 Hz Meditation</option>
-            <option value="composite-demo">Composite Demo</option>
-        </select>
-                <button id="open-btn" type="button">Open .sw or .swa</button>
-                <button id="save-btn" type="button">Export .sw</button>
-                <button id="song-migrate-file" type="button" aria-describedby="song-migrate-status">Convert legacy song</button>
+        <div class="roll-tools song-file-actions">
+            <button id="new-btn" type="button">New song</button>
+            <button id="open-btn" type="button">Open .sw or .swa</button>
+            <button id="save-btn" type="button">Export .sw</button>
+        </div>
+        <div class="song-library-sections">
+            <section aria-labelledby="song-examples-heading">
+                <h2 id="song-examples-heading">Examples</h2>
+                <select id="song-select" aria-label="Load an example song">
+                    <option value="">— Examples —</option>
+                    <option value="first-groove">First Groove</option>
+                    <option value="sleep-choir">Evening Choir</option>
+                    <option value="synth-waves">Synth Waves</option>
+                    <option value="chiptune-march">Chiptune March</option>
+                    <option value="piano-ballad">Piano Ballad</option>
+                    <option value="rock-beat">Rock Beat</option>
+                    <option value="jazz-cafe">Jazz Café</option>
+                    <option value="funk-slap">Funk Slap</option>
+                    <option value="latin-groove">Latin Groove</option>
+                    <option value="orchestral-sketch">Orchestral Sketch</option>
+                    <option value="harp-and-strings">Harp &amp; Strings</option>
+                    <option value="ambient-drift">Ambient Drift</option>
+                    <option value="432hz-meditation">432 Hz Meditation</option>
+                    <option value="composite-demo">Composite Demo</option>
+                </select>
+            </section>
+            <section id="panel-saved" aria-labelledby="song-saved-heading">
+                <h2 id="song-saved-heading">Saved songs</h2>
+                <div class="roll-tools">
+                    <label>Song name <input id="song-project-name" maxlength="80" placeholder="Untitled song"></label>
+                    <button id="song-project-save" type="button">Save to My Songs</button>
+                    <label>Saved song <select id="song-projects"></select></label>
+                    <button id="song-project-open" type="button" disabled>Open saved song</button>
+                    <p id="song-project-status" role="status"></p>
+                </div>
+            </section>
+        </div>
+        <details class="compact-disclosure song-file-tools">
+            <summary>File tools</summary>
+            <div class="roll-tools">
                 <button id="export-btn" type="button">Export WAV</button>
                 <button id="preset-btn" type="button">Presets</button>
-                <button id="song-migrate-open" type="button" hidden>Open converted copy</button>
-                <button id="song-migrate-download" type="button" hidden>Download converted copy</button>
-                <span id="song-migrate-status" role="status"></span>
-        </div>
-    </section>
-    <section class="workspace-panel" id="panel-saved" role="tabpanel" aria-labelledby="tab-saved" hidden>
-        <div class="roll-tools">
-            <label>Song name <input id="song-project-name" maxlength="80" placeholder="Untitled song"></label>
-            <button id="song-project-save" type="button">Save to My Songs</button>
-            <label>Saved song <select id="song-projects"></select></label>
-            <button id="song-project-open" type="button" disabled>Open saved song</button>
-            <p id="song-project-status" role="status"></p>
+                <button id="song-migrate-file" type="button" aria-describedby="song-migrate-status">Convert legacy song</button>
+                <button id="song-explicit-timing-file" type="button" aria-describedby="song-migrate-status">Convert to explicit timing</button>
+            </div>
+        </details>
+        <div class="roll-tools" id="song-converted-actions">
+            <button id="song-migrate-open" type="button" hidden>Open converted copy</button>
+            <button id="song-migrate-download" type="button" hidden>Download converted copy</button>
+            <span id="song-migrate-status" role="status"></span>
         </div>
     </section>
     <section class="workspace-panel" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
@@ -476,36 +509,40 @@
                             <option value="events">Event List</option>
                         </select>
                     </label>
+                    <button id="song-add" type="button">Add note</button>
+                    <button id="song-undo" type="button">Undo</button>
+                </div>
+                <div id="song-advanced-visual" class="roll-tools editor-advanced" data-editor-advanced hidden>
                     <label>Track function <select id="song-track"><option value="*">All tracks</option></select></label>
                     <button id="song-new-phrase" type="button">Add track</button>
+                    <button id="song-redo" type="button">Redo</button>
                 </div>
-                <div class="roll-tools">
+                <div id="song-range-home">
+                <div id="song-range-tools" class="roll-tools">
                     <button id="song-prev" type="button" aria-label="Previous eight beats">←</button>
                     <span id="song-page-label">Beats 1–8</span>
                     <label><input id="song-follow" type="checkbox" checked> Follow playback</label>
                     <button id="song-next" type="button" aria-label="Next eight beats">→</button>
                     <button id="song-lower" type="button" aria-label="Lower octave">Octave −</button>
                     <button id="song-higher" type="button" aria-label="Higher octave">Octave +</button>
+                    <button id="tracker-return-playhead" type="button" hidden>Return to playhead</button>
+                </div>
                 </div>
                 <div id="song-grid-scroll" class="song-grid-scroll" role="region" aria-label="Piano Roll" tabindex="0">
                     <div id="song-ruler" class="song-ruler" aria-hidden="true"></div>
                     <div id="song-grid" class="song-grid"></div>
                 </div>
                 <div id="song-tracker" hidden>
-                    <div class="roll-tools">
+                    <div class="song-tracker" id="tracker-scroll">
+                        <table id="tracker-grid" role="grid" aria-label="Song Tracker" aria-multiselectable="true"></table>
+                    </div>
+                    <div id="tracker-range-home"></div>
+                    <div id="song-advanced-tracker" class="roll-tools editor-advanced" data-editor-advanced hidden>
                         <button id="tracker-edit" type="button" aria-pressed="false">Step entry</button>
                         <label>Octave <input id="tracker-octave" type="number" min="0" max="8" value="4"></label>
                         <label>Step <input id="tracker-step" type="number" min="0" max="16" value="1"></label>
                         <label>Rows per beat <select id="tracker-resolution"><option>4</option><option>8</option><option>12</option><option>16</option></select></label>
                     </div>
-                    <div class="song-tracker" id="tracker-scroll">
-                        <table id="tracker-grid" role="grid" aria-label="Song Tracker" aria-multiselectable="true"></table>
-                    </div>
-                    <details id="tracker-cell-details" class="roll-tools">
-                        <summary>Cell note details</summary>
-                        <p id="tracker-cell-context"></p>
-                        <label>Note to edit <select id="tracker-cell-note" disabled></select></label>
-                    </details>
                 </div>
                 <div id="song-events" class="song-tracker" hidden>
                     <table>
@@ -519,7 +556,21 @@
                         <div id="song-arrange-ruler" class="arrange-row arrange-ruler" aria-hidden="true"></div>
                         <ul class="arrange-lanes" aria-label="Track calls"></ul>
                     </div>
-                    <div class="roll-tools">
+                </div>
+                <details id="song-selection-tools" class="compact-disclosure selection-tools" hidden>
+                    <summary>Selection <span id="song-selection"></span></summary>
+                    <details id="tracker-cell-details" class="roll-tools">
+                        <summary>Cell note details</summary>
+                        <p id="tracker-cell-context"></p>
+                        <label>Note to edit <select id="tracker-cell-note" disabled></select></label>
+                    </details>
+                    <div id="song-track-actions" class="roll-tools" hidden>
+                        <button id="song-audition" type="button" disabled>Audition track</button>
+                        <button id="song-play-call" type="button" disabled>Play call</button>
+                        <button id="song-loop-call" type="button" aria-pressed="false" disabled>Loop call</button>
+                        <button id="song-unique" type="button" disabled>Make Unique</button>
+                    </div>
+                    <div id="song-arrange-actions" class="roll-tools" hidden>
                         <button id="song-clip-notes" type="button" disabled>Open notes</button>
                         <button id="song-clip-instrument" type="button" disabled>Edit instrument</button>
                         <button id="song-copy-call" type="button" disabled>Copy call</button>
@@ -527,32 +578,20 @@
                         <button id="song-clip-earlier" type="button" disabled>Move phrase earlier</button>
                         <button id="song-clip-later" type="button" disabled>Move phrase later</button>
                     </div>
-                </div>
-                <div class="roll-tools">
-                    <button id="song-audition" type="button" disabled>Audition track</button>
-                    <button id="song-play-call" type="button" disabled>Play call</button>
-                    <button id="song-loop-call" type="button" aria-pressed="false" disabled>Loop call</button>
-                    <span id="song-monitor-status" role="status"></span>
-                </div>
-                <div class="roll-tools">
-                    <button id="song-add" type="button">Add note</button>
-                    <button id="song-unique" type="button" disabled>Make Unique</button>
-                    <button id="song-undo" type="button">Undo</button>
-                    <button id="song-redo" type="button">Redo</button>
-                </div>
-                <div class="roll-tools">
-                    <span id="song-selection" tabindex="-1">Select a note</span>
-                    <button id="song-note-source" type="button" disabled>Go to source</button>
-                </div>
-                <fieldset id="song-note-tools" class="roll-tools note-edit-tools" disabled>
-                    <legend>Edit note</legend>
-                    <label>Pitch (MIDI) <input id="song-pitch" type="number" min="0" max="127" step="1" value="60" required></label>
-                    <label>Beat <input id="song-beat" type="number" min="1" step="any" value="1" required></label>
-                    <label>Length <input id="song-gate" type="number" min="0.01" step="any" value="0.5" required></label>
-                    <label>Velocity <input id="song-velocity" type="number" min="0" max="127" step="any" value="100" required></label>
-                    <button id="song-note-apply" type="button">Apply note edit</button>
-                    <button id="song-note-delete" type="button">Delete note</button>
-                </fieldset>
+                    <div id="song-note-actions" class="roll-tools" hidden>
+                        <button id="song-note-source" type="button" disabled>Go to source</button>
+                    </div>
+                    <fieldset id="song-note-tools" class="roll-tools note-edit-tools" hidden disabled>
+                        <legend>Edit note</legend>
+                        <label>Pitch (MIDI) <input id="song-pitch" type="number" min="0" max="127" step="1" value="60" required></label>
+                        <label>Beat <input id="song-beat" type="number" min="1" step="any" value="1" required></label>
+                        <label>Length <input id="song-gate" type="number" min="0.01" step="any" value="0.5" required></label>
+                        <label>Velocity <input id="song-velocity" type="number" min="0" max="127" step="any" value="100" required></label>
+                        <button id="song-note-apply" type="button">Apply note edit</button>
+                        <button id="song-note-delete" type="button">Delete note</button>
+                    </fieldset>
+                </details>
+                <span id="song-monitor-status" role="status"></span>
                 <p id="song-edit-status" role="status"></p>
             </section>
             <div id="song-panel-divider" class="song-panel-divider" hidden tabindex="0"
@@ -561,6 +600,8 @@
             <section id="song-code" aria-labelledby="song-code-title">
                 <div class="workspace-heading">
                     <h2 id="song-code-title">Code</h2>
+                </div>
+                <div id="song-advanced-code" class="roll-tools editor-advanced" data-editor-advanced hidden>
                     <button id="song-fold-settings" type="button">Fold configuration</button>
                     <button id="song-expand-settings" type="button">Expand configuration</button>
                 </div>
@@ -573,18 +614,7 @@
                 </div>
             </section>
         </div>
-        <div class="editor-statusbar">
-            <div class="status-left">
-                <span id="status-errors" class="status-errors" role="alert"></span>
-                <span id="status-warnings" class="status-warnings" role="status"></span>
-            </div>
-            <span class="spacer"></span>
-            <div class="status-right">
-                <span id="status-version">loading…</span>
-            </div>
-        </div>
     </div>
-
     <section id="panel-instruments" class="workspace-panel" role="tabpanel" aria-labelledby="tab-instruments" hidden>
         <div id="song-sound-panel" class="song-sound-panel">
             <div id="song-monitor-instruments" class="roll-tools" role="group" aria-label="Instrument mutes"></div>
@@ -597,6 +627,27 @@
                             <button id="song-instrument-preset" type="button">Choose preset</button>
                             <button id="song-instrument-copy" type="button">Duplicate for this track</button>
                         </div>
+                        <details id="song-kit-aliases" hidden>
+                            <summary>Kit aliases</summary>
+                            <div id="song-kit-rows"></div>
+                            <div class="sound-actions">
+                                <button id="song-kit-add" type="button">Add alias</button>
+                                <button id="song-kit-suggest" type="button">Import kit names</button>
+                                <button id="song-kit-save" type="button">Save aliases</button>
+                            </div>
+                            <details>
+                                <summary>Upgrade kit</summary>
+                                <div class="sound-actions">
+                                    <label>New index URL <input id="song-kit-url" type="url" required></label>
+                                    <label>Index SHA-256 <input id="song-kit-digest" pattern="[0-9a-fA-F]{64}" required></label>
+                                    <label>Preset name <input id="song-kit-next-preset" required></label>
+                                    <button id="song-kit-inspect-upgrade" type="button">Review kit update</button>
+                                </div>
+                                <div id="song-kit-review" class="sound-actions"></div>
+                                <button id="song-kit-apply-upgrade" type="button" hidden>Apply kit update</button>
+                            </details>
+                            <p id="song-kit-status" role="status"></p>
+                        </details>
                         <details id="song-preset-details">
                             <summary>Preset structure</summary>
                             <p id="song-preset-detail-status" role="status"></p>
@@ -630,6 +681,18 @@
                     </fieldset>
         </div>
     </section>
+    <div class="editor-statusbar">
+        <div class="status-left">
+            <span id="status-errors" class="status-errors" role="alert"></span>
+            <span id="status-warnings" class="status-warnings" role="status"></span>
+            <span id="song-draft-status" class="status-info" role="status"></span>
+        </div>
+        <span class="spacer"></span>
+        <div class="status-right">
+            <span id="status-version">loading…</span>
+        </div>
+    </div>
+
     </main>
 
     <div class="footer">

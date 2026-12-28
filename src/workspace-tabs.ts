@@ -2,6 +2,7 @@ export function mountWorkspaceTabs() {
     const tabs = [...document.querySelectorAll<HTMLButtonElement>('.workspace-tabs [role="tab"]')];
 
     function activate(id: string, focus = false) {
+        document.querySelector<HTMLElement>('.editor-tools')!.hidden = id !== 'editor';
         for (const tab of tabs) {
             const active = tab.id === `tab-${id}`;
             const panel = document.getElementById(tab.getAttribute('aria-controls')!)!;
@@ -12,6 +13,7 @@ export function mountWorkspaceTabs() {
             if (opening) panel.dispatchEvent(new Event('workspaceactivate'));
             if (active && focus) tab.focus();
         }
+        document.dispatchEvent(new Event('workspacechange'));
     }
 
     tabs.forEach((tab, index) => {

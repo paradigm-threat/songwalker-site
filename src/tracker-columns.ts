@@ -1,4 +1,4 @@
-import { beatText, type Inspection, type PlottedNote } from './song-edit.ts';
+import { beatText, midiPitch, type Inspection, type PlottedNote } from './song-edit.ts';
 import { trackCalls, type TrackCall } from './track-playback.ts';
 
 type Instrument = Inspection['instruments'][number];
@@ -10,6 +10,9 @@ export type TrackerColumn = {
     instrument: Instrument;
     track?: string;
     calls: CallRange[];
+    kitGroup?: string;
+    kitToggle?: "expand" | "collapse";
+    voice?: number | null;
 };
 
 export function trackerCallKey(call: Pick<TrackCall, 'lane' | 'occurrence'>): string {
@@ -20,7 +23,8 @@ export function instrumentKey(song: Inspection, note: PlottedNote): string {
     return song.instruments[note.origin.instrument ?? 0]?.key ?? 'default';
 }
 
-export function trackerColumns(song: Inspection, notes: readonly PlottedNote[], recordingOwners: readonly (number | undefined)[] = []) {
+export function trackerColumns(song: Inspection, notes: readonly PlottedNote[], recordingOwners: readonly (number | undefined)[] = [],
+    expanded: ReadonlySet<string> = new Set()) {
     const groups = new Map<string, Map<string, Set<number>>>();
     function add(instrument: string, track: string, index?: number) {
         const tracks = groups.get(instrument) ?? new Map<string, Set<number>>();
@@ -71,13 +75,31 @@ export function trackerColumns(song: Inspection, notes: readonly PlottedNote[], 
     const ranges = trackCalls(song.placements);
     const columns: TrackerColumn[] = [];
     const byAddress = new Map<string, string>();
+    const byKit = new Map<string, Map<number | null, string>>();
     const address = (instrument: string, index?: number) => JSON.stringify([instrument, index]);
     function addColumns(instrument: Instrument, track: string | undefined, slots: CallRange[][]) {
         slots.forEach((calls, slot) => {
             const key = JSON.stringify([instrument.key, track, slot]);
             const owner = track === undefined ? '' : ' / ' + (track ? track + '()' : 'Song');
             const label = instrument.name + owner + (slots.length > 1 ? ' · ' + (slot + 1) : '');
-            columns.push({ key, label, instrument, track, calls });
+            const hits = Object.entries(instrument.hits ?? {});
+            const base = { key, label, instrument, track, calls };
+            if (!hits.length || !expanded.has(key)) {
+                columns.push(hits.length ? { ...base, kitGroup: key, kitToggle: 'expand' } : base);
+            } else {
+                const voices = new Map<number | null, string>();
+                for (const [alias, hit] of hits) if (!voices.has(hit.midi)) voices.set(hit.midi, alias);
+                // Order by trigger so renaming a voice does not move its column.
+                const ordered = [...voices].sort(([a], [b]) => a! - b!);
+                const keys = new Map<number | null, string>();
+                for (const [voice, alias] of [...ordered, [null, 'Other notes'] as const]) {
+                    const child = key + '/' + (voice ?? 'other');
+                    columns.push({ ...base, key: child, label: label + ' / ' + alias,
+                        kitGroup: key, kitToggle: keys.size ? undefined : 'collapse', voice });
+                    keys.set(voice, child);
+                }
+                byKit.set(key, keys);
+            }
             for (const call of calls) byAddress.set(address(instrument.key, call.index), key);
             if (track === '') byAddress.set(address(instrument.key), key);
         });
@@ -109,10 +131,18 @@ export function trackerColumns(song: Inspection, notes: readonly PlottedNote[], 
         }
     }
     if (!columns.length) addColumns({ key: 'default', name: 'Default instrument' }, undefined, [[]]);
+    function columnFor(instrument: string, placement: number | undefined, midi?: number) {
+        const base = byAddress.get(address(instrument, placement));
+        if (!base) return undefined;
+        const voices = byKit.get(base);
+        if (!voices) return base;
+        if (midi === undefined) return voices.values().next().value;
+        return voices.get(midi) ?? voices.get(null);
+    }
     return {
         columns,
-        lookup: (note: PlottedNote) => byAddress.get(address(instrumentKey(song, note), owner(note))) ?? '',
-        columnFor: (instrument: string, placement: number) => byAddress.get(address(instrument, placement)),
+        lookup: (note: PlottedNote) => columnFor(instrumentKey(song, note), owner(note), midiPitch(note.pitch)) ?? '',
+        columnFor,
     };
 }
 
@@ -131,4 +161,16 @@ export function trackerCallAt(column: TrackerColumn, beat: number, extend = fals
 export function trackerCellContext(column: TrackerColumn, beat: number): string {
     const call = trackerCallAt(column, beat, true);
     return column.label + (call ? ', call starts at beat ' + beatText(call.start + 1) : '');
+}
+
+export function trackerVoiceMatches(column: TrackerColumn, midi: number): boolean {
+    if (column.voice === undefined) return true;
+    if (column.voice !== null) return column.voice === midi;
+    return !Object.values(column.instrument.hits ?? {}).some(hit => hit.midi === midi);
+}
+
+export function trackerAlias(column: TrackerColumn, midi: number, preferred?: string): string | undefined {
+    const hits = column.instrument.hits;
+    if (preferred && hits?.[preferred]?.midi === midi) return preferred;
+    return Object.entries(hits ?? {}).find(([, hit]) => hit.midi === midi)?.[0];
 }
