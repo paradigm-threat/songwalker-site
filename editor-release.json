@@ -1,5 +1,5 @@
 {
-  "editor": "709e24d25393ea8fe58b17b6de23bd4b65539159",
+  "editor": "c13ed1feae1e9e735fa044367003bc317a9073b1",
   "sdk": "dae69c7e8e70afd2f7a77938e6f3b2aed56987a1",
   "site": "songwalker-web",
   "archiveFormat": 1,
@@ -9,5 +9,6 @@
   "coreWasmSha256": "e6792db5a9307b336e12416dba2fef46e39dc7acb8195b70153281182d9a6d80",
   "codeCursor": 1,
   "firstGrooveSha256": "8ff6cf367839bde7848fe6f3f2b62b27194e0854730bd98d1fffd71480731852",
-  "tvAdjacentFocus": 1
+  "tvAdjacentFocus": 1,
+  "instrumentTracker": 1
 }
