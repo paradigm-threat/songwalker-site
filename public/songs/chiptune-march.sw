@@ -28,15 +28,15 @@ track harmony() {
     track.instrument = pulse
     track.noteLength = 1/4
 
-    [E4, G4] /2  [E4, G4] /2
-    [D4, G4] /2  [D4, G4] /2
-    [E4, G4] /2  [E4, G4] /2
-    [F4, A4] /2  [E4, G4] /2
+    E4 0 G4 /2  E4 0 G4 /2
+    D4 0 G4 /2  D4 0 G4 /2
+    E4 0 G4 /2  E4 0 G4 /2
+    F4 0 A4 /2  E4 0 G4 /2
 
-    [F4, A4] /2  [E4, G4] /2
-    [F4, A4] /2  [E4, G4] /2
-    [F4, A4] /2  [E4, G4] /2
-    [E4, G4] /1
+    F4 0 A4 /2  E4 0 G4 /2
+    F4 0 A4 /2  E4 0 G4 /2
+    F4 0 A4 /2  E4 0 G4 /2
+    E4 0 G4 /1
 }
 
 track bass() {

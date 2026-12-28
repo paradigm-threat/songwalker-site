@@ -18,10 +18,10 @@ chords()
 
 track voices() {
     track.instrument = choir;
-    [F3, A3, C4]*38@5 4
-    [F3, Bb3, D4]*35@5 4
-    [E3, G3, C4]*34@5 4
-    [F3, A3, C4]*34@5 4
+    F3*38@5 0 A3*38@5 0 C4*38@5 4
+    F3*35@5 0 Bb3*35@5 0 D4*35@5 4
+    E3*34@5 0 G3*34@5 0 C4*34@5 4
+    F3*34@5 0 A3*34@5 0 C4*34@5 4
 }
 
 track anchor() {
@@ -32,8 +32,8 @@ track anchor() {
 
 track chords() {
     track.instrument = pad;
-    [A3, C4]*24@5 4
-    [Bb3, D4]*23@5 4
-    [G3, C4]*22@5 4
-    [A3, C4]*20@5 4
+    A3*24@5 0 C4*24@5 4
+    Bb3*23@5 0 D4*23@5 4
+    G3*22@5 0 C4*22@5 4
+    A3*20@5 0 C4*20@5 4
 }
