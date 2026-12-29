@@ -373,16 +373,29 @@ browserSuite: try {
         });
         await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?visualizer' });
         await until(() => evalJs('window.musicPlayAttached'), 'Visualizer DAW did not start');
-        await evalJs(`document.querySelector('#song-visualizer-open').click();
-            document.querySelector('#song-visualizer-toggle').click();
-            document.querySelector('#play-btn').click();`);
+        const strip = 'document.querySelector("#song-visualizer-strip")';
+        const toggle = 'document.querySelector("#song-visualizer-toggle")';
+        await until(() => evalJs('!' + strip + '.hidden && ' + toggle + '.getAttribute("aria-expanded") === "true"'),
+            'The compact visualizer was missing from the default Editor view');
+        await evalJs(toggle + '.focus()');
+        for (const type of ['rawKeyDown', 'keyUp']) {
+            await send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+        }
+        assert.equal(await evalJs(strip + '.hidden'), true);
+        assert.equal(await evalJs(toggle + ' === document.activeElement'), true);
+        const firstNavigation = await evalJs('window.workspaceNavigation');
+        await send('Page.reload', {});
+        await until(() => evalJs('window.musicPlayAttached && window.workspaceNavigation !== ' + firstNavigation +
+            ' && ' + toggle + '.getAttribute("aria-expanded") === "false"'), 'Hidden strip setting did not survive reload');
+        await evalJs(toggle + '.click(); document.querySelector("#song-visualizer-open").click(); document.querySelector("#play-btn").click();');
         await until(() => evalJs('window.audioChunks.length > 0'), 'The synthetic SPC did not play');
         await until(() => evalJs(`(() => {
             const levels = [...document.querySelectorAll('#panel-visualizer meter')];
             return levels.length === 8 && levels[0].value > 0 && levels[1].value > 0 &&
                 levels.slice(2).every(meter => meter.value === 0);
         })()`), 'The visualizer did not expose eight measured SPC voices');
-        assert.equal(await evalJs(`document.querySelector('#song-visualizer-toggle').getAttribute('aria-expanded')`), 'true');
+        assert.equal(await evalJs(strip + '.hidden'), true, 'The full view displayed a duplicate strip');
+        assert.equal(await evalJs(toggle + '.hidden'), true);
         assert.equal(await evalJs(`typeof window.ClevertreeVisualizerSignal?.drawBars`), 'function');
         await evalJs(`(() => {
             const view = document.querySelector('#song-view');
@@ -392,13 +405,24 @@ browserSuite: try {
         })()`);
         await until(() => evalJs(`document.querySelector('#song-visualizer-strip p').textContent === 'Song + Audition'`),
             'The compact visualizer did not show the song and audition together');
+        await evalJs('window.ClevertreeVisualizerSignal = undefined');
+        await until(() => evalJs(`(() => {
+            const canvas = document.querySelector('#song-visualizer-strip canvas');
+            const alpha = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height - 2).data;
+            return !canvas.closest('[hidden]') && alpha.some((value, index) => index % 4 === 3 && value > 0);
+        })()`), 'The compact spectrum did not render with the shared renderer unavailable');
+        await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
+        assert.equal(await evalJs(strip + '.scrollHeight <= ' + strip + '.clientHeight + 1'), true);
+        assert.equal(await evalJs(strip + '.scrollWidth <= ' + strip + '.clientWidth + 1'), true);
+        await evalJs('document.querySelector("#tab-settings").click()');
+        assert.equal(await evalJs(strip + '.hidden'), true, 'The strip remained visible in Settings');
         await evalJs(`document.querySelector('#song-visualizer-open').click()`);
         await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
         assert.equal(await evalJs(`document.querySelector('#panel-visualizer').scrollWidth <= document.querySelector('#panel-visualizer').clientWidth + 1`), true);
         await evalJs(`document.querySelector('#panel-visualizer button').click()`);
         assert.equal(await evalJs(`document.querySelector('#song-visualizer-strip button').textContent`), 'Resume visualizer');
         assert.deepEqual(pageErrors, []);
-        console.log('Chrome verified the visualizer drawers, measured SPC voices, shared pause and narrow layout.');
+        console.log('Chrome verified the default strip, persisted keyboard toggle, mixed audio, fallback spectrum, measured SPC voices and narrow layout.');
         break browserSuite;
     }
     if (process.env.SONGWALKER_INSTRUMENTS_ONLY === '1') {

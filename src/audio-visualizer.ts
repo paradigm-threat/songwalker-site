@@ -1,3 +1,5 @@
+import { readWorkspacePreference, saveWorkspacePreference } from './workspace-tabs';
+
 declare global {
     var ClevertreeVisualizerSignal: {
         drawBars: (canvas: HTMLCanvasElement, bands: ArrayLike<number>, color: string) => void;
@@ -32,7 +34,12 @@ function makeView(root: HTMLElement, compact: boolean) {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = 'Pause visualizer';
-    root.append(title, button, source, plot, meters);
+    const header = document.createElement('div');
+    header.className = 'visualizer-heading';
+    if (!compact) header.append(title);
+    header.append(source, button);
+    root.append(header, plot);
+    if (!compact) root.append(meters);
     const groups = new Map<string, { container: HTMLFieldSetElement; levels: HTMLMeterElement[] }>();
     function drawVoices(voices: VoiceReading[]) {
         if (compact) return;
@@ -69,11 +76,26 @@ function makeView(root: HTMLElement, compact: boolean) {
     return { root, title, source, plot, button, drawVoices };
 }
 
+function drawFallbackBars(canvas: HTMLCanvasElement, bands: Float32Array, color: string) {
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    const { width, height } = canvas;
+    const spacing = width / bands.length;
+    context.clearRect(0, 0, width, height);
+    context.fillStyle = color;
+    bands.forEach((level, index) => {
+        const bar = Math.max(2, Math.min(1, level) * height);
+        context.fillRect(index * spacing, height - bar, Math.max(1, spacing - 2), bar);
+    });
+}
+
 export function mountAudioVisualizer(host: VisualizerSource, openView: () => void) {
     const detail = makeView(document.getElementById('panel-visualizer')!, false);
     const strip = makeView(document.getElementById('song-visualizer-strip')!, true);
     const toggle = document.querySelector<HTMLButtonElement>('#song-visualizer-toggle')!;
     const open = document.querySelector<HTMLButtonElement>('#song-visualizer-open')!;
+    const editor = document.getElementById('panel-editor')!;
+    let showStrip = readWorkspacePreference('visualizer-strip') !== 'off';
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
     let paused = reducedMotion.matches;
     let timer: number | undefined;
@@ -99,6 +121,7 @@ export function mountAudioVisualizer(host: VisualizerSource, openView: () => voi
 
     function paint(readSamples: boolean) {
         const analyser = host.analyser();
+        if (readSamples && analyser) loadSharedDSP();
         let displayBands: Float32Array = browserBands;
         if (readSamples && analyser && dsp) {
             if (!fft || sampleRate !== analyser.context.sampleRate) {
@@ -125,24 +148,33 @@ export function mountAudioVisualizer(host: VisualizerSource, openView: () => voi
             displayBands.fill(0);
         }
         const description = host.playbackLabel();
-        const voices = readSamples ? host.voices() : [];
+        const voices = readSamples && !detail.root.closest('[hidden]') ? host.voices() : [];
         for (const view of [detail, strip]) {
             if (view.root.closest('[hidden]')) continue;
-            view.source.textContent = description;
+            if (view.source.textContent !== description) view.source.textContent = description;
             if (!readSamples) continue;
-            const renderer = globalThis.ClevertreeVisualizerSignal;
-            view.plot.hidden = !renderer;
-            renderer?.drawBars(view.plot, displayBands, getComputedStyle(view.plot).color);
+            const draw = globalThis.ClevertreeVisualizerSignal?.drawBars ?? drawFallbackBars;
+            draw(view.plot, displayBands, getComputedStyle(view.plot).color);
             view.drawVoices(voices);
         }
     }
 
     function update() {
-        const visible = !detail.root.closest('[hidden]') || !strip.root.closest('[hidden]');
+        const detailVisible = !detail.root.closest('[hidden]');
+        toggle.hidden = editor.hidden || detailVisible;
+        const stripVisible = !toggle.hidden && showStrip;
+        if (!stripVisible && !strip.root.hidden && strip.root.contains(document.activeElement)) {
+            const destination = detailVisible ? document.getElementById('song-view') :
+                editor.hidden ? document.querySelector<HTMLElement>('.workspace-tabs [aria-selected="true"]') : toggle;
+            destination?.focus();
+        }
+        strip.root.hidden = !stripVisible;
+        toggle.setAttribute('aria-expanded', String(stripVisible));
+        const visible = detailVisible || stripVisible;
         const active = visible && !paused && !document.hidden;
-        if (active !== enabled) { enabled = active; host.enabled(active); }
-        if (active) loadSharedDSP();
-        else { fft?.free(); fft = undefined; }
+        const meterVoices = active && detailVisible;
+        if (meterVoices !== enabled) { enabled = meterVoices; host.enabled(meterVoices); }
+        if (!active) { fft?.free(); fft = undefined; }
         if (active && timer === undefined) timer = window.setInterval(() => paint(true), 40);
         if (!active && timer !== undefined) { clearInterval(timer); timer = undefined; }
         for (const view of [detail, strip]) {
@@ -155,9 +187,8 @@ export function mountAudioVisualizer(host: VisualizerSource, openView: () => voi
         view.button.onclick = () => { paused = !paused; update(); };
     }
     toggle.onclick = () => {
-        strip.root.hidden = !strip.root.hidden;
-        toggle.setAttribute('aria-expanded', String(!strip.root.hidden));
-        toggle.textContent = strip.root.hidden ? 'Show visualizer strip' : 'Hide visualizer strip';
+        showStrip = !showStrip;
+        saveWorkspacePreference('visualizer-strip', showStrip ? 'on' : 'off');
         update();
     };
     open.onclick = () => { openView(); detail.title.focus(); };

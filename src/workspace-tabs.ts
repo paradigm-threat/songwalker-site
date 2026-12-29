@@ -1,4 +1,4 @@
-type WorkspacePreference = 'tab' | 'view';
+type WorkspacePreference = 'tab' | 'view' | 'visualizer-strip';
 
 function workspaceKey(preference: WorkspacePreference) {
     return `${import.meta.env.VITE_SONG_STORAGE_KEY}_workspace_${preference}`;
