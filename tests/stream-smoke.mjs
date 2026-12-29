@@ -1019,7 +1019,7 @@ browserSuite: try {
     await evalJs(`const view = document.querySelector('#song-view'); view.value = 'tracker'; view.dispatchEvent(new Event('change'));`);
     assert.ok(await evalJs(`Number(document.querySelector('#tracker-grid').getAttribute('aria-rowcount')) > 4000 &&
         document.querySelectorAll('#tracker-grid [data-tracker-row]').length < 55`));
-    assert.ok(await evalJs(`document.querySelector('#song-advanced').getAttribute('aria-pressed') === 'false' &&
+    assert.ok(await evalJs(`!document.querySelector('#song-advanced').checked &&
         [...document.querySelectorAll('[data-editor-advanced]')].every(section => section.hidden) &&
         document.querySelector('#tracker-grid thead th').textContent === 'Beat' &&
         document.querySelector('#tracker-grid thead th').offsetWidth < 112 &&
@@ -1027,8 +1027,14 @@ browserSuite: try {
         document.querySelector('#tracker-grid [data-tracker-row="2"] th').getAttribute('aria-label') === 'Beat 1.5' &&
         document.querySelector('#tracker-grid td[data-row="0"]').textContent === 'C4(½)'`),
         'Simple Tracker must start with compact fraction and pitch labels, and hide advanced tools');
-    await evalJs('document.querySelector("#song-advanced").click()');
+    await evalJs('document.querySelector("#tab-settings").click(); document.querySelector("#song-advanced").focus()');
+    assert.equal(await evalJs('document.activeElement.closest("#panel-settings") !== null && ' +
+        'document.activeElement.labels[0].textContent.trim() === "Show advanced editor controls"'), true);
+    for (const type of ['rawKeyDown', 'keyUp']) {
+        await send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+    }
     assert.equal(await evalJs('localStorage.getItem("songwalker.editor-advanced")'), 'true');
+    await evalJs('document.querySelector("#tab-editor").click()');
 
     assert.ok(await evalJs(`document.querySelector('#tracker-scroll').getBoundingClientRect().bottom <=
         document.querySelector('#song-range-tools').getBoundingClientRect().top &&
@@ -1360,7 +1366,7 @@ browserSuite: try {
 
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?tracker-test' });
     await until(() => evalJs('window.musicPlayAttached'), 'The editor did not initialize for Tracker entry');
-    assert.equal(await evalJs('document.querySelector("#song-advanced").getAttribute("aria-pressed")'), 'true',
+    assert.equal(await evalJs('document.querySelector("#song-advanced").checked'), true,
         'The advanced preference must survive reload');
 
     await evalJs(`(() => {
@@ -1512,7 +1518,20 @@ browserSuite: try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    assert.equal(await evalJs('document.activeElement.id'), 'song-midi-quick-connect', 'Tab should move from workspace tabs to MIDI');
+    assert.equal(await evalJs('document.activeElement.id'), 'song-commands', 'Tab should move from workspace tabs to Commands');
+    assert.equal(await evalJs('document.activeElement.parentElement.matches(".workspace-navigation") && ' +
+        '!document.activeElement.closest("[role=tablist]")'), true);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await until(() => evalJs('document.querySelector("#song-command-dialog").open && document.activeElement.id === "song-command-query"'),
+        'Enter on Commands should open the dialog and focus search');
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await until(() => evalJs('!document.querySelector("#song-command-dialog").open && document.activeElement.id === "song-commands"'),
+        'Escape should close Commands and restore focus to the top row');
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    assert.equal(await evalJs('document.activeElement.id'), 'song-midi-quick-connect', 'Tab should move from Commands to MIDI');
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     assert.equal(await evalJs('document.activeElement.id'), 'full-window-btn', 'Tab should move from MIDI to full window');

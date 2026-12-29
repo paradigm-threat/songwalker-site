@@ -27,6 +27,16 @@ export function enableRemoteNavigation() {
         }
         const arrow = arrows[event.key];
         if (!arrow || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const workspaceTabs = '.workspace-navigation > [role="tablist"]';
+        const bridge = event.key === 'ArrowUp' && active.id === 'play-btn'
+            ? document.getElementById('tab-editor')
+            : event.key === 'ArrowDown' && active.closest(workspaceTabs)
+                ? document.getElementById('play-btn') : undefined;
+        if (bridge) {
+            event.preventDefault();
+            bridge.focus();
+            return;
+        }
         // Left/right operate sliders and vertical arrows operate openable number fields.
         if (active instanceof HTMLInputElement &&
             (active.type === 'range' ? arrow[0] !== 0 : arrow[1] !== 0)) return;

@@ -378,6 +378,7 @@
             <button type="button" role="tab" id="tab-library" aria-controls="panel-library" aria-selected="false" tabindex="-1">Songs</button>
             <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
         </div>
+        <button id="song-commands" type="button" aria-haspopup="dialog">Commands</button>
         <button id="song-midi-quick-connect" type="button">Connect MIDI</button>
         <button id="full-window-btn" type="button" aria-controls="song-editor">Full window</button>
     </div>
@@ -421,10 +422,8 @@
                 </div>
             </details>
             <button id="song-visualizer-toggle" type="button" aria-expanded="false" aria-controls="song-visualizer-strip">Visualizer strip</button>
-            <button id="song-commands" type="button" aria-haspopup="dialog">Commands</button>
             <div class="editor-tools">
                 <button id="song-code-toggle" type="button" hidden aria-controls="song-code song-visual">Show Code</button>
-                <button id="song-advanced" type="button" aria-label="Advanced controls" aria-pressed="false" aria-controls="song-advanced-visual song-advanced-tracker song-advanced-code">Advanced</button>
             </div>
             <span id="status" role="status" data-idle>Ready</span>
         </div>
@@ -472,6 +471,10 @@
     </section>
     <section class="workspace-panel" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
         <div class="roll-tools">
+            <label class="advanced-editor-setting">
+                <input id="song-advanced" type="checkbox" aria-controls="song-advanced-visual song-advanced-tracker song-advanced-code">
+                Show advanced editor controls
+            </label>
                 <label>Missing samples
                     <select id="sample-fallback">
                         <option value="tone">Quiet fallback tone</option>

@@ -173,7 +173,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     const unique = required<HTMLButtonElement>('song-unique');
     const add = required<HTMLButtonElement>('song-add');
     const addPhrase = required<HTMLButtonElement>('song-new-phrase');
-    const advancedToggle = required<HTMLButtonElement>('song-advanced');
+    const advancedToggle = required<HTMLInputElement>('song-advanced');
     const advancedSections = [...shell.querySelectorAll<HTMLElement>('[data-editor-advanced]')];
     const advancedPreference = 'songwalker.editor-advanced';
     let advanced = false;
@@ -181,16 +181,16 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
 
     function showAdvanced(enabled: boolean) {
         advanced = enabled;
-        advancedToggle.setAttribute('aria-pressed', String(enabled));
+        advancedToggle.checked = enabled;
         for (const section of advancedSections) {
-            if (!enabled && section.contains(document.activeElement)) advancedToggle.focus({ preventScroll: true });
+            if (!enabled && section.contains(document.activeElement)) view.focus({ preventScroll: true });
             section.hidden = !enabled;
         }
     }
 
     showAdvanced(advanced);
-    advancedToggle.onclick = () => {
-        showAdvanced(!advanced);
+    advancedToggle.onchange = () => {
+        showAdvanced(advancedToggle.checked);
         try { localStorage.setItem(advancedPreference, String(advanced)); } catch { /* Session only. */ }
     };
     selectionTools.addEventListener('keydown', event => {

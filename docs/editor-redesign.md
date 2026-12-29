@@ -1,6 +1,6 @@
 # Songwalker editor redesign
 
-The homepage opens on a playable example. Editor, Songs, Sounds, and Settings share one transport. Songs contains examples, saved songs, and file tools. Sounds exposes instruments and effects. The Editor has a resizable Song and Code split. Narrow windows open the visual workspace and offer a Code switch. Simple shows the transport and core editing actions. The Advanced switch remembers its state locally and reveals recurring tools. Open Selection for details about a note or track call.
+The homepage opens on a playable example. Editor, Songs, Sounds, and Settings share one transport. Songs contains examples, saved songs, and file tools. Sounds exposes instruments and effects. The Editor has a resizable Song and Code split. Narrow windows open the visual workspace and offer a Code switch. Simple shows the transport and core editing actions. Enable **Show advanced editor controls** in Settings to reveal the extra tools in the Editor. Songwalker remembers the setting. Open Selection for details about a note or track call.
 
 ## Function-based editing
 
@@ -153,4 +153,4 @@ A new placement shares its source definition. Use **Make Unique** before editing
 
 Click the ruler or use **Set playhead** to choose where the full mix starts. **Rewind** returns to beat 1. In **Loop range**, set A and B using the fields or the playhead buttons. With the loop on, playback wraps from B to A and starts at A if the cursor is outside the range. **Loop Call** remains available for repeating one selected call.
 
-Press **Option+Shift+K** on macOS or **Alt+Shift+K** elsewhere to open searchable **Commands**. Settings shows the active bindings alongside the Tracker profile. For example, use Option/Alt+Shift+A to open Arrange, Option/Alt+Shift+G to focus Position, and Option/Alt+Shift+L to toggle the loop. Space starts or pauses playback outside text, note-entry, and native activation controls.
+Open **Commands** from the top workspace row or press **Option+Shift+K** on macOS or **Alt+Shift+K** elsewhere. Settings shows the active bindings alongside the Tracker profile. For example, use Option/Alt+Shift+A to open Arrange, Option/Alt+Shift+G to focus Position, and Option/Alt+Shift+L to toggle the loop. Space starts or pauses playback outside text, note-entry, and native activation controls.

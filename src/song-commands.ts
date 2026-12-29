@@ -198,7 +198,8 @@ export function mountSongCommands(host: Host) {
     launcher.onclick = open;
     get('song-command-close').onclick = () => dialog.close('cancel');
     dialog.addEventListener('close', () => {
-        if (dialog.returnValue !== 'run') {
+        const active = document.activeElement;
+        if (dialog.returnValue !== 'run' && (!active || active === document.body || dialog.contains(active))) {
             (opener && opener.isConnected && !opener.closest('[hidden]') ? opener : launcher).focus();
         }
     });
