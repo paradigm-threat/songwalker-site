@@ -684,17 +684,18 @@ browserSuite: try {
             'MIDI Edit fixture did not connect');
         const source = () => evalJs(`localStorage.getItem(${storageKey})`);
         async function caret(text) {
-            await until(() => evalJs('[...document.querySelectorAll("#song-code .view-line")].some(el => el.textContent.includes(' +
-                JSON.stringify(text) + '))'), 'Code did not render ' + text);
-            const box = await evalJs(`(() => {
-                const line = [...document.querySelectorAll('#song-code .view-line')].find(el => el.textContent.includes(${JSON.stringify(text)}));
-                line.scrollIntoView({block:'nearest'});
-                const token = [...line.firstElementChild.children].find(el => el.textContent.includes(${JSON.stringify(text)}));
-                const rect = (token ?? line.firstElementChild).getBoundingClientRect();
-                return {x:rect.left + 3, y:rect.top + rect.height / 2};
-            })()`);
-            await send('Input.dispatchMouseEvent', {type:'mousePressed', button:'left', clickCount:1, ...box});
-            await send('Input.dispatchMouseEvent', {type:'mouseReleased', button:'left', clickCount:1, ...box});
+            const lineIndex = '[...document.querySelectorAll("#song-code .view-line")].findIndex(el => el.textContent.includes(' +
+                JSON.stringify(text) + '))';
+            await until(async () => await evalJs(lineIndex) >= 0, 'Code did not render ' + text);
+            const index = await evalJs(lineIndex);
+            await evalJs('document.querySelector("#song-code [role=textbox]").focus()');
+            async function arrow(key, windowsVirtualKeyCode) {
+                for (const type of ['rawKeyDown', 'keyUp']) {
+                    await send('Input.dispatchKeyEvent', {type, key, code:key, windowsVirtualKeyCode});
+                }
+            }
+            for (let line = 0; line < 8; line++) await arrow('ArrowUp', 38);
+            for (let line = 0; line < index; line++) await arrow('ArrowDown', 40);
         }
         await evalJs(`const editorView = document.querySelector('#song-view'); editorView.value='piano';
             editorView.dispatchEvent(new Event('change'));`);
