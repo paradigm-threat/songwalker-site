@@ -1,8 +1,9 @@
 import { mountAudioVisualizer } from './audio-visualizer';
+import { mountWorkspaceWindow } from './workspace-window';
 import { factoryArchiveAssets, factoryLibrary, mountSoundBank } from './sound-bank';
 import { mountArchiveSampleControls } from './archive-sample-controls';
 import { changeSampleMappings, copySampleInstrument, sampleZones, writeArchive, sourcePins, type SampleArchiveChange, type SampleMapping } from './archive-samples';
-import { initWasm, core_version, SongDocument, prepareChipRenders, inspectChipFile, SongPlayer, PresetLoader, PresetBrowser, setupFullscreen, SongPresetPreparation, openSongArchive, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback } from 'songwalker-js';
+import { initWasm, core_version, SongDocument, prepareChipRenders, inspectChipFile, SongPlayer, PresetLoader, PresetBrowser, SongPresetPreparation, openSongArchive, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback } from 'songwalker-js';
 import { LANGUAGE_ID } from 'songwalker-js/monaco';
 import { createSongSourceEditor } from './source-editor';
 import * as monaco from 'monaco-editor';
@@ -452,8 +453,10 @@ async function main() {
         try { localStorage.setItem(fallbackStorageKey, fallbackSelect.value); } catch { /* Session only. */ }
     });
 
-    // Fullscreen toggle (shared component)
-    setupFullscreen(editor);
+    mountWorkspaceWindow(
+        document.querySelector<HTMLButtonElement>('#full-window-btn')!,
+        () => editor.layout(),
+    );
 
     /** Clear all status bar errors/warnings and Monaco markers. */
     function clearStatusErrors() {

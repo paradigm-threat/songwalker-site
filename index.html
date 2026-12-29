@@ -45,7 +45,9 @@
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
             background: var(--bg);
             color: var(--text);
-            min-height: 100vh;
+            block-size: 100vh;
+            block-size: 100dvh;
+            overflow: hidden;
             display: flex;
             flex-direction: column;
         }
@@ -377,7 +379,9 @@
             <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
         </div>
         <button id="song-midi-quick-connect" type="button">Connect MIDI</button>
+        <button id="full-window-btn" type="button" aria-controls="song-editor">Full window</button>
     </div>
+    <div class="workspace-scroll">
     <div class="toolbar">
         <div class="transport-actions">
             <button id="play-btn" class="primary" type="button">
@@ -457,7 +461,6 @@
     </section>
     <section class="workspace-panel" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
         <div class="roll-tools">
-            <button id="fullscreen-btn" type="button">Fullscreen</button>
                 <label>Missing samples
                     <select id="sample-fallback">
                         <option value="tone">Quiet fallback tone</option>
@@ -824,6 +827,7 @@
                 </div>
             </section>
         </div>
+    </div>
     </div>
     <dialog id="song-command-dialog" aria-labelledby="song-command-title">
         <div class="workspace-heading">

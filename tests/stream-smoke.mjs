@@ -139,7 +139,7 @@ browserSuite: try {
           window.workspaceNavigation = Math.random();
           try {
               if (location.search !== '?midi-connection') localStorage.removeItem(${storageKey} + '_midi_input');
-              if (location.search !== '?workspace-persistence') {
+              if (location.search !== '?workspace-persistence' && !new URLSearchParams(location.search).has('full-window-test')) {
                   localStorage.removeItem(${storageKey} + '_workspace_tab');
                   localStorage.removeItem(${storageKey} + '_workspace_view');
               }
@@ -180,6 +180,49 @@ browserSuite: try {
           };`,
     });
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+    if (process.env.SONGWALKER_FULL_WINDOW_ONLY === '1') {
+        await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?full-window-test&fixture=other#song-editor' });
+        await until(() => evalJs('window.musicPlayAttached'), 'Full-window fixture did not initialize');
+        const button = 'document.querySelector("#full-window-btn")';
+        const footer = expanded => evalJs(`(() => {
+            const bar = document.querySelector('.editor-statusbar').getBoundingClientRect();
+            const scroll = document.querySelector('.workspace-scroll').getBoundingClientRect();
+            const site = document.querySelector('.footer').getBoundingClientRect();
+            const bottom = ${expanded} ? innerHeight : site.top;
+            return bar.height > 0 && bar.top >= scroll.bottom - 1 && Math.abs(bar.bottom - bottom) <= 2;
+        })()`);
+        assert.equal(await footer(false), true, 'The status bar must sit above the page footer');
+        await evalJs(`document.querySelector('#tab-settings').click(); ${button}.focus();`);
+        for (const type of ['rawKeyDown', 'keyUp']) {
+            await send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+        }
+        await until(() => evalJs(button + '.textContent === "Exit full window"'), 'Full-window mode did not activate');
+        assert.equal(await evalJs('document.fullscreenElement'), null, 'Full-window mode must leave browser chrome alone');
+        assert.equal(await footer(true), true, 'The status bar must reach the full-window viewport bottom');
+        const previous = await evalJs('window.workspaceNavigation');
+        await send('Page.reload', {});
+        await until(() => evalJs(`window.musicPlayAttached && window.workspaceNavigation !== ${previous}
+            && ${button}.textContent === "Exit full window"`), 'Full-window mode did not restore after refresh');
+        assert.equal(await evalJs('document.querySelector("#tab-settings").getAttribute("aria-selected")'), 'true');
+        assert.equal(await evalJs('new URLSearchParams(location.search).get("fixture")'), 'other');
+        assert.equal(await evalJs('location.hash'), '#song-editor');
+        await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 580, deviceScaleFactor: 1, mobile: true });
+        const scrollTop = await evalJs(`(() => {
+            const scroll = document.querySelector('.workspace-scroll');
+            scroll.scrollTop = scroll.scrollHeight;
+            return scroll.scrollTop;
+        })()`);
+        assert.ok(scrollTop > 0, 'The narrow Settings pane must still scroll independently');
+        assert.equal(await footer(true), true, 'The narrow status bar must stay visible while Settings scrolls');
+        await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+        assert.equal(await evalJs('new URLSearchParams(location.search).has("full-window")'), false);
+        assert.equal(await evalJs(button + '.textContent'), 'Full window');
+        assert.equal(await footer(false), true);
+        assert.deepEqual(pageErrors, []);
+        console.log('Chrome verified full-window reload, query and tab preservation, Escape, and status visibility while a narrow pane scrolls.');
+        break browserSuite;
+    }
     if (process.env.SONGWALKER_MIDI_CONNECT_ONLY === '1') {
         await send('Page.addScriptToEvaluateOnNewDocument', {
             source: `window.midiRequests = 0;
@@ -1311,7 +1354,10 @@ browserSuite: try {
     assert.equal(await evalJs('document.activeElement.id'), 'song-midi-quick-connect', 'Tab should move from workspace tabs to MIDI');
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    assert.equal(await evalJs('document.activeElement.id'), 'play-btn', 'Tab should move from MIDI to playback');
+    assert.equal(await evalJs('document.activeElement.id'), 'full-window-btn', 'Tab should move from MIDI to full window');
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    assert.equal(await evalJs('document.activeElement.id'), 'play-btn', 'Tab should move from full window to playback');
     await evalJs(`document.querySelector('#tab-editor').click();
         const view = document.querySelector('#song-view');
         view.value = 'tracker'; view.dispatchEvent(new Event('change'));
