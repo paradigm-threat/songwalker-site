@@ -52,7 +52,7 @@ export function mountTabs(tablist: HTMLElement, prefix: string, changed?: (id: s
 }
 
 export function mountWorkspaceTabs() {
-    const activate = mountTabs(document.querySelector('#song-editor > .workspace-tabs')!, 'tab-', id => {
+    const activate = mountTabs(document.querySelector('#song-editor > .workspace-navigation > .workspace-tabs')!, 'tab-', id => {
         saveWorkspacePreference('tab', id);
         document.querySelector<HTMLElement>('.editor-tools')!.hidden = id !== 'editor';
         document.dispatchEvent(new Event('workspacechange'));

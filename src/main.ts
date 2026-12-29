@@ -1176,6 +1176,11 @@ async function main() {
         }).catch(error => showStatusWarning(String(error)));
     }
     const recorder = mountMidiRecorder({
+        showMidiSettings() {
+            showTab('settings');
+            const control = document.querySelector<HTMLSelectElement>('#song-midi-input')!;
+            (control.disabled ? document.getElementById('song-midi-connect') : control)?.focus();
+        },
         findTarget: (position) => {
             const beat = position ?? (player.isPlaying ? player.getCurrentBeat() : seek.valueAsNumber);
             const target = workspace.recordingTarget(beat);

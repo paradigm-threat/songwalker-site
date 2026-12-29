@@ -370,10 +370,13 @@
     </header>
 
     <main id="song-editor">
-    <div class="workspace-tabs" role="tablist" aria-label="Workspace">
-        <button type="button" role="tab" id="tab-editor" aria-controls="panel-editor" aria-selected="true">Editor</button>
-        <button type="button" role="tab" id="tab-library" aria-controls="panel-library" aria-selected="false" tabindex="-1">Songs</button>
-        <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
+    <div class="workspace-navigation">
+        <div class="workspace-tabs" role="tablist" aria-label="Workspace">
+            <button type="button" role="tab" id="tab-editor" aria-controls="panel-editor" aria-selected="true">Editor</button>
+            <button type="button" role="tab" id="tab-library" aria-controls="panel-library" aria-selected="false" tabindex="-1">Songs</button>
+            <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
+        </div>
+        <button id="song-midi-quick-connect" type="button">Connect MIDI</button>
     </div>
     <div class="toolbar">
         <div class="transport-actions">
@@ -843,7 +846,7 @@
         </div>
         <div class="midi-monitor" role="group" aria-label="MIDI activity">
             <strong>MIDI</strong>
-            <span id="song-midi-connection" role="status">Connect a MIDI device in Settings.</span>
+            <span id="song-midi-connection" role="status">Use Connect MIDI to enable your controller.</span>
             <span id="song-midi-activity" aria-live="off"></span>
         </div>
     </div>

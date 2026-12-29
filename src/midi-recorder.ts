@@ -6,6 +6,7 @@ type Target = RecordingTarget & { version: number; placementBeat: number };
 type Mode = 'audition' | 'step' | 'replace';
 type Binding = { port: string; channel: number; kind: Signal['kind']; number: number; target: Parameter; pad?: number; silent: boolean };
 type Host = {
+    showMidiSettings: () => void;
     findTarget: (beat?: number) => Target | undefined;
     start: () => Promise<void>;
     beginTake: (target: Target, version: number) => boolean;
@@ -37,6 +38,7 @@ export function mountMidiRecorder(host: Host) {
     const destination = document.querySelector<HTMLButtonElement>('#song-record-destination')!;
     const status = document.getElementById('song-record-status')!;
     const connect = document.querySelector<HTMLButtonElement>('#song-midi-connect')!;
+    const quickConnect = document.querySelector<HTMLButtonElement>('#song-midi-quick-connect')!;
     const input = document.querySelector<HTMLSelectElement>('#song-midi-input')!;
     const midiStatus = document.getElementById('song-midi-status')!;
     const midiMonitor = mountMidiMonitor(document.getElementById('song-midi-connection')!,
@@ -81,6 +83,15 @@ export function mountMidiRecorder(host: Host) {
     const curveCount = () => Object.keys(automation).length;
     const modeValue = () => mode.value as Mode;
     let access: MIDIAccess | undefined;
+    let connecting = false;
+    const inputPreference = `${import.meta.env.VITE_SONG_STORAGE_KEY}_midi_input`;
+    let preferredInput: string | null = null;
+    try { preferredInput = localStorage.getItem(inputPreference); } catch { /* Session only. */ }
+
+    function rememberInput(id: string) {
+        preferredInput = id;
+        try { localStorage.setItem(inputPreference, id); } catch { /* Session only. */ }
+    }
     let clickAudio: AudioContext | undefined;
     let target: Target | undefined;
     let active = false;
@@ -447,22 +458,37 @@ export function mountMidiRecorder(host: Host) {
         draw();
     };
 
+    function paintConnection() {
+        const listening = access?.inputs.get(input.value)?.state === 'connected';
+        const supported = typeof navigator.requestMIDIAccess === 'function';
+        quickConnect.toggleAttribute('data-connected', listening);
+        quickConnect.textContent = !supported ? 'MIDI unavailable' : connecting ? 'Connecting MIDI…'
+            : listening ? 'MIDI connected' : !access || preferredInput === '' ? 'Connect MIDI'
+            : input.disabled ? 'MIDI: no device' : 'MIDI: choose input';
+        for (const button of [connect, quickConnect]) {
+            button.setAttribute('aria-disabled', String(connecting || !supported));
+        }
+    }
+
     function updateMonitorConnection() {
         const port = access?.inputs.get(input.value);
         const message = port?.state === 'connected' ? 'Listening on ' + (port.name || 'MIDI input') + '.'
-            : input.disabled ? 'No MIDI devices connected.' : 'Computer keys only. Select a MIDI input in Settings.';
+            : input.disabled ? 'No MIDI devices connected.'
+            : preferredInput ? 'Saved MIDI input is unavailable. Select an input in Settings.'
+            : 'Computer keys only. Select a MIDI input in Settings.';
         midiMonitor.reset(message);
     }
 
     function refreshInputs() {
-        const selected = input.value;
         const ports = [...(access?.inputs.values() ?? [])].filter(port => port.state === 'connected');
+        const defaultPort = ports.find(port => port.name?.includes('SMK25-Master')) ?? ports[0];
         input.replaceChildren(new Option('Computer keys only', ''), ...ports.map(port => new Option(port.name || 'MIDI input', port.id)));
-        input.value = ports.some(port => port.id === selected) ? selected :
-            (ports.find(port => port.name?.includes('SMK25-Master')) ?? ports[0])?.id ?? '';
+        if (preferredInput === null && defaultPort) rememberInput(defaultPort.id);
+        input.value = ports.find(port => port.id === preferredInput)?.id ?? '';
         showBindings();
         input.disabled = !ports.length;
         updateMonitorConnection();
+        paintConnection();
         for (const port of access?.inputs.values() ?? []) {
             port.onmidimessage = event => {
                 if (port.state !== 'connected' || !event.data?.length) return;
@@ -506,17 +532,15 @@ export function mountMidiRecorder(host: Host) {
         midiStatus.textContent = ports.length ? `${ports.length} MIDI input${ports.length === 1 ? '' : 's'} available.` : 'No MIDI inputs found. Computer keys are available.';
     }
 
-    connect.onclick = async () => {
-        if (!navigator.requestMIDIAccess) {
-            midiStatus.textContent = 'MIDI devices are unavailable in this browser. Use the computer note keys.';
-            midiMonitor.reset('MIDI devices are unavailable in this browser.');
-            return;
-        }
+    async function connectMidi() {
+        if (connecting || access || !navigator.requestMIDIAccess) return;
+        connecting = true;
+        paintConnection();
         midiMonitor.reset('Waiting for MIDI permission.');
         try {
             access = await navigator.requestMIDIAccess({ sysex: false });
             access.onstatechange = ({ port }) => {
-                if (port?.id === input.value && port.state === 'disconnected') {
+                if (port?.type === 'input' && port.id === input.value && port.state === 'disconnected') {
                     finish();
                     clearInput();
                 }
@@ -524,16 +548,63 @@ export function mountMidiRecorder(host: Host) {
             };
             refreshInputs();
         } catch {
-            midiStatus.textContent = 'MIDI access was denied. Computer note keys remain available.';
-            midiMonitor.reset('MIDI access denied. Allow access in your browser and reconnect.');
+            midiStatus.textContent = 'MIDI access is unavailable. Check this site’s MIDI permission in your browser.';
+            midiMonitor.reset(midiStatus.textContent);
+        } finally {
+            connecting = false;
+            paintConnection();
         }
-    };
+    }
+
+    function clickConnect() {
+        if (!access) {
+            void connectMidi();
+        } else if (preferredInput === '') {
+            preferredInput = null;
+            refreshInputs();
+            if (!input.value) host.showMidiSettings();
+        } else {
+            host.showMidiSettings();
+        }
+    }
+    connect.onclick = quickConnect.onclick = clickConnect;
     input.onchange = () => {
         if (active || pending) finish();
         clearInput();
+        rememberInput(input.value);
         showBindings();
         updateMonitorConnection();
+        paintConnection();
     };
+
+    async function restoreMidi() {
+        paintConnection();
+        if (!navigator.requestMIDIAccess || !navigator.permissions?.query) return;
+        const descriptor = { name: 'midi' as PermissionName, sysex: false };
+        let permission: PermissionStatus;
+        try { permission = await navigator.permissions.query(descriptor); }
+        catch { return; }
+        function permissionChanged() {
+            if (permission.state === 'granted') {
+                void connectMidi();
+            } else if (access) {
+                finish();
+                clearInput();
+                access.onstatechange = null;
+                for (const port of access.inputs.values()) port.onmidimessage = null;
+                access = undefined;
+                input.replaceChildren(new Option('Computer keys only', ''));
+                input.disabled = true;
+                showBindings();
+                midiStatus.textContent = 'Use Connect MIDI to enable your controller.';
+                midiMonitor.reset(midiStatus.textContent);
+                paintConnection();
+            }
+        }
+        permission.addEventListener('change', permissionChanged);
+        permissionChanged();
+    }
+    void restoreMidi();
 
     window.addEventListener('keydown', event => {
         if ((active || pending) && (event.metaKey || event.ctrlKey) && ['z', 'y'].includes(event.key.toLowerCase())) {

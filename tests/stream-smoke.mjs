@@ -138,6 +138,7 @@ browserSuite: try {
         source: `window.audioChunks = [];
           window.workspaceNavigation = Math.random();
           try {
+              if (location.search !== '?midi-connection') localStorage.removeItem(${storageKey} + '_midi_input');
               if (location.search !== '?workspace-persistence') {
                   localStorage.removeItem(${storageKey} + '_workspace_tab');
                   localStorage.removeItem(${storageKey} + '_workspace_view');
@@ -179,6 +180,74 @@ browserSuite: try {
           };`,
     });
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+    if (process.env.SONGWALKER_MIDI_CONNECT_ONLY === '1') {
+        await send('Page.addScriptToEvaluateOnNewDocument', {
+            source: `window.midiRequests = 0;
+                const permission = new EventTarget();
+                permission.state = localStorage.getItem('fixture.midi.permission') || 'prompt';
+                Object.defineProperty(navigator.permissions, 'query', { value: async options => {
+                    if (options.name !== 'midi' || options.sysex !== false) throw Error('Unexpected permission descriptor');
+                    window.midiPermissionChecked = true;
+                    return permission;
+                } });
+                const first = { id: 'first', name: 'SINCO SMK25-Master', state: 'connected', type: 'input' };
+                const second = { id: 'second', name: 'Second input', state: 'connected', type: 'input' };
+                const access = { inputs: new Map([[first.id, first], [second.id, second]]) };
+                Object.defineProperty(navigator, 'requestMIDIAccess', { value: async options => {
+                    if (options.sysex !== false) throw Error('SysEx was requested');
+                    window.midiRequests++;
+                    permission.state = 'granted';
+                    localStorage.setItem('fixture.midi.permission', 'granted');
+                    permission.dispatchEvent(new Event('change'));
+                    return access;
+                } });
+                window.midiHotplug = connected => {
+                    second.state = connected ? 'connected' : 'disconnected';
+                    access.onstatechange({ port: second });
+                };`
+        });
+        await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?midi-connection' });
+        await until(() => evalJs('window.musicPlayAttached && window.midiPermissionChecked'), 'MIDI permission was not checked');
+        const quick = 'document.querySelector("#song-midi-quick-connect")';
+        assert.equal(await evalJs(quick + '.textContent'), 'Connect MIDI');
+        assert.equal(await evalJs(quick + '.closest("[role=tablist]")'), null);
+        assert.equal(await evalJs('window.midiRequests'), 0);
+        await evalJs(quick + '.focus()');
+        for (const type of ['rawKeyDown', 'keyUp']) {
+            await send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+        }
+        await until(() => evalJs(quick + '.textContent === "MIDI connected"'),  'One keypress did not connect MIDI').catch(async error => {
+            const diagnostic = await evalJs('JSON.stringify({requests: window.midiRequests, focus: document.activeElement.id, status: document.getElementById("song-midi-connection").textContent})');
+            throw Error(error.message + ': ' + diagnostic);
+        });
+        assert.equal(await evalJs('window.midiRequests'), 1);
+        assert.equal(await evalJs('document.querySelector("#panel-settings").hidden'), true);
+        await evalJs(quick + '.click()');
+        assert.equal(await evalJs('document.activeElement.id'), 'song-midi-input');
+        await evalJs(`const input = document.querySelector('#song-midi-input');
+            input.value = 'second';
+            input.dispatchEvent(new Event('change'));`);
+        async function reload() {
+            const previous = await evalJs('window.workspaceNavigation');
+            await send('Page.reload', {});
+            await until(() => evalJs(`window.musicPlayAttached && window.midiPermissionChecked && window.workspaceNavigation !== ${previous}`),
+                'The MIDI connection fixture did not reload');
+        }
+        await reload();
+        await until(() => evalJs('document.querySelector("#song-midi-input").value === "second"'), 'The saved input was not restored');
+        assert.equal(await evalJs('window.midiRequests'), 1);
+        await evalJs('window.midiHotplug(false)');
+        assert.equal(await evalJs('document.querySelector("#song-midi-input").value'), '');
+        await evalJs('window.midiHotplug(true)');
+        assert.equal(await evalJs('document.querySelector("#song-midi-input").value'), 'second');
+        await evalJs("localStorage.removeItem('fixture.midi.permission')");
+        await reload();
+        assert.equal(await evalJs('window.midiRequests'), 0);
+        assert.equal(await evalJs(quick + '.textContent'), 'Connect MIDI');
+        assert.deepEqual(pageErrors, []);
+        console.log('Chrome verified keyboard connection, restore without another prompt, preferred-input hotplug, and no request after permission expiry.');
+        break browserSuite;
+    }
     if (process.env.SONGWALKER_WORKSPACE_ONLY === '1') {
         const before = await evalJs('window.workspaceNavigation');
         await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?workspace-persistence' });
@@ -192,7 +261,7 @@ browserSuite: try {
         };
         const check = async (tab, view) => {
             const state = await evalJs(`(() => {
-                const tabs = [...document.querySelectorAll('#song-editor > [role="tablist"] [role="tab"]')];
+                const tabs = [...document.querySelectorAll('#song-editor > .workspace-navigation > [role="tablist"] [role="tab"]')];
                 return {
                     selected: tabs.filter(item => item.getAttribute('aria-selected') === 'true').map(item => item.id),
                     tabStops: tabs.filter(item => item.tabIndex === 0).map(item => item.id),
@@ -227,7 +296,7 @@ browserSuite: try {
         await reload();
         await check('library', 'tracker');
         await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
-        assert.equal(await evalJs(`[...document.querySelectorAll('#song-editor > [role="tablist"] [role="tab"]')]
+        assert.equal(await evalJs(`[...document.querySelectorAll('#song-editor > .workspace-navigation > [role="tablist"] [role="tab"]')]
             .every(tab => tab.getBoundingClientRect().right <= window.innerWidth)`), true);
         await evalJs(`localStorage.setItem(${storageKey} + '_workspace_tab', 'removed-tab');
             localStorage.setItem(${storageKey} + '_workspace_view', 'removed-view');`);
@@ -1239,7 +1308,10 @@ browserSuite: try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    assert.equal(await evalJs('document.activeElement.id'), 'play-btn', 'Tab should move from workspace tabs to playback');
+    assert.equal(await evalJs('document.activeElement.id'), 'song-midi-quick-connect', 'Tab should move from workspace tabs to MIDI');
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    assert.equal(await evalJs('document.activeElement.id'), 'play-btn', 'Tab should move from MIDI to playback');
     await evalJs(`document.querySelector('#tab-editor').click();
         const view = document.querySelector('#song-view');
         view.value = 'tracker'; view.dispatchEvent(new Event('change'));

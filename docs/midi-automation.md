@@ -1,6 +1,6 @@
 # Mac MIDI and automation
 
-Use a browser with Web MIDI on the Mac. Use **MIDI** beside Record to open the device settings, then select **Connect MIDI** and choose your USB input. The SMK25 candidate is **SINCO SMK25-Master**. The controller preset determines which port, pad, or knob messages actually arrive.
+Use a browser with Web MIDI on the Mac. Select **Connect MIDI** beside Settings and allow access in your browser. Once it says **MIDI connected**, select it to change the input. Songwalker remembers your input on this browser and reconnects on reload when the current site still has permission. If the browser asks whether to remember the permission, choose its persistent option. Temporary grants expire and require another click. The SMK25 candidate is **SINCO SMK25-Master**. The controller preset determines which port, pad, or knob messages actually arrive.
 
 - **Audition** plays notes without editing the song. Built-in oscillators sound until you release them. Other instruments use their existing short preview.
 - **Step Entry** puts a chord at the Tracker cursor when you release the keys and advances once.
