@@ -315,6 +315,18 @@ export class SoundSource {
         return this.configurationEdits(site, values);
     }
 
+    literalConfigurationFields(site: SoundConfiguration, keys: string[]): ReadonlySet<string> {
+        const args = site.expression?.FunctionCall?.args ?? [];
+        if (args.some(arg => !arg.ObjectLit)) return new Set();
+        const object = new Map(args[0]?.ObjectLit ?? []);
+        return new Set(keys.filter(key => {
+            const name = key === 'formant_scale' ? 'formantScale' : key;
+            const field = object.get(name);
+            return !field || field.StringLit !== undefined || field.Number !== undefined ||
+                field.Array?.every(item => item.StringLit !== undefined);
+        }));
+    }
+
     private configurationEdits(site: SoundConfiguration, values: Record<string, string | number | string[]>): Edit[] {
         const range = site.binding?.resolved?.range;
         if (!range) throw Error('Select an instrument declaration.');
@@ -359,7 +371,8 @@ export class SoundSource {
             const preset = call.function === 'loadPreset' && call.args[0]?.StringLit !== 'Oscillator'
                 ? call.args[0]?.StringLit : undefined;
             return { name, local: range, resolved: { expression: statement.value, range }, preset,
-                config: this.configBySource.get(range.start) ?? {
+                config: this.configBySource.get(range.start) ?? (name
+                    ? this.song.instruments.find(item => item.key === 'const:' + name)?.config : undefined) ?? {
                     waveform, mixer: (fields.get('mixer') ?? fields.get('gain'))?.Number,
                     attack: fields.get('attack')?.Number, decay: fields.get('decay')?.Number,
                     sustain: fields.get('sustain')?.Number, release: fields.get('release')?.Number,

@@ -129,6 +129,7 @@ browserSuite: try {
     const arrangedSong = 'intro(); rhythm() 4; chorus() 4; outro(); ' +
         'track intro() { C4 4 } track rhythm() { C2 12 } track chorus() { keys(); } ' +
         'track keys() { G4 2; A4 2 } track outro() { E4 4 }';
+    const chipSource = 'const chipLead = Chip({file: "fixture.nsf"}); play(); track play() { track.instrument = chipLead; C4@1 1 }';
     const configurationExample = homepageExamples().source;
     const isolatedExample = await readFile(new URL('../src/examples/slow-echo.sw', import.meta.url), 'utf8');
     await send('Page.enable');
@@ -139,6 +140,7 @@ browserSuite: try {
               if (location.search === '?sample-test') localStorage.setItem(${storageKey}, ${JSON.stringify(homepageChoir().source)});
               else if (location.search === '?arrange-controls') localStorage.setItem(${storageKey}, ${JSON.stringify(arrangedSong)});
               else if (location.search === '?arrange-test') localStorage.setItem(${storageKey}, ${JSON.stringify(homepageExamples().source)});
+              else if (location.search === '?chip-editor') localStorage.setItem(${storageKey}, ${JSON.stringify(chipSource)});
               else if (location.search === '?configuration-test') localStorage.setItem(${storageKey}, ${JSON.stringify(configurationExample)});
               else if (location.search === '?isolated-effects-test') localStorage.setItem(${storageKey}, ${JSON.stringify(isolatedExample)});
               else if (location.search === '?sample-new') localStorage.removeItem(${storageKey});
@@ -224,9 +226,78 @@ browserSuite: try {
         await mouse('mouseReleased', bassInEditor);
         assert.equal(await value(), 'project:roundedBass', 'The open sound editor prevented switching the preview instrument');
         await audition('roundedBass with an instrument editor open');
+        const inspector = '#song-selected-instrument';
+        const gain = inspector + ' [data-instrument-field="mixer"]';
+        const selectedGain = () => evalJs(`document.querySelector(${JSON.stringify(gain)})?.value`);
+        const initialGain = await until(selectedGain, 'The bundled oscillator hook did not expose Gain');
+        const changeGain = amount => evalJs(`(() => {
+            const input = document.querySelector(${JSON.stringify(gain)});
+            input.value = ${JSON.stringify(amount)};
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        const inspectorAction = name => evalJs(`[...document.querySelectorAll('${inspector} button')]
+            .find(item => item.textContent === ${JSON.stringify(name)}).click()`);
+        const archiveStatus = () => evalJs('document.querySelector("#song-draft-status").textContent');
+        const sourceBefore = await archiveStatus();
+        await changeGain('0.42');
+        await audition('roundedBass with a draft Gain');
+        assert.equal(await archiveStatus(), sourceBefore);
+        await inspectorAction('Cancel');
+        assert.equal(await selectedGain(), initialGain);
+        await changeGain('0.42');
+        await inspectorAction('Apply');
+        await until(async () => await archiveStatus() === 'Unsaved archive changes' && await selectedGain() === '0.42',
+            'Applying the selected instrument draft did not update the archive source');
+        await evalJs(`document.querySelector('#song-undo').click()`);
+        await until(async () => await selectedGain() === initialGain, 'One Undo did not restore the original Gain');
         assert.equal(await evalJs('document.querySelector("#song-draft-status").textContent'), '');
+        const selectInstrument = name => evalJs(`(() => {
+            const picker = document.querySelector('#song-preview-instrument');
+            const option = [...picker.options].find(item => item.textContent === ${JSON.stringify(name)});
+            if (!option) return false;
+            picker.value = option.value;
+            picker.dispatchEvent(new Event('change'));
+            return true;
+        })()`);
+        const fieldAvailable = name => evalJs(`Boolean(document.querySelector('${inspector} [data-instrument-field="${name}"]'))`);
+        await until(() => selectInstrument('kit'), 'First Groove has no named kit');
+        await until(() => fieldAvailable('alias'), 'The kit hook did not render hit aliases');
+        await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
+        assert.equal(await evalJs(`(() => {
+            const panel = document.querySelector('${inspector}');
+            return panel.clientWidth > 0 && panel.scrollWidth <= panel.clientWidth + 1;
+        })()`), true, 'The kit editor overflowed the narrow Instruments pane');
+        await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+        async function openInstrumentPage(query, name, archive = true) {
+            await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?' + query });
+            await until(() => evalJs(`window.musicPlayAttached && document.querySelector('#save-btn').textContent === ${JSON.stringify(archive ? 'Download .swa' : 'Export .sw')}`),
+                query + ' did not load');
+            await evalJs(`(() => {
+                document.querySelector('#tab-editor').click();
+                const view = document.querySelector('#song-view');
+                view.value = 'instruments';
+                view.dispatchEvent(new Event('change'));
+            })()`);
+            try {
+                await until(() => selectInstrument(name), name + ' was not available in ' + query);
+            } catch (error) {
+                const state = await evalJs(`({
+                    options: [...document.querySelector('#song-preview-instrument').options].map(option => option.text),
+                    status: document.querySelector('#song-edit-status').textContent,
+                    saved: localStorage.getItem(${storageKey})?.slice(0, 200)
+                })`);
+                throw Error(error.message + ' ' + JSON.stringify(state));
+            }
+        }
+        await openInstrumentPage('example=voice-greeting', 'soft');
+        await until(() => fieldAvailable('formant_scale'), 'The Voice hook did not render formant scaling');
+        await openInstrumentPage('example=sleep-choir', 'choir');
+        await until(() => evalJs(`document.querySelector('${inspector}').textContent.includes('pinned preset')`),
+            'The pinned sampler did not explain how to make an editable copy');
+        await openInstrumentPage('chip-editor', 'chipLead', false);
+        await until(() => fieldAvailable('track'), 'The Chip hook did not render subsong controls');
         assert.deepEqual(pageErrors, []);
-        console.log('Chrome selected roundedBass and glassLead in First Groove and auditioned both over simulated MIDI, including with the sound editor open.');
+        console.log('Chrome selected roundedBass and glassLead in First Groove and auditioned both over simulated MIDI, including with the sound editor open. Draft audition, Cancel, Apply and one Undo passed.');
         break browserSuite;
     }
     if (process.env.SONGWALKER_ARRANGE_ONLY === '1') {

@@ -1533,6 +1533,32 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         return { source: sounds, libraries: song.libraries };
     }
 
+    function selectedInstrumentContext(name: string) {
+        const context = configurationSource();
+        if (!context) return undefined;
+        const matches = context.source.configurations().filter(site => site.binding?.name === name);
+        const site = matches.find(item => item.kind === 'kit') ?? matches[0];
+        const binding = site?.binding;
+        if (!site || !binding) return undefined;
+        const note = currentNote() ?? (placement === undefined ? undefined :
+            notes.find(candidate => candidate.origin.placement === placement));
+        const trackBinding = note && context.source.binding(note);
+        const canDuplicate = !!trackBinding?.resolved && trackBinding.resolved.range.start === binding.resolved?.range.start;
+        return { ...context, site, binding, tracks: context.source.usedBy(binding),
+            duplicate: canDuplicate && trackBinding ? () => run(() => context.source.duplicate(trackBinding), 'Instrument copied for this track.') : undefined };
+    }
+
+    function openSelectedInstrument(name: string) {
+        const target = selectedInstrumentContext(name);
+        if (!target) return false;
+        configuration?.open(target.site);
+        return true;
+    }
+
+    function applySelectedInstrument(edits: Edit[], message: string) {
+        return run(() => edits, message, undefined, undefined, undefined, error => { throw Error(error); });
+    }
+
     function samplePreviewTuning() {
         const { song: previewSong } = playbackSnapshot();
         const focused = playbackCall();
@@ -1646,6 +1672,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         isArranging: () => view.value === 'arrange' && !arrangement.closest('[hidden]'),
         setArrangeHead: (beat: number) => { arrangeHead = beat; arrange.setHead(beat); },
         clearArrangeLoop: arrange.clearLoop,
+        selectedInstrumentContext, openSelectedInstrument, applySelectedInstrument,
         beginLiveTake, writeLiveTake, endLiveTake, isWritingTake: () => liveTake !== undefined,
         recordingLocked: () => recordingLocked, setRecording, revealSource, playbackCall, isCurrent, configurationFolds, restoreFolding,
         resetTracker: () => { trackerReset = true; trackerPosition = 0; trackerFollowPaused = false; },
