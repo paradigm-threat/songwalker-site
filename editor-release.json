@@ -1,12 +1,12 @@
 {
-  "editor": "9375a48fac61bd646cd1836064436e74f71af15b",
-  "sdk": "0495be6d5634dcb0e42009262d70d7eaa5cfe7f1",
+  "editor": "17d5b99f7f091650c06dd3a783798dac939e1736",
+  "sdk": "d0fabb08094bbcde7414012f992f08242bda5787",
   "site": "songwalker-web",
   "archiveFormat": 1,
   "sampleEditor": 1,
   "restMigration": false,
   "legacyRestPlayback": false,
-  "coreWasmSha256": "3d86f54316597b31f9d00e240a3c4e5b01084eeb0768153ab0f3c9bf14d11170",
+  "coreWasmSha256": "4fc0cca3f06a88cffd73af97a3d93833501a6e2364238ded6bfd6d60a7ee05e3",
   "codeCursor": 1,
   "firstGrooveSha256": "ce6920127b4e92932aa71f6234b0be1181680bcc7e052fc569dc627c8b326207",
   "tvAdjacentFocus": 1,
@@ -14,7 +14,7 @@
   "sleepChoirSha256": "a6aa3435091cfdd18d5f55183235e50775e5f8a1e20915cb2dbdc24e4ead9240",
   "continuousTracker": true,
   "editorDensityControls": true,
-  "core": "6a836338606f2cd829462b0278a4095d678a70d9",
+  "core": "4994ff0654b70bfb5a4b6116c03c0e8dc873c8ed",
   "modernCatalog": "2196b3ace302abe5c429ac555b5251fc10ae6e7e",
   "modernEssentials": true,
   "pitchAndFilterModulation": true,
@@ -63,15 +63,15 @@
   },
   "pitchedTrackCalls": true,
   "trackEffects": true,
-  "editorBundle": "assets/main-CkYcSRVm.js",
-  "coreWasm": "assets/songwalker_core_bg-CfW9WJ_i.wasm",
+  "editorBundle": "assets/main-DO8vriBN.js",
+  "coreWasm": "assets/songwalker_core_bg-CjK0juJu.wasm",
   "sampleWorkspace": true,
   "pitchAnalysis": true,
   "sampleRanges": true,
   "singleTimingModel": true,
   "isolatedTrackState": true,
   "retroDrumKit": "snesology-retro/v1",
-  "sdkPin": "05297554d3d22ecb4d0f54e99b38cc572b8bf74a",
+  "sdkPin": "d0fabb08094bbcde7414012f992f08242bda5787",
   "catalog": "68253d4543995fcf8353000419153694cc21a80c",
   "samplePreviewTrackTuning": true,
   "silentUnmappedKeys": true,
@@ -79,5 +79,7 @@
   "voiceDemoSha256": "52d578118d45fb111cba2a3a451b02351e2d2ba525aa64a833b150a0f927b3a9",
   "preservedExamplePaths": {
     "brinstar-overgrown": "songs/brinstar-overgrown-95e9df30752b1e8e.swa"
-  }
+  },
+  "chipEditor": true,
+  "chipSampleRateRaceFixed": true
 }
