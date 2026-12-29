@@ -5,6 +5,7 @@ import { renderArrangement } from './arrangement';
 import { trackCalls, type TrackCall } from './track-playback';
 import { SoundSource, effectFields, type EffectKey } from './sound-edit';
 import { mountSoundInspector } from './sound-inspector';
+import { mountTrackEffects } from './track-effects';
 import { mountConfigurationEditor } from './configuration-editor';
 import { mountPanelResize } from './panel-resize';
 import { mountTrackerGrid } from './tracker-grid';
@@ -134,6 +135,9 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     const selectionTools = required<HTMLDetailsElement>('song-selection-tools');
     const selectionSummary = selectionTools.querySelector('summary')!;
     const trackerCellDetails = required<HTMLDetailsElement>('tracker-cell-details');
+    const outline = required<HTMLDetailsElement>('song-code-outline');
+    const outlineItems = required('song-code-outline-items');
+    const functionSource = required<HTMLButtonElement>('song-function-source');
     const trackActions = required('song-track-actions');
     const arrangeActions = required('song-arrange-actions');
     const noteActions = required('song-note-actions');
@@ -146,6 +150,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     const pitchField = required<HTMLInputElement>('song-pitch');
     const gateField = required<HTMLInputElement>('song-gate');
     const velocityField = required<HTMLInputElement>('song-velocity');
+    const localTimingHelp = required('song-local-timing-help');
     const unique = required<HTMLButtonElement>('song-unique');
     const add = required<HTMLButtonElement>('song-add');
     const addPhrase = required<HTMLButtonElement>('song-new-phrase');
@@ -208,6 +213,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     const expandedKits = new Set<string>();
     let trackerPosition = 0;
     let trackerReset = true;
+    let mixedTempos = false;
     let trackerFollowPaused = false;
     let recordingPreview: { target: RecordingTarget; take: TimedNote[] } | undefined;
     const trackerGrid = mountTrackerGrid({
@@ -286,6 +292,9 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
             offset = sourceOffsets(source);
             revision = model.getVersionId();
             notes = plottedNotes(next);
+            const referenceBpm = Number(next.score.events.find(event =>
+                event.kind.SetProperty?.target === 'song.beatsPerMinute')?.kind.SetProperty?.value ?? 120);
+            mixedTempos = notes.some(note => note.state && note.state.beats_per_minute !== referenceBpm);
             const recorded = recordedTrackNames(next, source, offset);
             recordingOwners = next.placements.map(call => recorded.has(call.track) ? call.parent : undefined);
             trackerLayout = undefined;
@@ -315,6 +324,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
                 if (cursor) syncCodeCursor(model.getOffsetAt(cursor));
             }
             render();
+            refreshOutline();
             configuration?.refresh(configurationSource()?.source.configurations() ?? []);
             options.revisionChanged?.(nextSnapshot);
             say(message || (nextSnapshot.source === nextSnapshot.playbackSource ? '' :
@@ -322,6 +332,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         } catch (error) {
             clearDrag();
             renderControls();
+            refreshOutline();
             configuration?.refresh([]);
             options.revisionChanged?.(undefined);
             say(song ? 'Showing the last valid notes. ' + String(error) : String(error));
@@ -416,14 +427,17 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         }
         selection.textContent = note
             ? displayNoteName(note) + ' · beat ' + displayBeat(note.time + 1) +
+                (note.state ? ` · ${note.state.beats_per_minute} BPM · A4 ${note.state.tuning_pitch} Hz` : '') +
                 (note.origin.generated ? ' · generated' : '')
-            : clip ? clip.track + ' · beat ' + displayBeat(clip.beat + 1) : '';
+            : clip ? clip.track + ' call · beat ' + displayBeat(clip.beat + 1) : '';
         if (note) {
             pitchField.value = String(midiPitch(note.pitch));
             beatField.value = beatText(note.time + 1);
             gateField.value = beatText(note.gate);
             velocityField.value = beatText(note.velocity);
         }
+        beatField.disabled = gateField.disabled = mixedTempos;
+        localTimingHelp.hidden = !note || !mixedTempos;
         let ancestor = clip;
         let generated = false;
         while (ancestor) {
@@ -441,11 +455,13 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         const hasChildren = clipIndex !== undefined && song?.placements.some(item => item.parent === clipIndex);
         clipNotes.disabled = clipInstrument.disabled = !canEdit || !clip || Boolean(hasChildren);
         clipSource.disabled = !canEdit || !clip;
+        functionSource.disabled = !canEdit || !clip;
         if (clip?.parent !== undefined) {
             required<HTMLButtonElement>('song-clip-earlier').disabled = true;
             required<HTMLButtonElement>('song-clip-later').disabled = true;
         }
         inspector.refresh();
+        trackEffects.refresh();
         options.soundChanged?.();
         options.playbackChanged?.(revisionIsCurrent() ? song : undefined, playbackCall());
         if (view.value !== 'tracker') {
@@ -965,21 +981,29 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         const pitch = pitchField.valueAsNumber;
         const delta = beatField.valueAsNumber - 1 - note.time;
         const gate = gateField.valueAsNumber, velocity = velocityField.valueAsNumber;
-        run(() => {
-            if (Math.abs(delta) > 0.000001) {
-                if (Math.abs(gate - note.gate) > 0.000001 || Math.abs(velocity - note.velocity) > 0.000001) {
-                    throw Error('Apply the beat move first, then change length or velocity.');
-                }
-                const plan = snapshot!.document.note_move(note.index);
-                try { return (plan.exact(delta, pitch) as MovePreview).edits; }
-                finally { plan.free(); }
+        if (Math.abs(delta) > 0.000001) {
+            if (!snapshot || !editAllowed()) return;
+            if (Math.abs(gate - note.gate) > 0.000001 || Math.abs(velocity - note.velocity) > 0.000001) {
+                say('Apply the beat move first, then change length or velocity.');
+                return;
             }
-            return [noteEdit(source, offset, note, {
-                pitch: pitch !== midiPitch(note.pitch) ? pitch : undefined,
-                gate: Math.abs(gate - note.gate) > 0.000001 ? gate : undefined,
-                velocity: Math.abs(velocity - note.velocity) > 0.000001 ? velocity : undefined,
-            })];
-        }, 'Note updated.');
+            let plan: NoteMove | undefined;
+            try {
+                plan = snapshot.document.note_move(note.index);
+                const preview = plan.exact(delta, pitch) as MovePreview;
+                run(() => preview.edits, 'Note updated.', undefined, { note, preview });
+            } catch (error) {
+                say(String(error));
+            } finally {
+                plan?.free();
+            }
+            return;
+        }
+        run(() => [noteEdit(source, offset, note, {
+            pitch: pitch !== midiPitch(note.pitch) ? pitch : undefined,
+            gate: Math.abs(gate - note.gate) > 0.000001 ? gate : undefined,
+            velocity: Math.abs(velocity - note.velocity) > 0.000001 ? velocity : undefined,
+        })], 'Note updated.');
     };
     required<HTMLButtonElement>('song-note-delete').onclick = () => {
         const note = currentNote();
@@ -1108,6 +1132,38 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         } finally { fromVisual = false; }
     }
 
+    function refreshOutline() {
+        outlineItems.replaceChildren();
+        if (!song || !editAllowed()) {
+            outline.open = false;
+            outline.hidden = true;
+            return;
+        }
+        const statements = song.program.statements;
+        const entries = [
+            ['Setup', statements.find(statement => statement.Assignment || statement.ConstDecl || statement.TrackCall?.name === 'library')],
+            ['Song starts here', statements.find(statement => statement.TrackCall && statement.TrackCall.name !== 'library')],
+        ] as const;
+        const add = (label: string, span: { span_start: number; span_end: number }) =>
+            outlineItems.append(button(label, () => {
+                outline.open = false;
+                revealSource({ start: offset(span.span_start), end: offset(span.span_end) });
+            }));
+        for (const [label, statement] of entries) {
+            const span = statement?.Assignment ?? statement?.ConstDecl ?? statement?.TrackCall;
+            if (span) add(label, span);
+        }
+        for (const track of tracksOf(song)) add(track.name + '()', track);
+        outline.hidden = !outlineItems.childElementCount;
+    }
+
+    outline.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || !outline.open) return;
+        event.stopPropagation();
+        outline.open = false;
+        outline.querySelector('summary')?.focus();
+    });
+
     const foldsAction = (id: string) => {
         const selectionLines = configurationFolds().map(range => range.start - 1);
         if (selectionLines.length) editor.trigger('songwalker-source', id, { selectionLines });
@@ -1115,6 +1171,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     const foldSetting = 'songwalker_fold_configuration';
     const setFolding = (folded: boolean) => {
         foldsAction(folded ? 'editor.fold' : 'editor.unfold');
+        configuration?.setInlineFolding(folded);
         try { localStorage.setItem(foldSetting, String(folded)); } catch { /* Preference is optional. */ }
     };
     required<HTMLButtonElement>('song-fold-settings').onclick = () => setFolding(true);
@@ -1123,6 +1180,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         let folded = true;
         try { folded = (localStorage.getItem(foldSetting) ?? String(folded)) === 'true'; } catch { /* Use the initial view. */ }
         if (folded) foldsAction('editor.fold');
+        configuration?.setInlineFolding(folded);
     }
     clipNotes.onclick = () => {
         if (placement === undefined || !song) return;
@@ -1149,6 +1207,11 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     clipSource.onclick = () => {
         const clip = placement === undefined ? undefined : song?.placements[placement];
         if (clip && editAllowed()) revealSource({ start: offset(clip.source_start), end: offset(clip.source_end) });
+    };
+    functionSource.onclick = () => {
+        const clip = placement === undefined ? undefined : song?.placements[placement];
+        const track = clip && song && tracksOf(song).find(track => track.name === clip.track);
+        if (track && editAllowed()) revealSource({ start: offset(track.span_start), end: offset(track.span_end) });
     };
 
     function configurationSource() {
@@ -1177,6 +1240,17 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
             return kind === 'kit' || kind === 'oscillator' ? kind : undefined;
         },
         apply: (edits, message) => run(() => edits, message),
+    });
+    const trackEffects = mountTrackEffects({
+        current: () => {
+            if (!song || !editAllowed()) return undefined;
+            const note = currentNote();
+            const name = note?.track ?? (placement === undefined ? undefined : song.placements[placement]?.track);
+            const track = tracksOf(song).find(track => track.name === name);
+            return track ? { song, track, source, offset, note } : undefined;
+        },
+        reveal: revealSource,
+        apply: edit => run(() => [edit], 'Track effect chain updated.'),
     });
     configuration = mountConfigurationEditor(editor, {
         current: configurationSource,

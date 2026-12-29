@@ -1,4 +1,3 @@
-song.timing = "explicit";
 // Rock Beat — four bars at 60 BPM, with sampled drums up front.
 library("Rhythm", "./songwalker-rhythm/v1/index.json", "abd7259e213cccb91aa8619312de687db4b650286a9d6bbb7f034ef75b518a73");
 const drums = loadPreset("Rhythm/Rhythm Kit");
@@ -8,11 +7,20 @@ drums.noteNames = {
     hat: { voiceId: "hat.closed", note: "F#2" },
 };
 const bass = Oscillator({type: "triangle", gain: 0.15, attack: 0.012, decay: 0.16, sustain: 0.64, release: 0.09, lowpass: 900});
-const rhythm = Oscillator({type: "additive", partials: [1, 0.48, 0.32, 0.13, 0.08],
-    brightness: 0.86, gain: 0.10, attack: 0.008, decay: 0.18, sustain: 0.45, release: 0.11,
-    highpass: 110, lowpass: 2300});
+const rhythm = Oscillator({
+    type: "additive",
+    partials: [1, 0.48, 0.32, 0.13, 0.08],
+    brightness: 0.86,
+    gain: 0.10,
+    attack: 0.008,
+    decay: 0.18,
+    sustain: 0.45,
+    release: 0.11,
+    highpass: 110,
+    lowpass: 2300
+});
 
-track.beatsPerMinute = 60;
+song.beatsPerMinute = 60;
 song.roomMix = 0.035;
 
 backbeat();

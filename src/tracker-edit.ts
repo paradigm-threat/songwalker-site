@@ -53,10 +53,8 @@ function afterSemicolon(source: string, end: number) {
     return end + (/^[ \t]*;/.exec(source.slice(end))?.[0].length ?? 0);
 }
 
-function noteSource(notes: readonly TimedNote[], explicit: boolean, step = explicit ? '' : '0'): string {
-    const pitches = notes.map(noteToken);
-    if (explicit) return pitches.join(' ') + (step && step !== '0' ? '\n    ' + step : '');
-    return (pitches.length === 1 ? pitches[0] : '[' + pitches.join(', ') + ']') + (step ? ' ' + step : '');
+function noteSource(notes: readonly TimedNote[], step = ''): string {
+    return notes.map(noteToken).join(' ') + (step && step !== '0' ? '\n    ' + step : '');
 }
 
 function sourceSteps(statements: readonly Statement[], steps = new Map<number, Duration | undefined>()) {
@@ -105,7 +103,7 @@ function insertAtTrackBoundary(source: string, song: Inspection, offset: (byte: 
         item.Assignment && item.Assignment.span_start > openingRest.span_start && item.Assignment.span_start < next.source_start)) {
         const wait = (beats: number) => beats > 0 ? '    ' + beatText(beats) + '\n' : '';
         return { start: offset(openingRest.span_start), end: afterSemicolon(source, offset(openingRest.span_end)),
-            text: '\n' + wait(beat - placement.beat) + '    ' + noteSource(entries, Boolean(song.explicit_timing)) + '\n' + wait(next.time - beat) };
+            text: '\n' + wait(beat - placement.beat) + '    ' + noteSource(entries) + '\n' + wait(next.time - beat) };
     }
     const lastTimed = timed.at(-1);
     const last = lastTimed?.NoteEvent ?? lastTimed?.Chord;
@@ -116,7 +114,7 @@ function insertAtTrackBoundary(source: string, song: Inspection, offset: (byte: 
     if (beat < cursor) return;
     const end = offset(definition.span_end) - 1;
     return { start: end, end,
-        text: '\n    ' + (beat > cursor ? beatText(beat - cursor) + '\n    ' : '') + noteSource(entries, Boolean(song.explicit_timing)) + '\n' };
+        text: '\n    ' + (beat > cursor ? beatText(beat - cursor) + '\n    ' : '') + noteSource(entries) + '\n' };
 }
 
 /** Promote an unused inline sound without creating a second copy of the instrument. */
@@ -163,7 +161,7 @@ function prependSongTrack(source: string, song: Inspection, offset: (byte: numbe
     }
     for (const [beat, chord] of byBeat) {
         if (beat > cursor) lines.push('    ' + beatText(beat - cursor));
-        lines.push('    ' + noteSource(chord, Boolean(song.explicit_timing)));
+        lines.push('    ' + noteSource(chord));
         cursor = beat;
     }
     if (start === source.length) {
@@ -245,7 +243,6 @@ export function planTrackerEdit(source: string, song: Inspection, column: Tracke
         replace(destination).chord = chord;
     }
 
-    const explicit = Boolean(song.explicit_timing);
     const removed = new Set<number>();
     const removedMembers = new Map<number, Set<number>>();
     const edits: Edit[] = [...replacements.values()].map(({ note, chord, members }) => {
@@ -261,7 +258,6 @@ export function planTrackerEdit(source: string, song: Inspection, column: Tracke
                 if (members.has(0) && note.origin.pitch_target !== undefined) {
                     throw Error('Edit this chord’s reference note in Code to preserve its ^pitch target.');
                 }
-                if (chord.length && !explicit) throw Error('Convert the song to edit one Tracker voice in a chord.');
                 const spans = siblings.map(sibling => sibling.origin.member_span?.map(offset));
                 if (spans.some(span => !span)) throw Error('Use Code to edit this chord.');
                 const slices = keep.map(sibling => {
@@ -269,16 +265,16 @@ export function planTrackerEdit(source: string, song: Inspection, column: Tracke
                     return source.slice(first,last);
                 });
                 const tail = source.slice(spans.at(-1)![1],end);
-                const effective = slices.join(explicit ? ' ' : ', ');
-                const prefix = chord.length ? noteSource(written, true) + ' ' : '';
+                const effective = slices.join(' ');
+                const prefix = chord.length ? noteSource(written) + ' ' : '';
                 removedMembers.set(note.source_start, members);
                 return { start, end, text: prefix + '[' + effective + tail };
             }
         }
         removed.add(note.source_start);
         return { start, end: chord.length ? end : afterSemicolon(source, end),
-            text: chord.length ? noteSource(written, explicit, step) :
-                (!explicit || (step && step !== '0')) ? '\n    ' + (step || '.') + '\n    ' : ' ' };
+            text: chord.length ? noteSource(written, step) :
+                (step && step !== '0') ? '\n    ' + step + '\n    ' : ' ' };
     });
 
     if (empty.length && column) {

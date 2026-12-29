@@ -7,7 +7,6 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { gzipSync } from 'node:zlib';
 import { homepageChoir, homepageExamples } from '../scripts/homepage-choir.mjs';
 
 const root = resolve(process.env.SONGWALKER_BUNDLE || 'dist');
@@ -21,22 +20,6 @@ const drumRequests = [];
 const archiveRequests = [];
 const archivePath = (slug, bytes) => `/songs/${slug}-${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.swa`;
 
-function legacyArchive() {
-    const sources = {
-        'main.sw': 'include("part.sw");\nfixture();',
-        'part.sw': 'track fixture() { track.instrument = "sine"; rest . A4@0.5 1 }',
-    };
-    const members = Object.entries(sources).map(([path, source]) => {
-        const data = Buffer.from(source);
-        const packed = gzipSync(data);
-        return { packed, file: { path, size: data.length, sha256: createHash('sha256').update(data).digest('hex'),
-            storage: { embedded: { packed_bytes: packed.length } } } };
-    });
-    const manifest = Buffer.from(JSON.stringify({ entry: 'main.sw', files: members.map(member => member.file) }));
-    const header = Buffer.from([83, 87, 65, 1, 0, 0, 0, 0]);
-    header.writeUInt32LE(manifest.length, 4);
-    return [...Buffer.concat([header, manifest, ...members.map(member => member.packed)])];
-}
 const server = createServer(async (req, res) => {
     try {
         const url = new URL(req.url, 'http://127.0.0.1');
@@ -50,9 +33,6 @@ const server = createServer(async (req, res) => {
         if (name.startsWith('/songwalker-samples/')) choirRequests.push(name);
         if (name.startsWith('/songwalker-drums/')) drumRequests.push(name);
         if (name.endsWith('.swa')) archiveRequests.push(name);
-        if (name === '/songs/first-groove.swa') {
-            return res.writeHead(200, { 'Content-Type': 'application/octet-stream' }).end(Buffer.from(legacyArchive()));
-        }
         if (suppressChoirSample && name === '/songwalker-samples/a3.wav') return res.writeHead(503).end();
         const path = resolve(root + (name === '/' ? '/index.html' : name));
         if (!path.startsWith(root + '/')) return res.writeHead(404).end();
@@ -119,8 +99,8 @@ browserSuite: try {
         type, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, ...point,
     });
     const source = `const swell = 0.3;
-      track.beatsPerMinute = 40;
-      track.tuningPitch = 432;
+      song.beatsPerMinute = 40;
+      song.tuningPitch = 432;
       tone(Oscillator({type: 'sine', attack: swell, release: 2, gain: 0.5}));
       track tone(inst) { track.instrument = inst; [A3, C#4]*6@4 4 }`;
     const trackerSong = `const bass = Oscillator({type:'sine'});
@@ -128,26 +108,25 @@ browserSuite: try {
       bassline(); lead();
       track bassline() { track.instrument = bass; [C3, G3]@0.5 1; E3@0.5 1 }
       track lead() { track.instrument = keys; C5@0.5 1 }`;
-    const kitTrackerSong = 'song.timing = "explicit"; const kit = Oscillator(); ' +
+    const kitTrackerSong = 'const kit = Oscillator(); ' +
         'kit.noteNames = { kick: "C2", hat: "F#2" }; beat(); ' +
         'track beat() { track.instrument = kit; kick*87@0.5 hat*55@0.25\n1\n}';
     const overlappingTrackerSong = Array.from({ length: 8 }, (_, i) => 'const other' + i + ' = Oscillator();').join('\n') +
         '\nconst pad = Oscillator(); section(); track section() { verse() 4; verse() }' +
         '\ntrack verse() {\n    track.instrument = pad;\n    C4@0.5 1;\n    G4@0.5 7\n}';
-    const recordingSong = 'track.beatsPerMinute = 120; verse(); track verse() { track.instrument = "sine"; C4@1 4 E4@1 4 }';
-    const continuousTrackerSong = 'song.timing = "explicit"; track.beatsPerMinute = 120; verse(); ' +
+    const recordingSong = 'song.beatsPerMinute = 120; verse(); track verse() { track.instrument = "sine"; C4@1 4 E4@1 4 }';
+    const continuousTrackerSong = 'song.beatsPerMinute = 120; verse(); ' +
         'track verse() { track.instrument = "triangle"; C4@0.5 7.75 D4@0.25 0.25 E4@0.25 0.25 G4@0.5 1024 }';
     const denseSong = Array.from({ length: 360 }, () => 'phrase() 4;').join('\n') +
         '\ntrack phrase() { track.instrument = "sine"; A4@0.4 1 G4@0.4 1 F4@0.4 1 E4@0.4 1 }';
-    const auditionSong = `track.beatsPerMinute = 120;
+    const auditionSong = `song.beatsPerMinute = 120;
       const shared = Oscillator({type: 'sine'});
       intro(shared) 2; verse(shared) 4; verse(shared) 4;
       track intro(inst) { track.instrument = inst; C4 1 }
       track verse(inst) { track.instrument = inst; E4 1 G4 1 }`;
-    const pitchedSong = 'song.timing = "explicit"; motif()^C4 2; motif()^F4 2; track motif() { A4@0.5 1 E5@0.5 1 }';
-    const configurationExample = homepageExamples().source
-        .replace('kit.noteNames = { ', 'kit.noteNames = {\n    ')
-        .replace('note: "F#2" } };', 'note: "F#2" }\n};');
+    const pitchedSong = 'motif()^C4 2; motif()^F4 2; track motif() { A4@0.5 1 E5@0.5 1 }';
+    const configurationExample = homepageExamples().source;
+    const isolatedExample = await readFile(new URL('../src/examples/slow-echo.sw', import.meta.url), 'utf8');
     await send('Page.enable');
     await send('Runtime.enable');
     await send('Page.addScriptToEvaluateOnNewDocument', {
@@ -156,6 +135,7 @@ browserSuite: try {
               if (location.search === '?sample-test') localStorage.setItem(${storageKey}, ${JSON.stringify(homepageChoir().source)});
               else if (location.search === '?arrange-test') localStorage.setItem(${storageKey}, ${JSON.stringify(homepageExamples().source)});
               else if (location.search === '?configuration-test') localStorage.setItem(${storageKey}, ${JSON.stringify(configurationExample)});
+              else if (location.search === '?isolated-effects-test') localStorage.setItem(${storageKey}, ${JSON.stringify(isolatedExample)});
               else if (location.search === '?sample-new') localStorage.removeItem(${storageKey});
               else if (location.search === '?drag-test') localStorage.setItem(${storageKey}, ${JSON.stringify(denseSong)});
               else if (location.search === '?completion-test') localStorage.setItem(${storageKey}, 'track.no');
@@ -327,7 +307,7 @@ browserSuite: try {
     await until(() => evalJs('window.musicPlayAttached && document.querySelector("[aria-label=\'Edit roundedBass oscillator\']")'),
         'Inline configuration controls were not attached');
     const bass = '[aria-label="Edit roundedBass oscillator"]';
-    const disclose = '[aria-label="Source for roundedBass oscillator"]';
+    const disclose = '[aria-label="Source for glassLead oscillator"]';
     await until(async () => {
         const rootForConfiguration = (await send('DOM.getDocument')).root.nodeId;
         const { nodeId } = await send('DOM.querySelector', { nodeId: rootForConfiguration, selector: bass });
@@ -368,6 +348,33 @@ browserSuite: try {
         document.activeElement.nextElementSibling.hidden`), 'Enter must expand the source and keep focus on the disclosure');
     await toggleByKey(' ', 'Space', 32);
     await until(() => visibleClosing(disclose, '})'), 'Space must restore the collapsed line with a visible closer');
+    const inlineSource = '[aria-label="Source for roundedBass oscillator"]';
+    const configuredBass = configurationExample.split('\n').find(line => line.startsWith('const roundedBass = '))
+        .replace('const roundedBass = ', '');
+    const inlineState = closed => evalJs(`(() => {
+        const disclosure = document.querySelector(${JSON.stringify(inlineSource)});
+        const line = [...document.querySelectorAll('.view-line')].find(line => line.textContent.includes('roundedBass'));
+        if (!line || disclosure?.getAttribute('aria-expanded') !== '${!closed}') return false;
+        const text = [...line.firstElementChild.children].filter(token => getComputedStyle(token).display !== 'none')
+            .map(token => token.textContent).join('').replaceAll('\\u00A0', ' ');
+        const expected = ${JSON.stringify(closed ? 'Oscillator({ … });' : configuredBass)};
+        return text.includes(expected);
+    })()`);
+    await until(() => inlineState(true), 'Inline instrument should start collapsed with both source braces visible')
+        .catch(async error => { throw Error(error.message + ': ' + JSON.stringify(await evalJs(`({
+            button: document.querySelector(${JSON.stringify(inlineSource)})?.outerHTML,
+            line: [...document.querySelectorAll('.view-line')].find(line => line.textContent.includes('roundedBass'))?.outerHTML
+        })`))); });
+    await evalJs(`document.querySelector(${JSON.stringify(inlineSource)}).focus()`);
+    await toggleByKey('Enter', 'Enter', 13);
+    await until(() => inlineState(false), 'Enter should reveal the complete single-line object');
+    assert.ok(await evalJs(`document.activeElement.matches(${JSON.stringify(inlineSource)})`));
+    await toggleByKey(' ', 'Space', 32);
+    await until(() => inlineState(true), 'Space should collapse the object again');
+    await evalJs(`document.querySelector('#song-expand-settings').click()`);
+    await until(() => inlineState(false), 'Expand configuration should include single-line instrument objects');
+    await evalJs(`document.querySelector('#song-fold-settings').click()`);
+    await until(() => inlineState(true), 'Fold configuration should include single-line instrument objects');
     assert.equal(await draft(), originalConfiguration);
     await evalJs(`document.querySelector(${JSON.stringify(bass)}).focus()`);
     assert.equal(await evalJs('document.activeElement.getAttribute("aria-label")'), 'Edit roundedBass oscillator');
@@ -419,6 +426,43 @@ browserSuite: try {
     console.log('Chrome verified inline folding, keyboard editing, responsive drafts, atomic Undo, library and kit edits, and a verified preset list.');
     choirRequests.length = drumRequests.length = archiveRequests.length = 0;
     if (process.env.SONGWALKER_CONFIGURATION_TEST === 'only') break browserSuite;
+    if (process.env.SONGWALKER_TEST_ISOLATED_TRACKS === '1') {
+        const pressSpace = async () => {
+            await send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', text: ' ', windowsVirtualKeyCode: 32 });
+            await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+        };
+        await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?isolated-effects-test' });
+        await until(() => evalJs('window.musicPlayAttached && !document.querySelector("#song-code-outline").hidden'),
+            'The isolated demo did not load its Code outline');
+        await evalJs('document.querySelector("#song-code-outline summary").focus()');
+        assert.ok(await evalJs('document.activeElement.matches("#song-code-outline summary")'));
+        await pressSpace();
+        await until(() => evalJs('document.querySelector("#song-code-outline").open'), 'Space must open the Code outline');
+        await evalJs(`[...document.querySelectorAll('#song-code-outline-items button')]
+            .find(button => button.textContent === 'melody()').focus()`);
+        assert.ok(await evalJs('document.activeElement.matches("#song-code-outline-items button")'));
+        await pressSpace();
+        await until(() => evalJs(`document.querySelector("#song-code").contains(document.activeElement) &&
+            !document.querySelector("#song-code-outline").open`), 'The outline jump must focus Code');
+        await evalJs(`const view = document.querySelector('#song-view');
+            view.value = 'arrange'; view.dispatchEvent(new Event('change'));
+            [...document.querySelectorAll('.arrange-clip')].find(clip => clip.textContent === 'melody').click();`);
+        assert.equal(await evalJs('document.querySelector("#song-function-source").disabled'), false);
+        await evalJs('document.querySelector("#tab-instruments").click()');
+        await until(() => evalJs('!document.querySelector("#song-track-effect-fields").hidden'),
+            'Sounds did not show the selected track chain');
+        await evalJs(`document.querySelector('#song-track-effect-choice').value = 'echo';
+            document.querySelector('#song-track-effect-add').click();`);
+        assert.equal(await draft(), isolatedExample, 'A chain draft must leave source untouched');
+        await evalJs('document.querySelector("#song-track-effect-apply").focus()');
+        await pressSpace();
+        await until(async () => (await draft()).includes('track melody() {\n    track.effects = [echo];'),
+            'Applying the draft did not write the track chain');
+        assert.equal(await evalJs('document.activeElement.id'), 'song-track-effect-source');
+        await evalJs(`document.querySelector('#tab-editor').click(); document.querySelector('#song-undo').click();`);
+        assert.equal(await draft(), isolatedExample, 'One undo must restore the original chain');
+        console.log('Chrome verified the keyboard Code outline, selected track effect draft, Apply, and Undo.');
+    }
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?completion-test' });
     const codeInput = JSON.stringify('.monaco-editor :is(.native-edit-context, .inputarea)');
     const tabsAboveTransport = () => evalJs(`(() => {
@@ -1036,8 +1080,8 @@ browserSuite: try {
         gain.value = '0.32';
         gain.dispatchEvent(new Event('change'));
     })()`);
-    assert.match((await saved()).slice(0, 650), /const glassLead = Oscillator\([\s\S]*gain: 0\.32/);
-    assert.doesNotMatch((await saved()).slice(0, 650), /glassLead_copy/);
+    assert.match(await saved(), /const glassLead = Oscillator\(\{[^}]*gain: 0\.32\b/);
+    assert.doesNotMatch(await saved(), /const glassLead_copy\b/);
     await evalJs('document.querySelector("#tab-editor").click(); document.querySelector("#song-fold-settings").click()');
     await until(() => evalJs('!!document.querySelector(".codicon-folding-collapsed")'), 'Configuration did not fold');
     const sharedSource = await saved();
@@ -1045,7 +1089,7 @@ browserSuite: try {
     assert.equal(await saved(), sharedSource, 'Folding must not save a source edit');
 
     await evalJs('document.querySelector("#tab-instruments").click(); document.querySelector("#song-instrument-copy").click()');
-    assert.match((await saved()).slice(0, 1100), /const glassLead_copy = Oscillator/);
+    assert.match(await saved(), /const glassLead_copy = Oscillator/);
     assert.match(await saved(), /track melody\(\)\s*\{\s*track\.instrument = glassLead_copy/);
     await evalJs('document.querySelector("#song-undo").click()');
     await until(() => evalJs(`!document.querySelector('#song-effect-fields').disabled && !localStorage.getItem(${storageKey}).includes('glassLead_copy')`), 'Undo did not restore the shared lead');
@@ -1054,7 +1098,7 @@ browserSuite: try {
         room.value = '0.24';
         room.dispatchEvent(new Event('change'));
     })()`);
-    assert.match((await saved()).slice(0, 900), /song.roomMix = 0\.24/);
+    assert.match(await saved(), /^song\.roomMix = 0\.24\b/m);
     await evalJs('document.querySelector("#play-btn").click()');
     await until(() => evalJs('window.audioChunks?.length >= 2 || document.querySelector("#status-errors").textContent'), 'First Groove did not start');
     assert.equal(await evalJs('document.querySelector("#status-errors").textContent'), '');
@@ -1193,7 +1237,7 @@ browserSuite: try {
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?reopen-archive' });
     await until(() => evalJs('window.musicPlayAttached'), 'The saved-project test could not reload the editor');
     await evalJs(`localStorage.setItem('songwalker.projects.v1', JSON.stringify([{
-        id:'legacy-song',name:'Legacy text song',source:'track.beatsPerMinute = 104;'
+        id:'legacy-song',name:'Legacy text song',source:'song.beatsPerMinute = 104;'
     }]));
     document.querySelector("#tab-library").click()`);
     await until(() => evalJs('[...document.querySelector("#song-projects").options].some(option => option.text === "Offline archive")'),
@@ -1253,45 +1297,18 @@ browserSuite: try {
     assert.equal(await evalJs('document.querySelector("#status-warnings").textContent'), '');
     console.log('Chrome verified sample import, preview, mapping by file drop and keyboard, undo and redo, and saving and reopening the offline archive.');
 
-    const legacySource = 'fixture();\ntrack fixture() { track.instrument = "sine"; rest /4; A4@0.5 1 }';
-    await evalJs(`document.querySelector('#tab-library').click();
-        window.migrationInput = new File([${JSON.stringify(legacySource)}], 'older.sw');
-        window.showOpenFilePicker = async () => [{ getFile: async () => window.migrationInput }];
-        window.showSaveFilePicker = async options => ({
-            createWritable: async () => ({
-                write: async data => { window.migrationResult = { name: options.suggestedName, data } },
-                close: async () => {}
-            })
-        });
-        document.querySelector('.song-file-tools').open = true;
-        document.querySelector('#song-migrate-file').focus();`);
-    assert.equal(await evalJs('document.activeElement.id'), 'song-migrate-file');
-    await send('Input.dispatchKeyEvent', { type:'keyDown', key:' ', code:'Space', windowsVirtualKeyCode:32, text:' ' });
-    await send('Input.dispatchKeyEvent', { type:'keyUp', key:' ', code:'Space', windowsVirtualKeyCode:32 });
-    await until(() => evalJs('!document.querySelector("#song-migrate-download").hidden'), 'Keyboard conversion did not produce a copy');
-    assert.equal(await evalJs('document.querySelector("#save-btn").textContent'), 'Download .swa',
-        'Converting an older song must leave the current project open until the copy is selected');
-    await evalJs('document.querySelector("#song-migrate-download").click()');
-    await until(() => evalJs('window.migrationResult?.name === "older-converted.sw"'), 'Source conversion did not download a copy');
-    assert.equal(await evalJs('window.migrationResult.data'), legacySource.replace('rest /4', '1/4'));
-    await evalJs('document.querySelector("#song-migrate-open").click()');
-    await until(() => evalJs('document.querySelector("#save-btn").textContent === "Export .sw"'), 'The converted source did not open');
-    await evalJs(`window.migrationInput = new File([new Uint8Array(${JSON.stringify(legacyArchive())})], 'nested.swa');
-        document.querySelector(${JSON.stringify(process.env.SONGWALKER_LEGACY_RESTS === '1' ? '#song-migrate-file' : '#open-btn')}).click();`);
-    await until(() => evalJs('document.querySelector("#song-migrate-status").textContent.startsWith("Converted copy ready")'),
-        'Opening an archive did not offer conversion for an older included phrase');
-    await evalJs('document.querySelector("#song-migrate-download").click()');
-    await until(() => evalJs('window.migrationResult?.name === "nested-converted.swa"'), 'Archive conversion did not download a copy');
-    await evalJs(`window.migrationInput = new File([window.migrationResult.data], window.migrationResult.name);
+    const activeArchive = await evalJs('document.querySelector("#save-btn").textContent');
+    await evalJs(`window.showOpenFilePicker = async () => [{ getFile: async () =>
+        new File(['song.timing = "explicit";'], 'retired.sw') }];
         document.querySelector('#open-btn').click();`);
-    await until(() => evalJs('document.querySelector("#save-btn").textContent === "Download .swa"'), 'The converted archive did not reopen');
-    const chunksBefore = await evalJs('window.audioChunks.length');
-    await evalJs('document.querySelector("#play-btn").click()');
-    await until(() => evalJs(`window.audioChunks.length > ${chunksBefore}`), 'The converted archive did not play offline');
-    console.log('Chrome verified keyboard conversion and offline reopening and playback for legacy source and archive copies.');
+    await until(() => evalJs('document.querySelector("#status-errors").textContent.includes("Remove song.timing")'),
+        'Retired source must report its error');
+    assert.equal(await evalJs('document.querySelector("#save-btn").textContent'), activeArchive,
+        'A rejected source file must leave the current archive open');
 
     if (sampleCatalog || process.env.SONGWALKER_TEST_PACKAGED_CATALOG === '1') {
         suppressChoirSample = false;
+        await evalJs('localStorage.removeItem("songwalker_fold_configuration")');
         await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: archiveOfflineScript.identifier });
         await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
         const examples = await evalJs(`[...document.querySelector('#song-select').options].map(option => option.value).filter(Boolean)`);
@@ -1301,12 +1318,25 @@ browserSuite: try {
         assert.equal(publishedArchives.length, examples.length * 2, 'Each example has a versioned archive and a stable alias');
         assert.ok(songs.every(name => !name.endsWith('.sw')));
         const separateAssets = ['*/songwalker-drums/*', '*/songwalker-rhythm/*', '*/songwalker-electro/*', '*/songwalker-samples/*',
-            '*/songwalker-example-catalog/*', '*/sound-bank/*', '*/test-catalog/*',
+            '*/songwalker-example-catalog/*', '*/snesology-retro/*', '*/sound-bank/*', '*/test-catalog/*',
             '*songwalker-library/*', '*snesology-daa154.gitlab.io/*'];
         const offline = isOffline => send('Network.emulateNetworkConditions', {
             offline: isOffline, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
         });
         const metrics = [];
+        const configurationDemos = {
+            'first-groove': ['roundedBass oscillator', 'glassLead oscillator', 'kit kit aliases'],
+            'sleep-choir': ['pad oscillator'],
+            'synth-waves': ['lead oscillator', 'pad oscillator', 'drums kit aliases'],
+            'chiptune-march': ['square oscillator', 'pulse oscillator', 'kit kit aliases'],
+            'rock-beat': ['bass oscillator', 'rhythm oscillator', 'drums kit aliases'],
+            'jazz-cafe': ['drums kit aliases'],
+            'funk-slap': ['drums kit aliases'],
+            'latin-groove': ['drums kit aliases'],
+            '432hz-meditation': ['pad oscillator'],
+            'composite-demo': ['sine oscillator'],
+            'modern-groove': ['drums kit aliases'],
+        };
         await send('Network.enable');
         await send('Network.setCacheDisabled', { cacheDisabled: true });
         await send('Network.setBypassServiceWorker', { bypass: true });
@@ -1321,6 +1351,12 @@ browserSuite: try {
             if (['first-groove', 'modern-groove', 'synth-waves', 'rock-beat', 'jazz-cafe', 'funk-slap', 'latin-groove'].includes(slug)) {
                 assert.ok(manifest.files.some(file => /songwalker-(drums|rhythm|electro)\/.+\.wav/.test(file.path)), slug);
             }
+            if (slug === 'chiptune-march') {
+                const files = manifest.files.map(file => file.path);
+                for (const wave of ['kick', 'snare', 'hat', 'tom']) {
+                    assert.ok(files.includes(`snesology-retro/v1/${wave}.wav`), wave);
+                }
+            }
             const songRequests = networkRequests.length;
             const archiveCount = archiveRequests.length;
             const page = 'http://127.0.0.1:' + server.address().port + '/?example=' + encodeURIComponent(slug);
@@ -1333,6 +1369,11 @@ browserSuite: try {
                         status: document.querySelector('#status')?.textContent, error: document.querySelector('#status-errors')?.textContent })`);
                     throw new Error(error.message + ': ' + JSON.stringify(state));
                 });
+            const configurations = configurationDemos[slug];
+            if (configurations) await until(() => evalJs(`
+                ${JSON.stringify(configurations)}.every(label => document.querySelector(
+                    '[aria-label="Source for ' + label + '"]')?.getAttribute('aria-expanded') === 'false')`),
+            slug + ' should open with its instrument configurations folded');
             await offline(true);
             const click = await evalJs(`window.audioChunks.length = 0;
                 const at = performance.now(); document.querySelector('#play-btn').click(); at`);

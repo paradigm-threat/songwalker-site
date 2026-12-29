@@ -160,19 +160,38 @@ const electroVoices = [
         0.20 * (0.77 * high + 0.23 * Math.sin(2 * Math.PI * 3919 * t)) * Math.exp(-t * 25)],
 ];
 
+const retroVoices = [
+    ['kick', 'kick', 36, 'Low kick', 0.22, (t, noise) =>
+        0.47 * Math.sin(2 * Math.PI * (58 * t + 0.95 * (1 - Math.exp(-75 * t)))) * Math.exp(-t * 24)
+        + 0.08 * noise * Math.exp(-t * 340)],
+    ['snare', 'snare', 38, 'Noise snare', 0.17, (t, noise, high) =>
+        (0.27 * Math.round((noise * 0.7 + high * 0.3) * 7) / 7
+        + 0.1 * Math.sin(2 * Math.PI * 184 * t) * Math.exp(-t * 18)) * Math.exp(-t * 25)],
+    ['hat', 'hat.closed', 42, 'Short hi-hat', 0.066, (t, _, high) =>
+        (0.18 * Math.sign(high) * Math.abs(high) ** 0.65
+        + 0.034 * Math.sin(2 * Math.PI * 4927 * t)) * Math.exp(-t * 95)],
+    ['tom', 'tom.low', 45, 'Low tom', 0.24, (t, noise) =>
+        0.33 * Math.sin(2 * Math.PI * (108 * t + 0.84 * (1 - Math.exp(-47 * t)))) * Math.exp(-t * 20)
+        + 0.04 * noise * Math.exp(-t * 170)],
+];
+
 export function homepageExamples() {
     const choir = homepageChoir();
     const drums = proceduralDrums('songwalker-drums', 'Workshop Kit', 'Workshop drums', workshopVoices);
     const rhythm = proceduralDrums('songwalker-rhythm/v1', 'Rhythm Kit', 'Rhythm drums', [...workshopVoices, ride]);
     const electro = proceduralDrums('songwalker-electro/v1', 'Electro Kit', 'Electro drums', electroVoices);
+    const retro = proceduralDrums('snesology-retro/v1', 'Retro Kit', 'SNESology Retro Drums', retroVoices);
+    const chiptune = readFileSync(new URL('../src/examples/chiptune-march.sw', import.meta.url), 'utf8')
+        .replace('@RETRO_INDEX_SHA256@', retro.digest);
     const synthWaves = readFileSync(new URL('../src/examples/synth-waves.sw', import.meta.url), 'utf8')
         .replace('@ELECTRO_INDEX_SHA256@', electro.digest);
     const source = readFileSync(new URL('../src/examples/first-groove.sw', import.meta.url), 'utf8')
         .replace('@DRUM_INDEX_SHA256@', drums.digest);
     const assets = new Map([
-        ...choir.assets, ...drums.assets, ...rhythm.assets, ...electro.assets,
+        ...choir.assets, ...drums.assets, ...rhythm.assets, ...electro.assets, ...retro.assets,
         ['songs/first-groove.sw', ['text/plain; charset=utf-8', Buffer.from(source)]],
         ['songs/synth-waves.sw', ['text/plain; charset=utf-8', Buffer.from(synthWaves)]],
+        ['songs/chiptune-march.sw', ['text/plain; charset=utf-8', Buffer.from(chiptune)]],
     ]);
     return { source, assets };
 }

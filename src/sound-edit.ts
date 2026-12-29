@@ -65,7 +65,7 @@ export function configurationFoldDelimiters(source: string, site: SoundConfigura
     if (!outer) return { opening: '', closing: '' };
 
     const pairs = [{ open: parts[index], close: outer.close }];
-    if (site.kind === 'oscillator') {
+    if (site.kind === 'oscillator' || site.kind === 'preset') {
         const object = outer.entries.find(entry => entry[0].text === '{');
         const fields = object && delimited(object, 0);
         if (object && fields) pairs.push({ open: object[0], close: fields.close });
@@ -75,6 +75,17 @@ export function configurationFoldDelimiters(source: string, site: SoundConfigura
         opening: hidden.filter(pair => pair.open.start >= lineEnd).map(pair => pair.open.text).join(''),
         closing: hidden.reverse().map(pair => pair.close.text).join(''),
     };
+}
+
+/** Keep the real braces in Code and fold only the contents of a single-line instrument object. */
+export function inlineInstrumentFold(source: string, site: SoundConfiguration): Range | undefined {
+    if (site.kind !== 'oscillator' && site.kind !== 'preset') return undefined;
+    const parts = tokens(source, site);
+    const call = delimited(parts, parts.findIndex(token => token.text === '('));
+    const object = call?.entries.find(entry => entry[0].text === '{');
+    const fields = object && delimited(object, 0);
+    if (!object || !fields?.entries.length) return undefined;
+    return { start: object[0].end, end: fields.close.start };
 }
 
 function propertyName(entry: Token[]) {
@@ -229,7 +240,7 @@ export class SoundSource {
             const value = this.assignmentFor(ancestor.track, child.source_start);
             inherited = value ? { value, placement: parent } : this.inheritedAssignment(parent);
         } else if (child) {
-            const assignment = this.effects.get('track.instrument')?.filter(value => value.span_end <= child.source_start).at(-1);
+            const assignment = this.effects.get('song.instrument')?.filter(value => value.span_end <= child.source_start).at(-1);
             if (assignment) inherited = { value: assignment };
         }
         this.inherited.set(index, inherited ?? null);
@@ -468,7 +479,7 @@ export class SoundSource {
         // Insert immediately before the earliest source expression that may need the copy.
         // A declaration derived from a named patch still has access to its preceding constants.
         const declaration = binding.name && this.declarations.get(binding.name);
-        const at = declaration ? this.range(declaration).start : this.timingHeaderEnd();
+        const at = declaration ? this.range(declaration).start : 0;
         let text = binding.resolved && this.source.slice(binding.resolved.range.start, binding.resolved.range.end);
         if (!declaration || text === undefined) {
             text = instrumentSource(binding.config);
@@ -477,11 +488,6 @@ export class SoundSource {
         const noteMap = Object.keys(aliases).length ? name + '.noteNames = ' + this.noteMapValue(aliases) + ';\n' : '';
         return [{ start: at, end: at, text: 'const ' + name + ' = ' + text + ';\n' + noteMap },
             this.rebind(binding, name)];
-    }
-
-    private timingHeaderEnd(): number {
-        const marker = this.effects.get('song.timing')?.[0];
-        return marker ? this.afterStatement(this.range(marker).end) : 0;
     }
 
     private afterStatement(end: number): number {
@@ -501,7 +507,7 @@ export class SoundSource {
     changeKitAliases(binding: SoundBinding, aliases: Record<string, KitAlias>, rename: ReadonlyMap<string, string> = new Map()): Edit[] {
         const name = binding.name;
         const declaration = name && this.declarations.get(name);
-        if (!declaration || !this.song.explicit_timing) throw Error('Use a named kit in an explicit-timing song.');
+        if (!declaration) throw Error('Use a named kit.');
         const target = name + '.noteNames';
         const previous = this.effects.get(target)?.[0];
         const text = this.noteMapValue(aliases);
@@ -574,20 +580,18 @@ export class SoundSource {
     }
 
     upgradeKit(binding: SoundBinding, library: SampleLibrary, presetName: string, aliases: Record<string, KitAlias>): Edit[] {
-        const marker = this.timingHeaderEnd();
-        const declaration = binding.name && this.declarations.get(binding.name);
-        if (!declaration || !binding.resolved || !marker) throw Error('Use a named kit in an explicit-timing song.');
+        if (!binding.name || !this.declarations.has(binding.name) || !binding.resolved) throw Error('Use a named kit.');
         const definition = 'library(' + [library.alias, library.index, library.sha256].map(value => JSON.stringify(value)).join(', ') + ');';
         return [
-            { start: marker, end: marker, text: '\n' + definition + '\n' },
+            { start: 0, end: 0, text: definition + '\n' },
             ...this.replacePreset(binding, library.alias + '/' + presetName),
             ...this.changeKitAliases(binding, aliases),
         ];
     }
 
     effectsValue(key: EffectKey): number | undefined {
-        const literal = this.song.score.events.find(event => event.kind.SetProperty?.target === key)?.kind.SetProperty?.value;
-        return literal === undefined ? undefined : Number(literal);
+        return this.song.score.events.find(event => event.time === 0 && event.kind.SongWrite?.property === key)
+            ?.kind.SongWrite?.value;
     }
 
     addPinnedPreset(binding: SoundBinding, library: SampleLibrary, preset: string): Edit[] {
@@ -598,7 +602,7 @@ export class SoundSource {
         }
         const edits = this.replacePreset(binding, library.alias + '/' + preset);
         if (!current) {
-            const at = this.timingHeaderEnd();
+            const at = 0;
             const args = [library.alias, library.index, library.sha256].map(value => JSON.stringify(value));
             edits.push({ start: at, end: at, text: (at ? '\n' : '') + `library(${args.join(', ')});\n` });
         }
@@ -636,7 +640,7 @@ export class SoundSource {
                 return { ...range, text: String(value) };
             });
         }
-        const at = this.timingHeaderEnd();
+        const at = 0;
         return [{ start: at, end: at, text: (at ? '\n' : '') + key + ' = ' + value + ';\n' }];
     }
 }

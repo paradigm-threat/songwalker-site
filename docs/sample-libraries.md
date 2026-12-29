@@ -37,9 +37,9 @@ Ready with a substitution means the named instrument is playing with a fallback.
 
 An instrument graph can layer or split oscillators and sample zones, with nested layers and splits. Use `song.chorusMix`, `song.delayMix`, and `song.roomMix` at beat zero for chorus, echo, and reverb. The mix values run from 0 to 1. Add `song.compressorThreshold` in dBFS for optional compression and use `song.endMode = 'tail'` to let the mix decay. The engine applies these effects in that order and restores their state when seeking. Catalog effect descriptors stay separate from playable instruments.
 
-Use `track.delayMix`, `track.delayBeats`, `track.delayFeedback`, and `track.roomMix`
-inside a track definition for local effects. Its calls share the same effect state.
-The renderer applies local effects before the song-wide chain.
+Define named effects with `Delay({...})` and `Reverb({...})`, then assign their order with `track.effects = [echo, room]`. Each call inherits its own track state. Reassigning, appending to, or clearing the array affects subsequent notes in that call. Notes already sounding keep their chain through release. The renderer applies track effects before song-wide processing.
+
+Chiptune March uses the original SNESology Retro Kit. The build generates four one-shot WAV samples and embeds them, the preset, and its pinned index in the archive. The hits are licensed under MIT and use stable IDs for kick, snare, closed hi-hat, and low tom.
 
 ## Synchronized playback
 

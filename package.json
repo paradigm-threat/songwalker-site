@@ -19,6 +19,6 @@
   "dependencies": {
     "fflate": "^0.8.2",
     "monaco-editor": "^0.55.1",
-    "songwalker-js": "gitlab:clevertree/songwalker-js#b3582e8b3b837e546810dc0b17473bb046256a04"
+    "songwalker-js": "gitlab:clevertree/songwalker-js#a54b005a85c4976349040907d959e5d95a48c3b5"
   }
 }

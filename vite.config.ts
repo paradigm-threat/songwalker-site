@@ -1,7 +1,7 @@
 import { defineConfig, type Plugin } from 'vite';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homepageExamples, homepageExamplesPlugin } from './scripts/homepage-choir.mjs';
 import { addModernEssentials, modernExamples } from './scripts/modern-essentials.mjs';
 import { addReleaseSampleCatalog } from './scripts/release-sample-catalog.mjs';
@@ -9,6 +9,10 @@ import { addReleaseSampleCatalog } from './scripts/release-sample-catalog.mjs';
 const examples = homepageExamples();
 const rootDirectory = fileURLToPath(new URL('.', import.meta.url));
 const sdkDirectory = process.env.SONGWALKER_JS_DIST || resolve(rootDirectory, 'node_modules/songwalker-js/dist');
+const coreBindings = await import(/* @vite-ignore */ pathToFileURL(resolve(sdkDirectory, 'wasm/songwalker_core.js')).href);
+if (typeof coreBindings.supports_single_timing_model !== 'function') {
+    throw Error('Build with a Songwalker SDK that supports the current timing model. Set SONGWALKER_JS_DIST to its dist directory.');
+}
 
 const modern = await addModernEssentials(examples.assets,
     process.env.SONGWALKER_MODERN_CATALOG || process.env.SONGWALKER_EXAMPLE_CATALOG);
@@ -21,6 +25,7 @@ const exampleList = [
     ['first-groove', 'First Groove'],
     ['sleep-choir', 'Evening Choir'],
     ['synth-waves', 'Synth Waves'],
+    ['slow-echo', 'Slow Echo'],
     ['chiptune-march', 'Chiptune March'],
     ['piano-ballad', 'Piano Ballad', true],
     ['rock-beat', 'Rock Beat', true],

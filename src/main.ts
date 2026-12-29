@@ -1,7 +1,7 @@
 import { factoryArchiveAssets, mountSoundBank } from './sound-bank';
 import { mountArchiveSampleControls } from './archive-sample-controls';
 import { writeArchive, sourcePins, type SampleArchiveChange } from './archive-samples';
-import { initWasm, core_version, SongPlayer, PresetLoader, PresetBrowser, setupFullscreen, SongPresetPreparation, openSongArchive, migrate_song_archive, migrate_song_source, convert_archive_timing, convert_song_timing, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback } from 'songwalker-js';
+import { initWasm, core_version, SongDocument, SongPlayer, PresetLoader, PresetBrowser, setupFullscreen, SongPresetPreparation, openSongArchive, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback } from 'songwalker-js';
 import { LANGUAGE_ID, registerSongwalkerLanguage } from 'songwalker-js/monaco';
 import * as monaco from 'monaco-editor';
 import { applyEdits, beatText, DEFAULT_SONG, pitchName, type Inspection } from './song-edit';
@@ -648,7 +648,7 @@ async function main() {
             });
             if (request.signal.aborted) return '';
             await auditionPlayer.playSource(
-                `song.timing = "explicit"; const sound = loadPreset(${JSON.stringify(reference)});
+                `const sound = loadPreset(${JSON.stringify(reference)});
                 preview(); track preview() { track.instrument = sound; C4*53@0.7 0.75 G4*49@0.85 1.25 }`,
                 result.json,
             );
@@ -812,7 +812,7 @@ async function main() {
 
     let recordClock = { at: 0, beat: 0, tempo: 120 };
     function sourceTempo() {
-        const tempo = latestSong?.score.events.find(event => event.kind.SetProperty?.target === 'track.beatsPerMinute')?.kind.SetProperty?.value;
+        const tempo = latestSong?.score.events.find(event => event.kind.SetProperty?.target === 'song.beatsPerMinute')?.kind.SetProperty?.value;
         return Number(tempo) || player.currentBPM || 120;
     }
     function previewMidi(pitch: number, velocity: number, target?: { track: string; placement: number }) {
@@ -852,39 +852,12 @@ async function main() {
         preview: workspace.showRecording,
     });
 
-    const migrationStatus = document.getElementById('song-migrate-status')!;
-    const migrationOpen = document.querySelector<HTMLButtonElement>('#song-migrate-open')!;
-    const migrationDownload = document.querySelector<HTMLButtonElement>('#song-migrate-download')!;
-    let convertedCopy: { contents: string | ArrayBuffer; name: string } | undefined;
-
-    function stageMigration(contents: string | ArrayBuffer, filename: string) {
-        const archive = typeof contents !== 'string';
-        convertedCopy = {
-            contents,
-            name: filename.replace(/\.(?:swa?|txt)$/i, '') + (archive ? '-converted.swa' : '-converted.sw'),
-        };
-        migrationOpen.hidden = false;
-        migrationDownload.hidden = false;
-        showTab('library');
-        migrationStatus.textContent = 'Converted copy ready. Open it in the editor or download it.';
-    }
-
-    function convertSource(source: string, name: string): boolean {
-        if (!/\brest\b/.test(source)) return false;
-        let migrated: string;
-        try { migrated = migrate_song_source(source); } catch { return false; }
-        if (migrated === source) return false;
-        stageMigration(migrated, name);
-        return true;
-    }
-
-    function openSource(source: string, name: string): boolean {
-        if (convertSource(source, name)) return false;
+    function openSource(source: string) {
+        new SongDocument(source).free();
         replaceSource(source);
-        return true;
     }
 
-    function openArchive(buffer: ArrayBuffer | Uint8Array, name?: string, builtIn = false): boolean {
+    function openArchive(buffer: ArrayBuffer | Uint8Array, builtIn = false) {
         if (buffer.byteLength >= SONG_ARCHIVE_LIMIT) throw new Error('This archive exceeds the 5 MB download limit.');
         const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
         const archive = openSongArchive(bytes);
@@ -894,21 +867,12 @@ async function main() {
                 throw Error('This example archive contains a linked file.');
             }
             source = archive.source();
-            archive.playbackSource();
+            new SongDocument(archive.playbackSource()).free();
         } catch (error) {
             archive.free();
-            if (name) {
-                try {
-                    stageMigration(migrate_song_archive(bytes).slice().buffer, name);
-                    return false;
-                } catch {
-                    // Preserve the original open error when the legacy parser cannot convert it.
-                }
-            }
             throw error;
         }
         replaceSource(source, archive, bytes, builtIn);
-        return true;
     }
 
     async function readSongFile(file: File): Promise<string | ArrayBuffer> {
@@ -948,7 +912,7 @@ async function main() {
             if (!resp.ok) throw Error(`Could not load ${title} (HTTP ${resp.status}).`);
             const bytes = await resp.arrayBuffer();
             if (!request.signal.aborted && (!initial || editor.getModel()?.getVersionId() === initialRevision)) {
-                openArchive(bytes, undefined, true);
+                openArchive(bytes, true);
             }
         } catch (error) {
             if (!request.signal.aborted) showStatusError(String(error));
@@ -1101,9 +1065,10 @@ async function main() {
                 persisted: () => markCurrentDraftSaved(version) };
         },
         saved => {
-            const opened = 'archive' in saved ? openArchive(saved.archive, saved.name) : openSource(saved.source, saved.name);
-            if (opened) showTab('editor', true);
-            return opened;
+            if ('archive' in saved) openArchive(saved.archive);
+            else openSource(saved.source);
+            showTab('editor', true);
+            return true;
         },
     );
 
@@ -1167,58 +1132,13 @@ async function main() {
             const file = await openFile();
             if (!file) return;
             const contents = await readSongFile(file);
-            const opened = typeof contents === 'string' ? openSource(contents, file.name) : openArchive(contents, file.name);
-            if (opened) showTab('editor', true);
+            if (typeof contents === 'string') openSource(contents);
+            else openArchive(contents);
+            showTab('editor', true);
         } catch (error) {
             showStatusError(String(error));
         }
     });
-
-    document.getElementById('song-migrate-file')!.addEventListener('click', async () => {
-        try {
-            const file = await openFile();
-            if (!file) return;
-            const contents = await readSongFile(file);
-            const migrated = typeof contents === 'string'
-                ? migrate_song_source(contents)
-                : migrate_song_archive(new Uint8Array(contents)).slice().buffer;
-            stageMigration(migrated, file.name);
-        } catch (error) {
-            migrationStatus.textContent = 'Could not convert this song. ' + String(error);
-        }
-    });
-    document.getElementById('song-explicit-timing-file')!.addEventListener('click', async () => {
-        try {
-            const file = await openFile();
-            if (!file) return;
-            const contents = await readSongFile(file);
-            const converted = typeof contents === 'string' ? convert_song_timing(contents)
-                : convert_archive_timing(new Uint8Array(contents)).slice().buffer;
-            stageMigration(converted, file.name);
-        } catch (error) {
-            migrationStatus.textContent = 'Could not convert the timing. ' + String(error);
-        }
-    });
-    migrationOpen.addEventListener('click', () => {
-        if (!convertedCopy) return;
-        finishExampleLoad();
-        try {
-            const { contents } = convertedCopy;
-            const opened = typeof contents === 'string' ? openSource(contents, convertedCopy.name) : openArchive(contents);
-            if (opened) {
-                migrationStatus.textContent = 'Opened the converted copy.';
-                showTab('editor', true);
-            }
-        } catch (error) {
-            migrationStatus.textContent = 'Could not open the converted copy. ' + String(error);
-        }
-    });
-    migrationDownload.addEventListener('click', async () => {
-        if (!convertedCopy) return;
-        try { await saveFile(convertedCopy.contents, convertedCopy.name); }
-        catch (error) { migrationStatus.textContent = 'Could not download the converted copy. ' + String(error); }
-    });
-    if (draft) convertSource(draft, 'draft');
 
     saveBtn.addEventListener('click', async () => {
         try {

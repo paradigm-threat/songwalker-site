@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { homepageExamples, homepageExamplesPlugin } from '../scripts/homepage-choir.mjs';
 import { addReleaseSampleCatalog } from '../scripts/release-sample-catalog.mjs';
-import { configurationFoldDelimiters, SoundSource } from '../src/sound-edit.ts';
+import { configurationFoldDelimiters, inlineInstrumentFold, SoundSource } from '../src/sound-edit.ts';
 import { arrangeLanes } from '../src/arrangement.ts';
 import { playbackOptions, trackCalls } from '../src/track-playback.ts';
 import test from 'node:test';
@@ -32,7 +32,7 @@ test('beat and pitch labels use fractions and standard note names without changi
     assert.equal(displayBeat(9.333333), '9⅓');
     assert.equal(displayBeat(9.333334), '9.333334');
     assert.equal(displayBeat(9.1791), '9.1791');
-    const notes = plottedNotes(inspect_song('song.timing = "explicit"; part(); track part() { D2@0.5 0.25 F#2@0.5 1 C-1@1 1 }'));
+    const notes = plottedNotes(inspect_song('part(); track part() { D2@0.5 0.25 F#2@0.5 1 C-1@1 1 }'));
     assert.deepEqual(notes.map(displayNoteName), ['D2', 'F#2', 'C-1']);
     assert.deepEqual(notes.map(note => note.time), [0, 0.25, 1.25]);
 });
@@ -61,7 +61,7 @@ test('release examples pin only their verified sampler files and reject changed 
     const library = join(catalog, 'TestKit');
     await mkdir(songs);
     await mkdir(library, { recursive: true });
-    const source = 'song.timing = "explicit";\nconst kit = loadPreset("TestKit/Hit");\nbeat();\ntrack beat() { track.instrument = kit; C2 1 }\n';
+    const source = 'const kit = loadPreset("TestKit/Hit");\nbeat();\ntrack beat() { track.instrument = kit; C2 1 }\n';
     const sha = bytes => createHash('sha256').update(bytes).digest('hex');
     const wave = homepageExamples().assets.get('songwalker-drums/kick.wav')[1];
     await writeFile(join(songs, 'example.sw'), source);
@@ -253,8 +253,23 @@ test('configuration folds keep outer delimiters and omit hidden nested pairs', (
         { opening: '', closing: '})' });
     assert.deepEqual(folded('const bass = Oscillator(\n    { gain: 0.24 }\n)', 'oscillator'),
         { opening: '{', closing: '})' });
+    assert.deepEqual(folded('const kit = loadPreset("Drums/Kit", {\n    gain: 0.24\n})', 'preset'),
+        { opening: '', closing: '})' });
     assert.deepEqual(folded('library(\n    "Kit", "index.json"\n)', 'library'),
         { opening: '', closing: ')' });
+});
+
+test('inline instrument folds cover only the object contents', () => {
+    const fields = (source, kind) => {
+        const range = inlineInstrumentFold(source, { start: 0, end: source.length, kind, label: 'instrument' });
+        return range && source.slice(range.start, range.end);
+    };
+    assert.equal(fields('const pad = Oscillator({type: "additive", partials: [1, 0.4]});', 'oscillator'),
+        'type: "additive", partials: [1, 0.4]');
+    assert.equal(fields('const kit = loadPreset("Drums/Kit", {meta: {name: "}"}, gain: 0.5});', 'preset'),
+        'meta: {name: "}"}, gain: 0.5');
+    assert.equal(fields('const kit = loadPreset("Drums/Kit");', 'preset'), undefined);
+    assert.equal(fields('const pad = Oscillator({});', 'oscillator'), undefined);
 });
 
 test('configuration edits target declarations and preserve comments, computed fields, and unused instruments', () => {
@@ -289,7 +304,7 @@ track song() { track.instrument = "sine"; C4 1 }
 
 test('library alias and preset edits preserve the literal source around each call', () => {
     const digest = 'a'.repeat(64);
-    const source = 'song.timing = "explicit";\n' +
+    const source = '' +
         'library("Kit", // primary index\n  "./index.json", "' + digest + '", "./mirror.json");\n' +
         'const drums = loadPreset(// comment stays\n  "Kit/Drums");\n' +
         '// loadPreset("Kit/Fake")\n';
@@ -491,6 +506,29 @@ test('First Groove prepares its pinned original drums and each lead, bass, and p
     }
 });
 
+test('Chiptune March has a slower four-bar arrangement with four embedded retro drum voices', async t => {
+    const examples = homepageExamples();
+    await homepageExamplesPlugin(examples, fileURLToPath(new URL('.', engine)), false, ['chiptune-march']);
+    const bytes = examples.assets.get('songs/chiptune-march.swa')[1];
+    const archive = openSongArchive(bytes);
+    t.after(() => archive.free());
+    const inspection = inspect_song(archive.playbackSource());
+    const notes = plottedNotes(inspection);
+    assert.equal(inspection.score.total_beats, 16);
+    assert.equal(notes[0].state.beats_per_minute, 92);
+    assert.deepEqual(inspection.required_presets, ['Retro/Retro Kit']);
+    assert.deepEqual(inspection.kit_bindings.map(voice => voice.voice_id).sort(), ['hat.closed', 'kick', 'snare', 'tom.low']);
+    assert.deepEqual(notes.filter(note => note.origin.alias === 'snare').map(note => note.time), [1, 3, 5, 7, 9, 11, 13]);
+    assert.ok(bytes.length < 5_000_000);
+    assert.ok(archive.manifest.files.every(file => 'embedded' in file.storage));
+    for (const hit of ['hat', 'kick', 'snare', 'tom']) {
+        const path = `snesology-retro/v1/${hit}.wav`;
+        const bytes = archive.embeddedFile(path);
+        assert.equal(Buffer.from(bytes.subarray(0, 4)).toString(), 'RIFF');
+        assert.ok(bytes.length > 1000, hit);
+    }
+});
+
 test('Synth Waves reuses one in-key chord and routes real effects only to the synth tracks', () => {
     const source = homepageExamples().assets.get('songs/synth-waves.sw')[1].toString('utf8');
     const song = inspect_song(source);
@@ -498,12 +536,18 @@ test('Synth Waves reuses one in-key chord and routes real effects only to the sy
     assert.equal(song.score.end_mode, 'Tail');
     const settings = new Map(song.score.events.filter(event => event.kind.SetProperty)
         .map(event => [event.kind.SetProperty.target, event.kind.SetProperty.value]));
-    assert.equal(settings.get('track.beatsPerMinute'), '82');
+    assert.equal(settings.get('song.beatsPerMinute'), '82');
     assert.equal(settings.get('song.delayMix'), undefined);
     assert.equal(settings.get('song.roomMix'), undefined);
-    const effects = song.score.events.filter(event => event.kind.TrackEffects);
-    assert.deepEqual(effects.map(event => event.track_name), ['leadPhrase', 'warmChord']);
-    assert.ok(effects.every(event => event.kind.TrackEffects.delay_mix > 0 && event.kind.TrackEffects.room_mix > 0));
+    const effects = new Map(song.score.events.flatMap(({kind}) => kind.EffectRoute
+        ? [[kind.EffectRoute.id, kind.EffectRoute.effects]] : []));
+    const routedNotes = plottedNotes(song).filter(note => effects.has(note.state?.effect_route));
+    assert.deepEqual([...new Set(routedNotes.map(note => note.track))].sort(), ['leadPhrase', 'warmChord']);
+    for (const note of routedNotes) {
+        const chain = effects.get(note.state.effect_route);
+        assert.equal(chain.length, 2);
+        assert.ok(chain[0].Delay.mix > 0 && chain[1].Reverb.mix > 0);
+    }
     assert.deepEqual(song.required_presets, ['Electro/Electro Kit']);
     assert.deepEqual(song.kit_bindings.map(voice => voice.voice_id).sort(), ['clap', 'hat.closed', 'hat.open', 'kick']);
     const notes = plottedNotes(song);
@@ -522,7 +566,7 @@ test('Synth Waves reuses one in-key chord and routes real effects only to the sy
 });
 
 test('the editor writes the source pitch for the selected transposed call', () => {
-    const source = `song.timing = "explicit"; motif()^C4 2; motif()^F4 2;
+    const source = `motif()^C4 2; motif()^F4 2;
         track motif() { A4@0.5 1 E5@0.5 1 }`;
     const inspection = inspect_song(source);
     const notes = plottedNotes(inspection);
@@ -544,7 +588,7 @@ test('the editor writes the source pitch for the selected transposed call', () =
 });
 
 test('Tracker replaces a note in a transposed call without shifting its written pitch twice', () => {
-    const source = `song.timing = "explicit"; const tone = Oscillator();
+    const source = `const tone = Oscillator();
         motif()^C4 2; motif()^F4 2; track motif() { track.instrument = tone; A4@0.5 1 }`;
     const song = inspect_song(source);
     const [column] = trackerLayout(source, song).columns;
@@ -556,11 +600,11 @@ test('Tracker replaces a note in a transposed call without shifting its written 
 
 test('the packaged renderer produces feedback echoes and a stereo room tail, including after seeking', () => {
     const rate = 8000;
-    const pulse = `track.beatsPerMinute = 82; song.endMode = "tail";
+    const pulse = `song.beatsPerMinute = 82; song.endMode = "tail";
         const tone = Oscillator({type: 'sine', attack: 0.001, release: 0.01});
         hit(); track hit() { track.instrument = tone; A4@0.125 2 }`;
     const render = (effects, checkSeek = false) => {
-        const document = new SongDocument('song.timing = "explicit";' + effects + pulse);
+        const document = new SongDocument(effects + pulse);
         const stream = SongStream.from_package(document.package_bytes(), rate, '[]');
         try {
             const samples = new Float32Array(stream.frames * 2);
@@ -655,7 +699,7 @@ test('song effect edits patch source fields and remove the optional compressor c
 
 test('a child inherits and edits the parent sound until an explicit duplicate adds its own binding', () => {
     const source = `const warm = Oscillator({type: 'triangle', mixer: 0.2});
-track.instrument = warm;
+song.instrument = warm;
 outer();
 track outer() { first() 0; second() 0; }
 track first() { C4 1 }
@@ -874,8 +918,8 @@ test('Tracker uses compiled nested gates and instrument switches when building c
     assert.deepEqual(notes.map(lookup), [columns[0].key, columns[1].key, columns[0].key, columns[1].key]);
 });
 
-test('Tracker separates callbacks that inherit a legacy song-level instrument', () => {
-    const source = 'const pad = Oscillator(); track.instrument = pad; verse(); fill();\n' +
+test('Tracker separates callbacks that inherit a song-level instrument', () => {
+    const source = 'const pad = Oscillator(); song.instrument = pad; verse(); fill();\n' +
         'track verse() { C4@0.5 1 } track fill() { E4@0.5 1 }';
     const { columns } = trackerLayout(source);
     assert.deepEqual(columns.map(column => column.label), ['pad / verse()', 'pad / fill()']);
@@ -914,7 +958,6 @@ test('Tracker paste maps rows from disjoint calls to one shared callback', () =>
 });
 
 const namedKitSource = [
-    'song.timing = "explicit";',
     'const kit = Oscillator();',
     'kit.noteNames = { kick: "C2", hat: "F#2", hh: "F#2" };',
     'beat() 2; beat();',
@@ -953,7 +996,7 @@ test('the explicit Tracker writes a simultaneous cell as independent source note
 });
 
 test('moving one explicit note through the next wait leaves simultaneous notes in place', () => {
-    const source = 'song.timing = "explicit"; phrase(); track phrase() { C4@0.5 E4@0.5\n    1\n    G4@0.5\n    1\n}';
+    const source = 'phrase(); track phrase() { C4@0.5 E4@0.5\n    1\n    G4@0.5\n    1\n}';
     const result = withMove(source, 0, plan => plan.exact(.5, 60));
     assert.deepEqual(plottedNotes(inspect_song(applyEdits(source, result.edits))).map(note => [note.pitch, note.time]),
         [['E4',0],['C4',.5],['G4',1]]);
@@ -973,20 +1016,18 @@ test('renaming a song alias preserves every compiled trigger', () => {
     assert.equal(live[0].origin.alias,'k');
 });
 
-test('explicit conversion preserves embedded assets and rewrites all included source members', async () => {
-    const { SongArchiveBuilder, convert_archive_timing } = await import(engine);
+test('included source members use the same timing rules and preserve embedded assets', async () => {
+    const { SongArchiveBuilder } = await import(engine);
     const builder = new SongArchiveBuilder('song.sw');
     try {
-        builder.append('song.sw',new TextEncoder().encode('include("part.sw"); beat();'));
-        builder.append('part.sw',new TextEncoder().encode('track beat() { track.noteLength = 1/2; C4 E4 }'));
-        const sample = new Uint8Array([12,34,56]);
-        builder.append('assets/test.wav',sample,'./assets/test.wav');
-        const archive = openSongArchive(convert_archive_timing(builder.finish()));
+        builder.append('song.sw', new TextEncoder().encode('include("part.sw"); beat();'));
+        builder.append('part.sw', new TextEncoder().encode('track beat() { C4 E4; 1/2; G4 }'));
+        const sample = new Uint8Array([12, 34, 56]);
+        builder.append('assets/test.wav', sample, './assets/test.wav');
+        const archive = openSongArchive(builder.finish());
         try {
-            assert.match(archive.source(), /^song\.timing/);
-            assert.match(archive.source('part.sw'), /^song\.timing/);
-            assert.deepEqual(archive.embeddedFile('assets/test.wav'),sample);
-            assert.deepEqual(plottedNotes(inspect_song(archive.playbackSource())).map(note => note.time),[0,.5]);
+            assert.deepEqual(archive.embeddedFile('assets/test.wav'), sample);
+            assert.deepEqual(plottedNotes(inspect_song(archive.playbackSource())).map(note => note.time), [0, 0, .5]);
         } finally { archive.free(); }
     } finally { builder.free(); }
 });
@@ -1040,7 +1081,7 @@ test('the example build rejects a missing drum sample instead of shipping a link
 test('Rock Beat holds a steady sampled 4/4 backbeat at 60 BPM', async () => {
     const source = await readFile(new URL('../src/examples/rock-beat.sw', import.meta.url), 'utf8');
     const { score } = inspect_song(source);
-    const tempo = score.events.find(event => event.kind.SetProperty?.target === 'track.beatsPerMinute');
+    const tempo = score.events.find(event => event.kind.SetProperty?.target === 'song.beatsPerMinute');
     assert.equal(tempo?.kind.SetProperty.value, '60');
     assert.equal(score.total_beats, 16);
     const hits = score.events.filter(event => event.kind.Note?.instrument.preset_ref === 'Rhythm/Rhythm Kit');
