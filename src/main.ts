@@ -1,15 +1,16 @@
 import { factoryArchiveAssets, mountSoundBank } from './sound-bank';
 import { mountArchiveSampleControls } from './archive-sample-controls';
-import { writeArchive, sourcePins, type SampleArchiveChange } from './archive-samples';
+import { copySampleInstrument, writeArchive, sourcePins, type SampleArchiveChange, type SampleMapping } from './archive-samples';
 import { initWasm, core_version, SongDocument, SongPlayer, PresetLoader, PresetBrowser, setupFullscreen, SongPresetPreparation, openSongArchive, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback } from 'songwalker-js';
-import { LANGUAGE_ID, registerSongwalkerLanguage } from 'songwalker-js/monaco';
+import { LANGUAGE_ID } from 'songwalker-js/monaco';
+import { createSongSourceEditor } from './source-editor';
 import * as monaco from 'monaco-editor';
-import { applyEdits, beatText, DEFAULT_SONG, pitchName, type Inspection } from './song-edit';
+import { applyEdits, beatText, DEFAULT_SONG, midiPitch, pitchName, type Inspection } from './song-edit';
 import { mountSongWorkspace, type Snapshot } from './song-workspace';
 import { playbackOptions, type PlaybackTarget, type TrackCall } from './track-playback';
 import { enableRemoteNavigation } from './tv-navigation';
 import { mountLocalLibrary } from './local-library';
-import { mountWorkspaceTabs } from './workspace-tabs';
+import { mountTabs, mountWorkspaceTabs } from './workspace-tabs';
 import { mountMidiRecorder } from './midi-recorder';
 
 interface NoteEvent {
@@ -24,17 +25,6 @@ interface NoteEvent {
         };
     };
 }
-
-// ── Monaco worker setup ──────────────────────────────────
-
-self.MonacoEnvironment = {
-    getWorker() {
-        return new Worker(
-            new URL('monaco-editor/esm/vs/editor/editor.worker.js', import.meta.url),
-            { type: 'module' },
-        );
-    },
-};
 
 // ── Example song ─────────────────────────────────────────
 
@@ -252,9 +242,6 @@ async function main() {
     const player = new SongPlayer();
     const auditionPlayer = new SongPlayer();
 
-    // Register language and theme
-    registerSongwalkerLanguage(monaco);
-
     // Inject dynamic CSS for note highlighting
     const highlightStyle = document.createElement('style');
     highlightStyle.textContent = `
@@ -269,38 +256,15 @@ async function main() {
     `;
     document.head.appendChild(highlightStyle);
 
-    // Create Monaco editor
-    const editorContainer = document.getElementById('editor-container')!;
-    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const draft = loadSource();
-    const editor = monaco.editor.create(editorContainer, {
-        value: draft ?? EXAMPLE_SONG,
-        language: LANGUAGE_ID,
-        theme: 'songwalker-dark',
-        fontSize: 14,
-        fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace",
-        lineNumbers: 'on',
-        minimap: { enabled: false },
-        scrollBeyondLastLine: false,
-        automaticLayout: true,
-        tabSize: 4,
-        insertSpaces: true,
-        wordWrap: 'off',
-        renderWhitespace: 'none',
-        cursorBlinking: reduceMotion ? 'solid' : 'blink',
-        cursorSmoothCaretAnimation: 'off',
-        smoothScrolling: !reduceMotion,
-        padding: { top: 16, bottom: 16 },
-        bracketPairColorization: { enabled: true },
-        suggest: {
-            showKeywords: true,
-            showSnippets: true,
-        },
-    });
+    const editor = createSongSourceEditor(document.getElementById('editor-container')!, draft ?? EXAMPLE_SONG);
 
     const presetLoader = new PresetLoader(import.meta.env.VITE_LIBRARY_URL);
     const preparation = new SongPresetPreparation(presetLoader);
     const showTab = mountWorkspaceTabs();
+    const showSounds = mountTabs(document.querySelector('.sound-mode-tabs')!, 'sound-tab-', () =>
+        document.dispatchEvent(new Event('workspacechange')));
+
     const presetHost = document.getElementById('song-preset-host')!;
     const presetBrowser = new PresetBrowser(presetHost, presetLoader, document.getElementById('preset-btn') ?? undefined);
     let choosingTrackPreset = false;
@@ -625,7 +589,7 @@ async function main() {
 
     let pendingAudition: AbortController | undefined;
     async function auditionPreset(reference: string, libraries?: PreparePresetOptions['libraries'],
-        signal?: AbortSignal, archive?: OpenSongArchive) {
+        signal?: AbortSignal, archive?: OpenSongArchive, pitch?: string, tuning = 440) {
         pendingAudition?.abort();
         const request = new AbortController();
         pendingAudition = request;
@@ -649,7 +613,8 @@ async function main() {
             if (request.signal.aborted) return '';
             await auditionPlayer.playSource(
                 `const sound = loadPreset(${JSON.stringify(reference)});
-                preview(); track preview() { track.instrument = sound; C4*53@0.7 0.75 G4*49@0.85 1.25 }`,
+                song.tuningPitch = ${tuning};
+                preview(); track preview() { track.instrument = sound; ${pitch ? pitch + '*72@1 2' : 'C4*53@0.7 0.75 G4*49@0.85 1.25'} }`,
                 result.json,
             );
             return result.substitutions.length ? 'Preview is using a fallback instrument.' : 'Playing preview.';
@@ -1010,24 +975,74 @@ async function main() {
         workspace.refresh();
     }
 
-    sampleControls = mountArchiveSampleControls({
+    function samplePreviewTarget(mapping?: SampleMapping) {
+        const song = workspace.playbackSnapshot().song;
+        const tuning = Number(song.score.events.find(event =>
+            event.kind.SetProperty?.target === 'song.tuningPitch')?.kind.SetProperty?.value ?? 440);
+        const pitch = mapping && pitchName(Math.min(mapping.high, Math.max(mapping.low, mapping.root)));
+        return { tuning, pitch };
+    }
+
+    sampleControls = mountArchiveSampleControls(document.getElementById('sound-samples')!, {
+        instrumentDropTarget: document.getElementById('song-instrument-fields') ?? undefined,
         current: () => {
             const context = workspace.soundContext();
             const binding = context?.binding;
             return { source: editor.getValue(), archive: openedArchive, libraries: context?.libraries ?? [],
-                instrument: binding?.preset, assignedTrack: binding !== undefined };
+                instrument: binding?.preset, references: latestSong?.required_presets ?? [], assignedTrack: binding !== undefined };
         },
         publish: applySampleChange,
+        copyLinked: async (context, reference) => {
+            if (!presetLoader.getAudioContext()) presetLoader.setAudioContext(new AudioContext({ sampleRate: player.sampleRate }));
+            if (typeof preparation.samplerForEditing !== 'function') throw Error('This build needs a newer Songwalker SDK to copy linked samplers.');
+            const sampler = await preparation.samplerForEditing(reference, {
+                libraries: context.libraries, baseUrl: document.baseURI, ...context.archive?.assetOptions(),
+            });
+            if (editor.getValue() !== context.source || openedArchive !== context.archive) {
+                throw Error('The song changed. Choose the sampler again.');
+            }
+            return copySampleInstrument(context.source, context.archive, context.libraries, sampler);
+        },
+        showSamples: () => { showTab('instruments'); showSounds('samples'); },
+        stopPreview: () => { pendingAudition?.abort(); auditionPlayer.stop(); },
+        rekeyAliases: (reference, moves) => {
+            const source = editor.getValue();
+            const sound = workspace.soundContext()?.source;
+            const edits = (sound?.configurations() ?? []).flatMap(site => {
+                const binding = site.binding;
+                if (site.kind !== 'kit' || binding?.preset !== reference || !sound) return [];
+                const aliases = sound.kitAliases(binding);
+                const updated = Object.fromEntries(Object.entries(aliases).map(([alias, hit]) => {
+                    const next = moves.get(midiPitch(hit.note));
+                    return [alias, next === undefined ? hit : { ...hit, note: pitchName(next) }];
+                }));
+                return sound.changeKitAliases(binding, updated);
+            });
+            return applyEdits(source, edits);
+        },
+        previewDraft: async (change, mapping, signal) => {
+            const archive = openSongArchive(change.bytes);
+            const doc = new SongDocument(archive.playbackSource());
+            try {
+                const song = doc.inspection() as Inspection;
+                const { pitch, tuning } = samplePreviewTarget(mapping);
+                await auditionPreset(change.reference, song.libraries, signal, archive, pitch, tuning);
+            } finally {
+                doc.free();
+                archive.free();
+            }
+        },
         assign: workspace.assignTrackPreset,
         audioContext: () => {
             if (!presetLoader.getAudioContext()) presetLoader.setAudioContext(new AudioContext({ sampleRate: player.sampleRate }));
             return presetLoader.getAudioContext()!;
         },
-        preview: async reference => {
+        preview: async (reference, mapping) => {
             const archive = openedArchive;
             if (!archive) return;
             const snapshot = workspace.playbackSnapshot();
-            await auditionPreset(reference, snapshot.song.libraries, undefined, archive);
+            const { pitch, tuning } = samplePreviewTarget(mapping);
+            await auditionPreset(reference, snapshot.song.libraries, undefined, archive, pitch, tuning);
         },
     });
     sampleControls.refresh();

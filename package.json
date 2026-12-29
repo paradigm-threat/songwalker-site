@@ -10,7 +10,8 @@
     "indexnow": "node scripts/submit-indexnow.mjs",
     "build:webos": "node scripts/package-webos.mjs",
     "test:source": "node --test tests/source-edit.test.mjs",
-    "test:browser": "node tests/stream-smoke.mjs"
+    "test:browser": "node tests/stream-smoke.mjs",
+    "build:source-panel": "vite build --config vite.source-panel.config.ts"
   },
   "devDependencies": {
     "typescript": "^5.7.0",
@@ -19,6 +20,6 @@
   "dependencies": {
     "fflate": "^0.8.2",
     "monaco-editor": "^0.55.1",
-    "songwalker-js": "gitlab:clevertree/songwalker-js#a54b005a85c4976349040907d959e5d95a48c3b5"
+    "songwalker-js": "gitlab:clevertree/songwalker-js#b9bbd2fd8ecef5c9c2553d2e0eb577126611e5f9"
   }
 }

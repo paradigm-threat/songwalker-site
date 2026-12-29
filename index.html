@@ -602,7 +602,13 @@
         </div>
     </div>
     <section id="panel-instruments" class="workspace-panel" role="tabpanel" aria-labelledby="tab-instruments" hidden>
+        <div class="sound-mode-tabs workspace-tabs" role="tablist" aria-label="Sounds workspace">
+            <button type="button" role="tab" id="sound-tab-instruments" aria-controls="sound-instruments" aria-selected="true">Instruments</button>
+            <button type="button" role="tab" id="sound-tab-samples" aria-controls="sound-samples" aria-selected="false" tabindex="-1">Samples</button>
+            <button type="button" role="tab" id="sound-tab-effects" aria-controls="sound-effects" aria-selected="false" tabindex="-1">Effects</button>
+        </div>
         <div id="song-sound-panel" class="song-sound-panel">
+            <div id="sound-instruments" role="tabpanel" aria-labelledby="sound-tab-instruments">
             <section id="song-factory-bank" class="factory-bank" aria-labelledby="song-factory-heading" hidden>
                 <h2 id="song-factory-heading">Modern Essentials</h2>
                 <div class="roll-tools">
@@ -658,11 +664,15 @@
                             <pre id="song-preset-graph"></pre>
                         </details>
                     </fieldset>
+            </div>
+            <div id="sound-samples" role="tabpanel" aria-labelledby="sound-tab-samples" hidden>
                     <fieldset class="roll-tools note-edit-tools song-sample-controls">
                         <legend>Sample instruments</legend>
                         <button id="song-sample-import" type="button">Import sample as instrument</button>
                         <input id="song-sample-file" type="file" accept="audio/*,.wav,.mp3,.aif,.aiff" aria-label="Audio file for new sample instrument" hidden>
                         <label>Project instrument <select id="song-sample-instruments"><option value="">Choose a sample instrument</option></select></label>
+                        <button id="song-sample-copy" type="button" hidden>Copy linked sampler into song</button>
+                        <button id="song-sample-edit" type="button" disabled>Edit sample mapping</button>
                         <button id="song-sample-preview" type="button" disabled>Preview sample</button>
                         <button id="song-sample-assign" type="button" disabled>Use on selected track</button>
                         <div id="song-sample-drop" class="song-sample-drop" hidden>
@@ -673,12 +683,34 @@
                             <input id="song-sample-kit-file" type="file" accept="audio/*,.wav,.mp3,.aif,.aiff" aria-label="Audio file for selected sampler" hidden>
                         </div>
                         <div id="song-sample-staged" hidden>
-                            <p id="song-sample-mapping"></p>
-                            <button id="song-sample-confirm" type="button" aria-describedby="song-sample-mapping">Apply sample mapping</button>
+                            <h3 id="song-sample-mapping"></h3>
+                            <label id="song-sample-zone-field" hidden>Sample zone <select id="song-sample-zones"></select></label>
+                            <div class="sample-mapping-form">
+                                <canvas data-sample="waveform" width="320" height="48" aria-hidden="true" hidden></canvas>
+                                <div class="sample-pitch-status">
+                                    <output data-sample="analysis" role="status"></output>
+                                    <span data-sample="detected"></span>
+                                    <button type="button" data-sample="detect">Analyze pitch</button>
+                                    <button type="button" data-sample="use-pitch" hidden>Use detected pitch</button>
+                                </div>
+                                <div class="sample-mapping-fields">
+                                    <label>First MIDI note <input data-sample="low" type="number" min="0" max="127"> <span data-sample="low-name"></span></label>
+                                    <label>Last MIDI note <input data-sample="high" type="number" min="0" max="127"> <span data-sample="high-name"></span></label>
+                                    <label>Root MIDI note <input data-sample="root" type="number" min="0" max="127"> <span data-sample="root-name"></span></label>
+                                    <label>Recorded offset (cents) <input data-sample="cents" type="number" min="-1200" max="1200" step="0.01"></label>
+                                </div>
+                                <label><input data-sample="fixed" type="checkbox"> Keep original sample pitch</label>
+                            </div>
+                            <p id="song-sample-error" role="status"></p>
+                            <button id="song-sample-draft-preview" type="button">Preview mapping</button>
+                            <button id="song-sample-stop-preview" type="button">Stop preview</button>
+                            <button id="song-sample-confirm" type="button" aria-describedby="song-sample-mapping song-sample-error">Apply sample mapping</button>
                             <button id="song-sample-cancel" type="button">Cancel sample mapping</button>
                         </div>
                         <p id="song-sample-status" role="status"></p>
                     </fieldset>
+            </div>
+            <div id="sound-effects" role="tabpanel" aria-labelledby="sound-tab-effects" hidden>
                     <fieldset id="song-effect-fields" class="roll-tools note-edit-tools">
                         <legend>Song effects</legend>
                         <div id="song-effect-controls" class="sound-controls"></div>
@@ -697,6 +729,7 @@
                         </div>
                         <p id="song-track-effect-status" role="status"></p>
                     </fieldset>
+            </div>
         </div>
     </section>
     <div class="editor-statusbar">

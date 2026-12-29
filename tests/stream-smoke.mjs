@@ -448,7 +448,7 @@ browserSuite: try {
             view.value = 'arrange'; view.dispatchEvent(new Event('change'));
             [...document.querySelectorAll('.arrange-clip')].find(clip => clip.textContent === 'melody').click();`);
         assert.equal(await evalJs('document.querySelector("#song-function-source").disabled'), false);
-        await evalJs('document.querySelector("#tab-instruments").click()');
+        await evalJs('document.querySelector("#tab-instruments").click(); document.querySelector("#sound-tab-effects").click()');
         await until(() => evalJs('!document.querySelector("#song-track-effect-fields").hidden'),
             'Sounds did not show the selected track chain');
         await evalJs(`document.querySelector('#song-track-effect-choice').value = 'echo';
@@ -1094,6 +1094,7 @@ browserSuite: try {
     await evalJs('document.querySelector("#song-undo").click()');
     await until(() => evalJs(`!document.querySelector('#song-effect-fields').disabled && !localStorage.getItem(${storageKey}).includes('glassLead_copy')`), 'Undo did not restore the shared lead');
     await evalJs(`(() => {
+        document.querySelector('#sound-tab-effects').click();
         const room = [...document.querySelectorAll('#song-effect-controls label')].find(label => label.textContent.startsWith('Room mix')).querySelector('input');
         room.value = '0.24';
         room.dispatchEvent(new Event('change'));
@@ -1167,9 +1168,12 @@ browserSuite: try {
     await evalJs(`[...document.querySelectorAll('.arrange-clip')].find(clip => clip.textContent === 'percussion').click();
         document.querySelector('#song-clip-instrument').click();`);
     await until(() => evalJs('!document.querySelector("#song-sample-drop").hidden'), 'The Workshop kit was not offered as a target');
+    await evalJs('document.querySelector("#sound-tab-samples").click()');
     const { root: { nodeId } } = await send('DOM.getDocument');
     const input = await send('DOM.querySelector', { nodeId, selector: '#song-sample-file' });
     await send('DOM.setFileInputFiles', { nodeId: input.nodeId, files: [samplePath] });
+    await until(() => evalJs('!document.querySelector("#song-sample-staged").hidden'), 'Import did not open a tuning draft');
+    await evalJs('document.querySelector("#song-sample-confirm").click()');
     await until(() => evalJs('document.querySelector("#song-sample-status").textContent.includes("Created kick")'),
         'Local sample import did not create an instrument');
     assert.equal(await evalJs('document.querySelector("#song-sample-instruments").value'), 'ProjectSamples/kick');
@@ -1182,6 +1186,47 @@ browserSuite: try {
     assert.match(await evalJs('document.querySelector("#song-sample-mapping").textContent'), /Workshop Kit.*MIDI 37/);
     await evalJs('document.querySelector("#song-sample-cancel").click()');
     assert.equal(await evalJs('document.querySelector("#song-sample-staged").hidden'), true);
+    await evalJs(`(() => {
+        const rate = 22000;
+        const bytes = new ArrayBuffer(44 + rate * 2);
+        const view = new DataView(bytes);
+        const tag = (offset, name) => [...name].forEach((ch, i) => view.setUint8(offset + i, ch.charCodeAt(0)));
+        tag(0, 'RIFF'); view.setUint32(4, bytes.byteLength - 8, true);
+        tag(8, 'WAVE'); tag(12, 'fmt '); view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+        view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
+        view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+        tag(36, 'data'); view.setUint32(40, rate * 2, true);
+        for (let i = 0; i < rate; i++) view.setInt16(44 + i * 2, Math.sin(i * 2 * Math.PI * 437.2 / rate) * 10000, true);
+        const picker = document.querySelector('#song-sample-file');
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([bytes], 'Detuned lead.wav', {type:'audio/wav'}));
+        picker.files = transfer.files;
+        picker.dispatchEvent(new Event('change'));
+    })()`);
+    await until(() => evalJs('document.querySelector("[data-sample=analysis]").textContent.includes("Hz")'), 'The worker did not detect a steady imported tone');
+    assert.equal(await evalJs('document.querySelector("[data-sample=root]").valueAsNumber'), 69);
+    assert.ok(Math.abs((await evalJs('document.querySelector("[data-sample=cents]").valueAsNumber')) + 11) < 3);
+    await evalJs(`const low = document.querySelector('[data-sample=low]');
+        const high = document.querySelector('[data-sample=high]');
+        high.value = 40; low.value = 60; low.dispatchEvent(new Event('input'));`);
+    assert.equal(await evalJs('document.querySelector("#song-sample-confirm").disabled'), true);
+    assert.match(await evalJs('document.querySelector("#song-sample-error").textContent'), /first note/);
+    await evalJs(`document.querySelector('[data-sample=low]').value = '0';
+        document.querySelector('[data-sample=high]').value = '127';
+        const base = document.querySelector('[data-sample=root]');
+        base.value = '57';
+        base.dispatchEvent(new Event('input'));
+        document.querySelector('#song-sample-confirm').click();`);
+    await until(() => evalJs('document.querySelector("#song-sample-instruments").value === "ProjectSamples/Detuned lead"'), 'The manual root was not committed');
+    await evalJs('document.querySelector("#song-sample-edit").click(); document.querySelector("[data-sample=detect]").click()');
+    await until(() => evalJs('document.querySelector("[data-sample=detected]").textContent.includes("check the octave") || document.querySelector("[data-sample=detected]").textContent.includes("Check the octave")'), 'The tuner did not flag an octave disagreement');
+    assert.equal(await evalJs('document.querySelector("[data-sample=use-pitch]").hidden'), true);
+    assert.equal(await evalJs('document.querySelector("[data-sample=root]").valueAsNumber'), 57);
+    await evalJs(`document.querySelector('#song-sample-cancel').click();
+        const list = document.querySelector('#song-sample-instruments');
+        list.value = 'ProjectSamples/kick';
+        list.dispatchEvent(new Event('change'));`);
     const dropBytes = Array.from(await readFile(samplePath));
     await evalJs(`(() => {
         const transfer = new DataTransfer();
@@ -1190,6 +1235,13 @@ browserSuite: try {
     })()`);
     await until(() => evalJs('document.querySelector("#song-sample-mapping").textContent.includes("Dropped beat") && !document.querySelector("#song-sample-staged").hidden'),
         'File drop did not offer a sample mapping');
+    await evalJs(`document.querySelector('[data-sample=low]').value = '36';
+        document.querySelector('[data-sample=low]').dispatchEvent(new Event('input'));`);
+    assert.equal(await evalJs('document.querySelector("#song-sample-confirm").disabled'), true);
+    assert.match(await evalJs('document.querySelector("#song-sample-error").textContent'), /both cover C2/);
+    await evalJs(`document.querySelector('[data-sample=low]').value = '37';
+        document.querySelector('[data-sample=low]').dispatchEvent(new Event('input'));`);
+    assert.equal(await evalJs('document.querySelector("#song-sample-confirm").disabled'), false);
     await evalJs('document.querySelector("#song-sample-confirm").focus()');
     assert.equal(await evalJs('document.activeElement.id'), 'song-sample-confirm');
     await send('Input.dispatchKeyEvent', { type:'keyDown', key:' ', code:'Space', windowsVirtualKeyCode:32, text:' ' });

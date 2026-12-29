@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { homepageExamples, homepageExamplesPlugin } from '../scripts/homepage-choir.mjs';
+import { addSampleInstrument, changeSampleMappings, copySampleInstrument, mappingError, sampleZones } from '../src/archive-samples.ts';
 import { addReleaseSampleCatalog } from '../scripts/release-sample-catalog.mjs';
 import { configurationFoldDelimiters, inlineInstrumentFold, SoundSource } from '../src/sound-edit.ts';
 import { arrangeLanes } from '../src/arrangement.ts';
@@ -25,6 +26,52 @@ const engine = process.env.SONGWALKER_JS_DIST
     : new URL('../node_modules/songwalker-js/dist/index.js', import.meta.url);
 const { inspect_song, initWasm, SongDocument, SongStream, PresetLoader, SongPresetPreparation, openSongArchive } = await import(engine);
 await initWasm({ module_or_path: await readFile(new URL('wasm/songwalker_core_bg.wasm', engine)) });
+
+test('sample mapping detects an inclusive overlap and preserves packed sample bytes across retuning', async t => {
+    if (process.env.SONGWALKER_JS_DIST) {
+        const installed = new URL('../node_modules/songwalker-js/dist/index.js', import.meta.url);
+        const { initWasm: initInstalled } = await import(installed);
+        await initInstalled({ module_or_path: await readFile(new URL('wasm/songwalker_core_bg.wasm', installed)) });
+    }
+    const voice = {low:55, high:60, root:57, cents:-11, fixedPitch:false};
+    const adjacent = {low:60, high:72, root:69, cents:0, fixedPitch:false};
+    assert.match(mappingError([voice, adjacent]), /Zones 1 and 2 both cover C4/);
+    assert.equal(mappingError([voice, {...adjacent, low:61}]), '');
+    assert.match(mappingError([{...voice, high:54}]), /first note/);
+    const examples = homepageExamples();
+    const [type, wave] = examples.assets.get('songwalker-drums/kick.wav');
+    assert.equal(type, 'audio/wav');
+    const fresh = await addSampleInstrument('phrase(); track phrase() { C4 1 }', undefined, [], {label:'Hit', bytes:wave, rate:22000}, voice);
+    const archive = openSongArchive(fresh.bytes);
+    t.after(() => archive.free());
+    const libraries = inspect_song(archive.playbackSource()).libraries;
+    assert.deepEqual(sampleZones(archive, libraries, fresh.reference)[0].mapping, voice);
+    const mapping = {low:38, high:38, root:38, cents:0, fixedPitch:true};
+    const changed = await changeSampleMappings(fresh.source, archive, libraries, fresh.reference, [mapping]);
+    assert.notEqual(changed.source, fresh.source);
+    const reopened = openSongArchive(changed.bytes);
+    t.after(() => reopened.free());
+    const edited = sampleZones(reopened, inspect_song(reopened.playbackSource()).libraries, fresh.reference)[0];
+    assert.deepEqual(edited.mapping, mapping);
+    assert.deepEqual(Buffer.from(edited.sample().bytes), wave);
+    const pcm = Float32Array.from({length:2200}, (_, i) => Math.sin(i / 8) * 0.25);
+    const preset = { name:'Lead', category:'sampler', tags:[], metadata:{ author:'Test' } };
+    const node = {type:'sampler', config:{zones:[{
+        keyRange:{low:48,high:84}, pitch:{rootNote:69,fineTuneCents:-11}, sampleRate:11000,
+        loop:{start:100,end:580}, audio:{type:'external',url:'fixture.wav',codec:'wav'},
+    }]}};
+    const audio = [{sampleRate:22000, length:pcm.length, numberOfChannels:1, getChannelData:() => pcm}];
+    const copied = await copySampleInstrument(changed.source, reopened, inspect_song(reopened.playbackSource()).libraries,
+        {preset,node,audio});
+    const local = openSongArchive(copied.bytes);
+    t.after(() => local.free());
+    const [zone] = sampleZones(local, inspect_song(local.playbackSource()).libraries, copied.reference);
+    assert.deepEqual(zone.mapping, {low:48,high:84,root:69,cents:-11,fixedPitch:false});
+    const file = local.manifest.files.find(file => file.path.endsWith('-0.wav'));
+    assert.ok('embedded' in file.storage);
+    assert.equal(zone.sample().bytes.length, 44 + 2*pcm.length);
+
+});
 
 test('beat and pitch labels use fractions and standard note names without changing the score', () => {
     assert.deepEqual([9, 9.25, 9.5, 9.75, 9 + 1 / 3].map(displayBeat), ['9', '9¼', '9½', '9¾', '9⅓']);
