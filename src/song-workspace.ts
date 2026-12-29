@@ -985,7 +985,11 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         const note = currentNote();
         if (note) run(() => [removeNote(source, offset, note)], 'Note deleted.');
     };
-    add.onclick = () => run(score => [addNote(offset, findTrack(score)!, currentNote() ? midiPitch(currentNote()!.pitch) : 60)], 'Note added to the phrase.');
+    add.onclick = () => run(score => {
+        const note = currentNote();
+        const pitch = note ? midiPitch(note.pitch) - (note.origin.track_shift ?? 0) : 60;
+        return [addNote(offset, findTrack(score)!, pitch)];
+    }, 'Note added to the phrase.');
     function selectPhrase(name: string, beat?: number) {
         laneScope = undefined;
         if (!name) return;

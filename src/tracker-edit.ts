@@ -2,7 +2,7 @@ import {
     applyEdits, beatText, midiPitch, pitchName, plottedNotes, sourceOffsets, tracksOf,
     type Call, type Duration, type Edit, type Inspection, type PlottedNote, type Statement, type Track,
 } from './song-edit.ts';
-import { noteToken, recordedTrackNames, recordNotes, type TimedNote } from './song-recording-edit.ts';
+import { noteToken, recordedTrackNames, recordNotes, unshiftNotes, type TimedNote } from './song-recording-edit.ts';
 import { trackCalls } from './track-playback.ts';
 import { instrumentKey, trackerAlias, trackerCallAt, trackerCallKey, trackerVoiceMatches, type TrackerColumn } from './tracker-columns.ts';
 
@@ -86,8 +86,9 @@ function editCall(source: string, offset: (byte: number) => number, call: Call,
     if (close < open || open < 0) throw Error('The track call changed.');
     let signature = original.slice(0, open);
     if (updates.gate !== undefined) signature = signature.replace(/@.*$/, '') + '@' + beatText(updates.gate);
-    const step = updates.step === undefined ? original.slice(close + 1) : ' ' + beatText(updates.step);
-    return { start, end, text: signature + original.slice(open, close + 1) + step };
+    const prefixEnd = call.transpose_end === undefined ? close + 1 : offset(call.transpose_end) - start;
+    const step = updates.step === undefined ? original.slice(prefixEnd) : ' ' + beatText(updates.step);
+    return { start, end, text: signature + original.slice(open, prefixEnd) + step };
 }
 
 /** Flat paths can be edited in their function directly. Calls and switched bindings use the isolated child. */
@@ -250,12 +251,16 @@ export function planTrackerEdit(source: string, song: Inspection, column: Tracke
     const edits: Edit[] = [...replacements.values()].map(({ note, chord, members }) => {
         if (!steps.has(note.source_start)) throw Error('This note has no editable source location.');
         const step = durationText(steps.get(note.source_start));
+        const written = unshiftNotes(chord, note.origin.track_shift ?? 0);
         const start = offset(note.source_start), end = offset(note.source_end);
         if (members.size) {
             const siblings = notes.filter(sibling => sibling.source_start === note.source_start &&
                 sibling.origin.placement === note.origin.placement && sibling.time === note.time);
             const keep = siblings.filter(sibling => !members.has(sibling.origin.chord_member!));
             if (keep.length) {
+                if (members.has(0) && note.origin.pitch_target !== undefined) {
+                    throw Error('Edit this chord’s reference note in Code to preserve its ^pitch target.');
+                }
                 if (chord.length && !explicit) throw Error('Convert the song to edit one Tracker voice in a chord.');
                 const spans = siblings.map(sibling => sibling.origin.member_span?.map(offset));
                 if (spans.some(span => !span)) throw Error('Use Code to edit this chord.');
@@ -265,14 +270,14 @@ export function planTrackerEdit(source: string, song: Inspection, column: Tracke
                 });
                 const tail = source.slice(spans.at(-1)![1],end);
                 const effective = slices.join(explicit ? ' ' : ', ');
-                const prefix = chord.length ? noteSource(chord, true) + ' ' : '';
+                const prefix = chord.length ? noteSource(written, true) + ' ' : '';
                 removedMembers.set(note.source_start, members);
                 return { start, end, text: prefix + '[' + effective + tail };
             }
         }
         removed.add(note.source_start);
         return { start, end: chord.length ? end : afterSemicolon(source, end),
-            text: chord.length ? noteSource(chord, explicit, step) :
+            text: chord.length ? noteSource(written, explicit, step) :
                 (!explicit || (step && step !== '0')) ? '\n    ' + (step || '.') + '\n    ' : ' ' };
     });
 
@@ -309,7 +314,8 @@ export function planTrackerEdit(source: string, song: Inspection, column: Tracke
                 const shift = song.placements[target.index].beat - placement.beat;
                 const at = beatText(chord[0].beat - shift);
                 if (relative.has(at)) throw Error('This paste targets the same shared row twice. Use Make Unique for separate edits.');
-                relative.set(at, chord.map(note => ({ ...note, beat: note.beat - shift })));
+                const pitchShift = (song.placements[target.index].pitch_shift ?? 0) - (placement.pitch_shift ?? 0);
+                relative.set(at, unshiftNotes(chord, pitchShift).map(note => ({ ...note, beat: note.beat - shift })));
                 destinations.set(time, callKeys[target.index]);
             }
             const entries = [...relative.values()].flat().sort((a, b) => a.beat - b.beat);
@@ -347,7 +353,8 @@ export function planTrackerEdit(source: string, song: Inspection, column: Tracke
                 index = item.parent;
             }
             edits.push(...[...callChanges].map(([call, change]) => editCall(source, offset, call, change)));
-            const direct = leadIn === 0 && insertAtTrackBoundary(source, song, offset, definition, ownerIndex, lane, entries);
+            const direct = leadIn === 0 && insertAtTrackBoundary(source, song, offset, definition, ownerIndex, lane,
+                unshiftNotes(entries, placement.pitch_shift ?? 0));
             if (direct) edits.push(direct);
             else {
                 const binding = column.instrument.key.startsWith('const:') ? column.instrument.name : '';

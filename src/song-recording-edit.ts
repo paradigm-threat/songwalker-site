@@ -6,6 +6,10 @@ export type RecordingTarget = { track: string; placement: number; instrument?: s
 const recordingMarker = '    // Recorded notes';
 const trackerMarker = '    // Tracker notes';
 
+export function unshiftNotes(notes: readonly TimedNote[], shift: number): TimedNote[] {
+    return notes.map(note => note.alias || shift === 0 ? note : { ...note, pitch: note.pitch - shift });
+}
+
 export function noteToken(note: TimedNote): string {
     return (note.alias ?? pitchName(note.pitch)) + '*' + beatText(note.velocity) + '@' + beatText(note.length);
 }
@@ -46,6 +50,7 @@ export function recordNotes(source: string, song: Inspection, offset: (byte: num
     }
     if (!notes.length || notes.length > 2048) throw Error('Record between 1 and 2,048 notes in one pass.');
 
+    const written = unshiftNotes(notes, call.pitch_shift ?? 0);
     const explicit = Boolean(song.explicit_timing);
     const recorded = recordedTrackNames(song, source, offset);
     const priorIndex = tracker?.wait ? -1 : song.placements.findIndex(placement =>
@@ -55,12 +60,15 @@ export function recordNotes(source: string, song: Inspection, offset: (byte: num
         const child = song.placements[priorIndex];
         const previous = definitions.find(track => track.name === child.track)!;
         const start = offset(previous.span_start), end = offset(previous.span_end);
-        const original = plottedNotes(song).filter(note => note.origin.placement === priorIndex).map(note => ({
-            beat: note.time, pitch: midiPitch(note.pitch), velocity: note.velocity, length: note.gate, alias: note.origin.alias,
-        }));
+        const original = unshiftNotes(
+            plottedNotes(song).filter(note => note.origin.placement === priorIndex).map(note => ({
+                beat: note.time, pitch: midiPitch(note.pitch), velocity: note.velocity, length: note.gate, alias: note.origin.alias,
+            })),
+            child.pitch_shift ?? 0,
+        );
         // Preserve hand-written code and comments if the author changed the recording function.
         if (source.slice(start, end) === formatRecording(child.track, call.beat, original, explicit, tracker?.instrument)) {
-            return [{ start, end, text: formatRecording(child.track, call.beat, [...original, ...notes], explicit, tracker?.instrument) }];
+            return [{ start, end, text: formatRecording(child.track, call.beat, [...original, ...written], explicit, tracker?.instrument) }];
         }
     }
     const brace = offset(definition.span_end) - 1;
@@ -79,7 +87,7 @@ export function recordNotes(source: string, song: Inspection, offset: (byte: num
     return [
         { start: insertion, end: insertion, text: '\n    ' + name + '();\n    ' + padding },
         { start: source.length, end: source.length,
-            text: '\n\n' + formatRecording(name, call.beat - wait, notes, explicit, tracker?.instrument) + '\n' },
+            text: '\n\n' + formatRecording(name, call.beat - wait, written, explicit, tracker?.instrument) + '\n' },
     ];
 }
 
@@ -98,7 +106,8 @@ export function validateOverdub(before: Inspection, after: Inspection, target: R
     const copies = before.placements.filter(placement => placement.track === target.track);
     for (const placement of copies) {
         for (const event of take) {
-            const id = key(placement.beat + event.beat - call.beat, pitchName(event.pitch), event.length, event.velocity);
+            const shift = event.alias ? 0 : (placement.pitch_shift ?? 0) - (call.pitch_shift ?? 0);
+            const id = key(placement.beat + event.beat - call.beat, pitchName(event.pitch + shift), event.length, event.velocity);
             added.set(id, (added.get(id) ?? 0) + 1);
         }
     }

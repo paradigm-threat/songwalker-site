@@ -10,7 +10,7 @@ export type Expression = {
 };
 export type Duration = { Beats?: number; Inverse?: number; Fraction?: [number, number]; Dots?: number };
 export type Call = Span & {
-    name: string; args: Expression[]; step?: Duration; play_duration?: Duration;
+    name: string; args: Expression[]; step?: Duration; play_duration?: Duration; transpose_end?: number;
 };
 export type Declaration = Span & { name: string; value: Expression };
 export type Statement = {
@@ -38,10 +38,11 @@ export type Note = {
 export type Origin = {
     placement?: number; instrument?: number; chord_member?: number; member_span?: [number, number];
     alias?: string; step?: number; generated: boolean;
+    written_pitch?: string; pitch_shift?: number; track_shift?: number; pitch_target?: string;
 };
 export type Placement = {
     track: string; source_start: number; source_end: number; beat: number; end_beat: number;
-    parent?: number; generated: boolean;
+    parent?: number; generated: boolean; pitch_shift?: number;
 };
 export type Inspection = {
     program: { statements: Statement[] };
@@ -169,7 +170,7 @@ export function pitchSpan(source: string, offset: (byte: number) => number, note
         return [from, from + note.origin.alias.length];
     }
     const literal = pitchPattern.exec(source.slice(from, end))?.[0];
-    if (!literal || midiPitch(literal) !== midiPitch(note.pitch)) throw Error('The note changed.');
+    if (!literal || midiPitch(literal) !== midiPitch(note.origin.written_pitch ?? note.pitch)) throw Error('The note changed.');
     return [from, from + literal.length];
 }
 
@@ -214,7 +215,11 @@ export function noteEdit(source: string, offset: (byte: number) => number, note:
     change: { pitch?: number; gate?: number; velocity?: number }): Edit {
     if (note.origin.generated) throw Error('Use Go to source to edit the shared note in Code.');
     const [start, pitchEnd] = pitchSpan(source, offset, note);
-    const pitch = change.pitch === undefined || change.pitch === midiPitch(note.pitch) ? source.slice(start, pitchEnd) : pitchName(change.pitch);
+    const changed = change.pitch !== undefined && change.pitch !== midiPitch(note.pitch);
+    if (changed && note.origin.pitch_target !== undefined && !note.origin.chord_member) {
+        throw Error('Edit the ^pitch target in Code to change this pitch.');
+    }
+    const pitch = changed ? pitchName(change.pitch! - (note.origin.pitch_shift ?? 0)) : source.slice(start, pitchEnd);
     if (change.gate === undefined && change.velocity === undefined) return { start, end: pitchEnd, text: pitch };
 
     const tail = source.slice(pitchEnd, offset(note.origin.member_span?.[1] ?? note.source_end));
@@ -330,6 +335,9 @@ function simpleNote(source: string, offset: (byte: number) => number, note: Plot
 export function removeNote(source: string, offset: (byte: number) => number, note: PlottedNote): Edit {
     if (note.origin.generated) throw Error('Use Go to source to edit the shared note in Code.');
     if (note.origin.chord_member !== undefined) {
+        if (note.origin.chord_member === 0 && note.origin.pitch_target !== undefined) {
+            throw Error('Edit this chord’s reference note in Code to preserve its ^pitch target.');
+        }
         if (note.origin.member_span) {
             const [start, end] = note.origin.member_span.map(offset);
             const after = /^\s*,\s*/.exec(source.slice(end,offset(note.source_end)));
@@ -362,7 +370,8 @@ export function movePlacement(source: string, model: Inspection, offset: (byte: 
         const text = source.slice(start, end);
         const close = text.lastIndexOf(')');
         if (close < 0) throw Error('The phrase call changed.');
-        return { start, end: start + close + 1, text: text.slice(0, close + 1) };
+        const prefixEnd = call.transpose_end === undefined ? close + 1 : offset(call.transpose_end) - start;
+        return { start, end: start + prefixEnd, text: text.slice(0, prefixEnd) };
     };
     const first = parts(here), second = parts(other);
     return [{ start: first.start, end: first.end, text: second.text }, { start: second.start, end: second.end, text: first.text }];

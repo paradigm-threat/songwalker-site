@@ -144,6 +144,7 @@ browserSuite: try {
       intro(shared) 2; verse(shared) 4; verse(shared) 4;
       track intro(inst) { track.instrument = inst; C4 1 }
       track verse(inst) { track.instrument = inst; E4 1 G4 1 }`;
+    const pitchedSong = 'song.timing = "explicit"; motif()^C4 2; motif()^F4 2; track motif() { A4@0.5 1 E5@0.5 1 }';
     await send('Page.enable');
     await send('Runtime.enable');
     await send('Page.addScriptToEvaluateOnNewDocument', {
@@ -154,6 +155,7 @@ browserSuite: try {
               else if (location.search === '?sample-new') localStorage.removeItem(${storageKey});
               else if (location.search === '?drag-test') localStorage.setItem(${storageKey}, ${JSON.stringify(denseSong)});
               else if (location.search === '?completion-test') localStorage.setItem(${storageKey}, 'track.no');
+              else if (location.search === '?pitch-target-test') localStorage.setItem(${storageKey}, ${JSON.stringify(pitchedSong)});
               else if (location.search === '?tracker-test') localStorage.setItem(${storageKey}, ${JSON.stringify(trackerSong)});
               else if (location.search === '?tracker-scroll-test') localStorage.setItem(${storageKey}, ${JSON.stringify(continuousTrackerSong)});
               else if (location.search === '?kit-tracker-test') localStorage.setItem(${storageKey}, ${JSON.stringify(kitTrackerSong)});
@@ -181,6 +183,24 @@ browserSuite: try {
           };`,
     });
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+    await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?pitch-target-test' });
+    await until(() => evalJs('window.musicPlayAttached && document.querySelector("#song-view")'), 'The pitched phrase did not load');
+    const setView = value => evalJs('var pitchTestView = document.querySelector("#song-view"); pitchTestView.value = ' +
+        JSON.stringify(value) + '; pitchTestView.dispatchEvent(new Event("change"));');
+    await setView('piano');
+    const pitchedNote = JSON.stringify('.piano-roll-note[aria-label^="F4, beat 3"]');
+    await until(() => evalJs('Boolean(document.querySelector(' + pitchedNote + '))'), 'The Piano Roll did not show the sounding pitch');
+    await evalJs('document.querySelector(' + pitchedNote + ').focus();');
+    for (const type of ['rawKeyDown', 'keyUp']) {
+        await send('Input.dispatchKeyEvent', { type, key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 });
+    }
+    const editedNote = JSON.stringify('.piano-roll-note[aria-label^="F#4, beat 3"]');
+    await until(() => evalJs('localStorage.getItem(' + storageKey + ').includes("A#4@0.5") && document.activeElement.matches(' +
+        editedNote + ')'), 'Keyboard edit did not update the written pitch and keep focus on the sounding note');
+    await setView('tracker');
+    const trackerPitch = JSON.stringify('#tracker-grid td[aria-label*="F#4"]');
+    await until(() => evalJs('Boolean(document.querySelector(' + trackerPitch + '))'), 'Tracker did not reflect the sounding pitch');
+    console.log('Chrome verified sounding pitches in both visual editors and keyboard editing on a transposed call.');
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?tracker-scroll-test' });
     await until(() => evalJs('window.musicPlayAttached && document.querySelector("#song-grid button")'), 'The long Tracker fixture did not compile');
     await evalJs(`const view = document.querySelector('#song-view'); view.value = 'tracker'; view.dispatchEvent(new Event('change'));`);

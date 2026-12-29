@@ -12,7 +12,7 @@ import { arrangeLanes } from '../src/arrangement.ts';
 import { playbackOptions, trackCalls } from '../src/track-playback.ts';
 import test from 'node:test';
 import {
-    applyEdits, codeLocationAt, DEFAULT_SONG, displayBeat, displayNoteName, makeUnique, movePlacement, noteEdit, plottedNotes, removeNote, sourceOffsets,
+    applyEdits, codeLocationAt, DEFAULT_SONG, displayBeat, displayNoteName, makeUnique, midiPitch, movePlacement, noteEdit, plottedNotes, removeNote, sourceOffsets,
 } from '../src/song-edit.ts';
 
 import { recordedTrackNames, recordNotes, validateOverdub } from '../src/song-recording-edit.ts';
@@ -478,7 +478,7 @@ test('First Groove prepares its pinned original drums and each lead, bass, and p
     }
 });
 
-test('Synth Waves uses the Electro Kit and lets the DSP echo the eight lead notes', () => {
+test('Synth Waves reuses one in-key chord and routes real effects only to the synth tracks', () => {
     const source = homepageExamples().assets.get('songs/synth-waves.sw')[1].toString('utf8');
     const song = inspect_song(source);
     assert.equal(song.score.total_beats, 16);
@@ -486,17 +486,59 @@ test('Synth Waves uses the Electro Kit and lets the DSP echo the eight lead note
     const settings = new Map(song.score.events.filter(event => event.kind.SetProperty)
         .map(event => [event.kind.SetProperty.target, event.kind.SetProperty.value]));
     assert.equal(settings.get('track.beatsPerMinute'), '82');
-    assert.equal(settings.get('song.delayBeats'), '0.75');
-    assert.ok(Number(settings.get('song.delayMix')) > 0);
-    assert.ok(Number(settings.get('song.delayFeedback')) > 0);
-    assert.ok(Number(settings.get('song.roomMix')) > 0);
+    assert.equal(settings.get('song.delayMix'), undefined);
+    assert.equal(settings.get('song.roomMix'), undefined);
+    const effects = song.score.events.filter(event => event.kind.TrackEffects);
+    assert.deepEqual(effects.map(event => event.track_name), ['leadPhrase', 'warmChord']);
+    assert.ok(effects.every(event => event.kind.TrackEffects.delay_mix > 0 && event.kind.TrackEffects.room_mix > 0));
     assert.deepEqual(song.required_presets, ['Electro/Electro Kit']);
     assert.deepEqual(song.kit_bindings.map(voice => voice.voice_id).sort(), ['clap', 'hat.closed', 'hat.open', 'kick']);
     const notes = plottedNotes(song);
-    const backing = new Set(['percussion', 'bassPulse', 'padSwells']);
-    const lead = notes.filter(note => !backing.has(note.track));
-    assert.deepEqual(lead.map(note => [note.track, note.time]),
-        [0, 2, 4, 6, 8, 10, 12, 14].map(beat => ['leadPhrase', beat]));
+    const chords = notes.filter(note => note.track === 'warmChord');
+    assert.deepEqual(chords.map(note => [note.time, note.pitch]), [
+        [0, 'C4'], [0, 'E4'], [0, 'G4'],
+        [4, 'F4'], [4, 'A4'], [4, 'C5'],
+        [8, 'G4'], [8, 'B4'], [8, 'D5'],
+        [12, 'C4'], [12, 'E4'], [12, 'G4'],
+    ]);
+    assert.equal(new Set(chords.map(note => note.source_start)).size, 3);
+    const lead = notes.filter(note => note.track === 'leadPhrase');
+    assert.deepEqual(lead.map(note => note.time), [0, 2, 4, 6, 8, 10, 12, 14]);
+    assert.ok(notes.filter(note => note.track !== 'percussion').every(note =>
+        [0, 2, 4, 5, 7, 9, 11].includes(midiPitch(note.pitch) % 12)));
+});
+
+test('the editor writes the source pitch for the selected transposed call', () => {
+    const source = `song.timing = "explicit"; motif()^C4 2; motif()^F4 2;
+        track motif() { A4@0.5 1 E5@0.5 1 }`;
+    const inspection = inspect_song(source);
+    const notes = plottedNotes(inspection);
+    assert.deepEqual(notes.map(note => note.pitch), ['C4', 'G4', 'F4', 'C5']);
+    const picked = notes[2];
+    const changed = applyEdits(source, [noteEdit(source, sourceOffsets(source), picked, { pitch: 67 })]);
+    assert.match(changed, /track motif\(\) \{ B4@0\.5/);
+    assert.deepEqual(plottedNotes(inspect_song(changed)).map(note => note.pitch), ['D4', 'G4', 'G4', 'C5']);
+    const document = new SongDocument(source);
+    const move = document.note_move(picked.index);
+    try {
+        const preview = move.exact(0, 67);
+        assert.equal(preview.pitch, 'G4');
+        assert.equal(applyEdits(source, preview.edits), changed);
+    } finally {
+        move.free();
+        document.free();
+    }
+});
+
+test('Tracker replaces a note in a transposed call without shifting its written pitch twice', () => {
+    const source = `song.timing = "explicit"; const tone = Oscillator();
+        motif()^C4 2; motif()^F4 2; track motif() { track.instrument = tone; A4@0.5 1 }`;
+    const song = inspect_song(source);
+    const [column] = trackerLayout(source, song).columns;
+    const edit = planTrackerEdit(source, song, column, [{ beat: 2, pitch: 67, velocity: 90, length: 0.5 }]);
+    const after = inspect_song(edit.editedSource);
+    validateTrackerEdit(song, after, edit);
+    assert.deepEqual(plottedNotes(after).map(note => note.pitch), ['D4', 'G4']);
 });
 
 test('the packaged renderer produces feedback echoes and a stereo room tail, including after seeking', () => {

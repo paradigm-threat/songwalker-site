@@ -37,6 +37,10 @@ Ready with a substitution means the named instrument is playing with a fallback.
 
 An instrument graph can layer or split oscillators and sample zones, with nested layers and splits. Use `song.chorusMix`, `song.delayMix`, and `song.roomMix` at beat zero for chorus, echo, and reverb. The mix values run from 0 to 1. Add `song.compressorThreshold` in dBFS for optional compression and use `song.endMode = 'tail'` to let the mix decay. The engine applies these effects in that order and restores their state when seeking. Catalog effect descriptors stay separate from playable instruments.
 
+Use `track.delayMix`, `track.delayBeats`, `track.delayFeedback`, and `track.roomMix`
+inside a track definition for local effects. Its calls share the same effect state.
+The renderer applies local effects before the song-wide chain.
+
 ## Synchronized playback
 
 The JavaScript SDK exposes `SongDocument.package_bytes()`, `SongPresetPreparation.preparePackage()`, and `SongPlayer.playPackage()`. Prepare the package before starting audio. Share the compiled package identity, release base URL, host substitution map, and synchronized playback position. A renderer can advance to the host’s current position when it starts. It reconstructs sustained sample voices and effect state using the same Rust cursor. Hosts carrying PCM can render the same package and send the resulting audio to Live Audio receivers.
@@ -47,7 +51,7 @@ These SDK interfaces do not install a new station or extend the existing LANcast
 
 Every built-in example opens as one compressed `.swa` containing source and the indexes, presets, and samples used by the score. Choose **Songs → Examples**, then use **Download .swa** to open a copy offline. The editor prepares instruments from the archive after it opens. Play reuses that preparation until the song needs different instruments. A missing or corrupt member is reported as an error.
 
-First Groove uses the original Workshop kick, snare, and closed hi-hat. The Rhythm Kit adds a ride cymbal and is used by Rock Beat, Jazz Café, Funk Slap, Latin Groove, and Modern Groove. Synth Waves uses the Electro Kit with its own sub kick, clap, and closed and open hi-hats. Its 82 BPM lead phrase plays once through the song-wide delay and room reverb. The delay repeats every three quarters of a beat and decays with feedback. Additive Keys also uses both effects, and Piano Ballad is an example of room reverb on its own. Each song maps its own hit names to stable kit voice IDs. Evening Choir uses a phase-aligned sample loop and a layered synth at 432 Hz.
+First Groove uses the original Workshop kick, snare, and closed hi-hat. The Rhythm Kit adds a ride cymbal and is used by Rock Beat, Jazz Café, Funk Slap, Latin Groove, and Modern Groove. Synth Waves uses the Electro Kit with its own sub kick, clap, and closed and open hi-hats. At 82 BPM, Synth Waves calls one chord function with `^C4`, `^F4`, and `^G4`. Its lead and chord tracks each have their own delay and room reverb, while the drums and bass stay dry. Additive Keys also uses both effects, and Piano Ballad is an example of room reverb on its own. Each song maps its own hit names to stable kit voice IDs. Evening Choir uses a phase-aligned sample loop and a layered synth at 432 Hz.
 
 Build the full library with `SONGWALKER_EXAMPLE_CATALOG` pointing to an authorized Songwalker Library checkout with sample files materialized. Set `SONGWALKER_MODERN_CATALOG` if that bank lives in a different checkout. A development build without the catalogs offers the self-contained examples it can build. During joint Core and SDK development, `SONGWALKER_JS_DIST` can point at the SDK’s local `dist` directory. Release builds use the locked GitLab SDK.
 

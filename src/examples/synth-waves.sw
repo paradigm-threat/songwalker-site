@@ -15,15 +15,11 @@ const pad = Oscillator({type: "triangle", gain: 0.12, attack: 0.20, release: 0.2
 const bass = Oscillator({type: "sine", gain: 0.16, attack: 0.025, decay: 0.16, sustain: 0.70, release: 0.10});
 
 track.beatsPerMinute = 82;
-song.delayMix = 0.17;
-song.delayBeats = 0.75;
-song.delayFeedback = 0.32;
-song.roomMix = 0.12;
 song.endMode = "tail";
 
 percussion();
 bassPulse();
-padSwells();
+progression();
 leadPhrase();
 
 track percussion() {
@@ -42,25 +38,38 @@ track percussion() {
 
 track bassPulse() {
     track.instrument = bass;
-    A2*75@0.7 2 A2*67@0.65 2
-    F2*75@0.7 2 F2*67@0.65 2
-    C3*75@0.7 2 C3*67@0.65 2
-    G2*73@0.7 2 A2*70@0.65 2
+    C3*75@0.7 2 G2*67@0.65 2
+    F2*75@0.7 2 C3*67@0.65 2
+    G2*75@0.7 2 D3*67@0.65 2
+    C3*73@0.7 2 G2*70@0.65 2
 }
 
-track padSwells() {
+// Use the same major chord at hand-picked roots in C major.
+track progression() {
+    warmChord()^C4 4
+    warmChord()^F4 4
+    warmChord()^G4 4
+    warmChord()^C4 4
+}
+
+track warmChord() {
     track.instrument = pad;
-    1.5
-    A3*45@0.8 C4*37@0.8 4
-    F3*45@0.8 C4*37@0.8 4
-    G3*45@0.8 C4*37@0.8 4
-    G3*45@0.8 D4*37@0.8 1.5
+    track.root = C4
+    track.delayMix = 0.13
+    track.delayBeats = 0.75
+    track.delayFeedback = 0.28
+    track.roomMix = 0.16
+    C4*37@1.25 E4*34@1.25 G4*32@1.25
 }
 
 track leadPhrase() {
     track.instrument = lead;
-    A4*80@0.31 2 C5*72@0.25 2
-    E5*77@0.29 2 C5*66@0.25 2
-    G4*76@0.30 2 C5*74@0.25 2
-    D5*77@0.29 2 A4*70@0.27 0.5
+    track.delayMix = 0.17
+    track.delayBeats = 0.75
+    track.delayFeedback = 0.32
+    track.roomMix = 0.12
+    E4*80@0.31 2 G4*72@0.25 2
+    A4*77@0.29 2 C5*66@0.25 2
+    G4*76@0.30 2 D5*74@0.25 2
+    E5*77@0.29 2 C5*70@0.27 0.5
 }
