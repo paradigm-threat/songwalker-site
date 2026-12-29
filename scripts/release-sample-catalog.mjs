@@ -108,8 +108,6 @@ export async function addReleaseSampleCatalog({ assets }, catalogDirectory, publ
             const { root, digest } = pins.get(alias);
             return 'library(' + [alias, './' + root + '/index.json', digest].map(value => JSON.stringify(value)).join(', ') + ');';
         }).join('\n') + '\n';
-        const newline = source.indexOf('\n');
-        const at = source.startsWith('song.timing') && newline >= 0 ? newline + 1 : 0;
-        assets.set('songs/' + name, ['text/plain; charset=utf-8', Buffer.from(source.slice(0, at) + declarations + source.slice(at))]);
+        assets.set('songs/' + name, ['text/plain; charset=utf-8', Buffer.from(declarations + source)]);
     }
 }

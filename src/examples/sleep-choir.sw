@@ -1,12 +1,11 @@
-song.timing = "explicit";
 // Evening Choir
 // The sample library provides the choir. The pad is synthesized as you play.
 library("Evening", "./songwalker-samples/index.json", "@CHOIR_INDEX_SHA256@");
 const choir = loadPreset("Evening/Soft Choir");
 const pad = Oscillator({type: 'sine', attack: 2.4, decay: 0.9, sustain: 0.7, release: 3.0, gain: 0.12});
 
-track.beatsPerMinute = 24;
-track.tuningPitch = 432;
+song.beatsPerMinute = 24;
+song.tuningPitch = 432;
 song.endMode = 'tail';
 song.roomMix = 0.17;
 song.chorusMix = 0.06;

@@ -322,6 +322,12 @@
     color: var(--text);
     font-family: var(--font-mono);
 }
+#song-code-outline { min-inline-size: 0; }
+#song-code-outline-items { max-block-size: 12rem; overflow: auto; }
+#song-track-effect-chain { flex-basis: 100%; }
+#song-track-effect-chain li { margin-block: .25rem; }
+#song-track-effect-chain li > * { margin-inline-end: .35rem; }
+.monaco-editor .view-line .configuration-fold-hidden { display: none; }
 .configuration-inline button {
     min-inline-size: 24px;
     block-size: 1.3em;
@@ -457,3 +463,18 @@
 .factory-bank p:not(:empty) { margin-block: .35rem; color: var(--subtext); }
 .factory-bank :is(button, select) { min-block-size: 36px; }
 .factory-bank select { max-inline-size: 100%; }
+
+.sound-mode-tabs { margin-block-end: .65rem; }
+.sample-mapping-form { display: grid; gap: .75rem; }
+.sample-mapping-form canvas { width: 100%; color: var(--accent, #c4a7ff); }
+.sample-mapping-fields {
+    display: grid;
+    gap: .65rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+.sample-mapping-fields label { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.sample-mapping-fields input { width: 5.5rem; }
+.sample-pitch-status { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
+#song-sample-staged { inline-size: 100%; }
+#song-sample-error:empty { display: none; }
+#song-sample-error { color: var(--danger, #ffacb6); }

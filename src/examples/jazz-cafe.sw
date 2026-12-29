@@ -1,11 +1,12 @@
-song.timing = "explicit";
 // Jazz Café — Smooth jazz combo
 const piano = loadPreset("FluidR3_GM/Electric Piano 1")
 const bass = loadPreset("FluidR3_GM/Acoustic Bass")
 library("Rhythm", "./songwalker-rhythm/v1/index.json", "abd7259e213cccb91aa8619312de687db4b650286a9d6bbb7f034ef75b518a73");
 const drums = loadPreset("Rhythm/Rhythm Kit")
-drums.noteNames = { ride: { voiceId: "ride", note: "Eb3" } };
-track.beatsPerMinute = 55
+drums.noteNames = {
+    ride: { voiceId: "ride", note: "Eb3" }
+};
+song.beatsPerMinute = 55
 
 comping()
 walking_bass()
@@ -13,6 +14,7 @@ swing()
 
 track comping() {
     track.instrument = piano
+    track.gain = 0.62
     track.noteLength = 1/2
 
     // Dm7 - G7 - Cmaj7 - A7
@@ -43,6 +45,7 @@ track comping() {
 
 track walking_bass() {
     track.instrument = bass
+    track.gain = 0.73
     track.noteLength = 1/4
 
     D2

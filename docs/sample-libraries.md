@@ -37,9 +37,9 @@ Ready with a substitution means the named instrument is playing with a fallback.
 
 An instrument graph can layer or split oscillators and sample zones, with nested layers and splits. Use `song.chorusMix`, `song.delayMix`, and `song.roomMix` at beat zero for chorus, echo, and reverb. The mix values run from 0 to 1. Add `song.compressorThreshold` in dBFS for optional compression and use `song.endMode = 'tail'` to let the mix decay. The engine applies these effects in that order and restores their state when seeking. Catalog effect descriptors stay separate from playable instruments.
 
-Use `track.delayMix`, `track.delayBeats`, `track.delayFeedback`, and `track.roomMix`
-inside a track definition for local effects. Its calls share the same effect state.
-The renderer applies local effects before the song-wide chain.
+Define named effects with `Delay({...})` and `Reverb({...})`, then assign their order with `track.effects = [echo, room]`. Each call inherits its own track state. Reassigning, appending to, or clearing the array affects subsequent notes in that call. Notes already sounding keep their chain through release. The renderer applies track effects before song-wide processing.
+
+Chiptune March uses the original SNESology Retro Kit. The build generates four one-shot WAV samples and embeds them, the preset, and its pinned index in the archive. The hits are licensed under MIT and use stable IDs for kick, snare, closed hi-hat, and low tom.
 
 ## Synchronized playback
 
@@ -68,3 +68,40 @@ For an editable native additive oscillator, give `Oscillator` the type `'additiv
 `lowpass` and `highpass` are optional oscillator cutoffs in Hz. `tremoloRate` and `tremoloDepth` shape amplitude with a slow oscillator. Add `song.delayBeats` and `song.delayFeedback` at beat zero to adjust the song delay. Its beat length uses the song tempo, with a two-second maximum. Older songs keep their existing delay timing.
 
 Use `vibratoDepth` for peak pitch movement in cents (0 to 100). Use `filterMotion` for peak low-pass cutoff movement in octaves (0 to 2) and set `lowpass` to the cutoff in Hz. Both use `tremoloRate` as their modulation rate. You can set these properties directly in Code.
+
+## Sample workspace
+
+Open **Sounds → Samples** to import, audition, and map samples. A new import opens
+a draft. For a stable pitch, the Rust analysis worker suggests the measured root
+and cents. An existing sample shows how far the estimate is from its stored
+tuning. It offers **Use detected pitch** for nearby estimates and asks you to
+check larger differences by ear before entering a new tuning. Select
+**Keep original sample pitch** for a hit that should play at its recorded
+frequency regardless of the song tuning. This choice is separate from one-shot
+playback. Use **First MIDI note** and **Last MIDI note** to set an inclusive
+range. Named drum hits use one key. The form shows the note names beside their
+MIDI values.
+
+A desktop viewport has space for waveform and range fields together. At narrow
+widths the group stacks in reading order. All actions are available from
+labeled controls with a keyboard or remote. Pitch results and shared keys are
+announced in text. Applying commits one archive and source edit, which Undo can
+restore together. The underlying sample bytes stay intact. For a linked sampler, use
+**Copy linked sampler into song** to make a project-owned copy with its audio
+embedded. Songwalker keeps
+the preview quiet until a user presses Preview.
+
+```text
+Sounds  →  Samples  →  Import or select a sample
+                         │
+                         ├── Pitch estimate and waveform
+                         ├── Root, cents, first key, last key
+                         └── Preview, Cancel, Apply
+```
+
+The source editor is also built as a separate Songwalker component. Use
+`npm run build:source-panel` and pass the resulting `dist-source-panel`
+to the Clevertree Music desktop installer. With a local Core and SDK build,
+use `SONGWALKER_JS_DIST` for both editor builds.
+
+See the [sample tuning audit](sample-tuning-audit.md) for measured results and review targets.

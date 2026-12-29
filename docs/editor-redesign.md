@@ -74,11 +74,17 @@ Entering a note or chord replaces the contents of the selected cell. Empty cells
 
 Moving the Code caret onto a note shows its beat and pitch in Piano Roll or its row and lane in Tracker. The dashed source marker is independent of audio playback. When a function repeats, the editor keeps the selected invocation in view when its source matches. Go to source moves focus explicitly.
 
-Code opens with long configurations folded by default, with the enclosing delimiters visible on the collapsed line. The inline source action reveals the original formatting. The separate Edit action opens the matching oscillator, kit, library or preset in its workspace tab. Wide windows keep Code beside the form, and narrow windows return to the triggering line when the form closes. Apply commits the draft in one Undo step. Folding itself changes only the editor view. See the [Songwalker design kit](../design/kits/songwalker/README.md) for layouts and shortcuts.
+Code opens with long configurations and single-line instrument objects folded by default, with both braces visible. The inline source action reveals the original formatting. The separate Edit action opens the matching oscillator, kit, library or preset in its workspace tab. Wide windows keep Code beside the form, and narrow windows return to the triggering line when the form closes. Apply commits the draft in one Undo step. Folding itself changes only the editor view. See the [Songwalker design kit](../design/kits/songwalker/README.md) for layouts and shortcuts.
+
+Open **First Groove** to compare a compact bass configuration, a multiline lead, and a foldable drum kit map. **Synth Waves** and **Rock Beat** show compact oscillators beside additive instruments with individual settings on separate lines. **Jazz Café**, **Funk Slap**, **Latin Groove**, and **Modern Groove** show how named drum hits appear in a foldable kit map.
+
+**Code → Outline** jumps to song setup, the first scheduled call, or a track function. Arrange distinguishes **Go to call** from **Go to track function**. The first action shows the scheduled use and the second shows the shared function body.
+
+**Slow Echo** demonstrates per-call tempo and tuning, a held dry note, an appended echo, and an effect array cleared for later notes. Sounds shows the selected note's route and edits the initial chain of named effects in one Undo step. Use Code for timed changes and mixed-tempo timing edits. Editor and player releases use the same SDK build for all bundled songs.
 
 ### Explicit note timing and drum kits
 
-New songs use song.timing = "explicit". Separate simultaneous notes with spaces or newlines. Advance with a standalone wait. Keep bracket groups for shared settings, such as [C4 E4 G4]@1. Existing songs retain their timing. Songs offers an explicit conversion that opens or downloads a new copy.
+Separate simultaneous notes with spaces or newlines. Advance with a duration after a note or call, or write a standalone wait. Use bracket groups for shared settings, such as `[C4 E4 G4]@1`.
 
 Each Tracker column for a kit starts collapsed and names the hits in each beat cell. Use its header button to expand the voices. A collapsed cell edits its group of hits. An expanded cell edits only one voice. Overlapping calls keep their separate columns.
 
@@ -120,20 +126,6 @@ The lead and bass use oscillators.
 Browser-decoded audio is stored as mono PCM WAV for playback across Songwalker
 readers. Imported samples stay in the current project until it is saved or
 downloaded. GitLab builds still publish the original demonstration kit.
-
-### Convert older songs
-
-Choose **Songs → File tools → Convert legacy song** to select a `.sw` or `.swa`.
-The editor also offers conversion when an opened song uses the old `rest`
-spelling. Choose **Open converted copy** to load it in the editor or
-**Download converted copy** to keep a separate file. If the song was in
-**My Songs**, use **Save to My Songs** to keep the converted version there.
-Conversion runs in the browser, including for an archive with linked assets.
-
-The current syntax is a standalone duration such as `0.5`, `1/4`, or `.`.
-After a note, chord, or call, start a new line or add a semicolon before the
-rest duration. For example, `A4@0.25 1; 1/4 C5` leaves a quarter-beat rest
-after A4's one-beat step.
 
 ### Rehearse a track call
 

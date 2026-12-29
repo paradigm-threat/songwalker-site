@@ -1,11 +1,14 @@
-song.timing = "explicit";
 // Funk Slap — Slap bass, clavinet, and drums
 const clav = loadPreset("FluidR3_GM/Clavinet")
 const bass = loadPreset("FluidR3_GM/Slap Bass 1")
 library("Rhythm", "./songwalker-rhythm/v1/index.json", "abd7259e213cccb91aa8619312de687db4b650286a9d6bbb7f034ef75b518a73");
 const drums = loadPreset("Rhythm/Rhythm Kit")
-drums.noteNames = { kick: { voiceId: "kick", note: "C2" }, snare: { voiceId: "snare", note: "D2" }, hat: { voiceId: "hat.closed", note: "F#2" } };
-track.beatsPerMinute = 50
+drums.noteNames = {
+    kick: { voiceId: "kick", note: "C2" },
+    snare: { voiceId: "snare", note: "D2" },
+    hat: { voiceId: "hat.closed", note: "F#2" }
+};
+song.beatsPerMinute = 50
 
 clavinet()
 slap_bass()

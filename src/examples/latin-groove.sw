@@ -1,9 +1,8 @@
-song.timing = "explicit";
 // Latin Groove — Nylon guitar, flute, and percussion
 const guitar = loadPreset("FluidR3_GM/Acoustic Guitar (nylon)")
 const flute = loadPreset("FluidR3_GM/Flute")
 const bass = loadPreset("FluidR3_GM/Acoustic Bass")
-track.beatsPerMinute = 52
+song.beatsPerMinute = 52
 
 library("Rhythm", "./songwalker-rhythm/v1/index.json", "abd7259e213cccb91aa8619312de687db4b650286a9d6bbb7f034ef75b518a73");
 const drums = loadPreset("Rhythm/Rhythm Kit");
@@ -20,6 +19,7 @@ bass_line()
 
 track rhythm_guitar() {
     track.instrument = guitar
+    track.gain = 0.70
     track.noteLength = 1/4
 
     // Bossa-nova style pattern
@@ -47,6 +47,7 @@ track rhythm_guitar() {
 
 track flute_melody() {
     track.instrument = flute
+    track.gain = 0.74
     track.noteLength = 1/4
 
     1/2
@@ -84,6 +85,7 @@ track flute_melody() {
 
 track bass_line() {
     track.instrument = bass
+    track.gain = 0.75
     track.noteLength = 1/4
 
     for (let i = 0; i < 2; i++) {

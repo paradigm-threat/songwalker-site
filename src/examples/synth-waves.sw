@@ -1,4 +1,3 @@
-song.timing = "explicit";
 // Synth Waves — slow analog colors, sparse lead echoes, and an electro kit.
 library("Electro", "./songwalker-electro/v1/index.json", "@ELECTRO_INDEX_SHA256@");
 const drums = loadPreset("Electro/Electro Kit");
@@ -8,13 +7,28 @@ drums.noteNames = {
     hat: { voiceId: "hat.closed", note: "F#2" },
     openhat: { voiceId: "hat.open", note: "A#2" },
 };
-const lead = Oscillator({type: "additive", partials: [1, 0.44, 0.2, 0, 0.09], brightness: 0.9,
-    gain: 0.22, attack: 0.025, decay: 0.115, sustain: 0.56, release: 0.12,
-    lowpass: 2600, tremoloRate: 1.1, vibratoDepth: 5});
+const lead = Oscillator({
+    type: "additive",
+    partials: [1, 0.44, 0.2, 0, 0.09],
+    brightness: 0.9,
+    gain: 0.22,
+    attack: 0.025,
+    decay: 0.115,
+    sustain: 0.56,
+    release: 0.12,
+    lowpass: 2600,
+    tremoloRate: 1.1,
+    vibratoDepth: 5
+});
 const pad = Oscillator({type: "triangle", gain: 0.12, attack: 0.20, release: 0.25, lowpass: 1050});
 const bass = Oscillator({type: "sine", gain: 0.16, attack: 0.025, decay: 0.16, sustain: 0.70, release: 0.10});
 
-track.beatsPerMinute = 82;
+const chordEcho = Delay({beats: 3/4, feedback: 0.28, mix: 0.13});
+const chordRoom = Reverb({mix: 0.16});
+const leadEcho = Delay({beats: 3/4, feedback: 0.32, mix: 0.17});
+const leadRoom = Reverb({mix: 0.12});
+
+song.beatsPerMinute = 82;
 song.endMode = "tail";
 
 percussion();
@@ -25,14 +39,22 @@ leadPhrase();
 track percussion() {
     track.instrument = drums;
     for (let bar = 0; bar < 4; bar++) {
-        kick*103@0.22 0.5
-        hat*55@0.1 0.5
-        clap*106@0.2 0.5
-        hat*43@0.1 0.5
-        kick*94@0.22 0.5
-        hat*53@0.1 0.5
-        clap*106@0.2 0.5
-        openhat*43@0.18 0.5
+        kick*103@0.22
+        1/2
+        hat*55@0.1
+        1/2
+        clap*106@0.2
+        1/2
+        hat*43@0.1
+        1/2
+        kick*94@0.22
+        1/2
+        hat*53@0.1
+        1/2
+        clap*106@0.2
+        1/2
+        openhat*43@0.18
+        1/2
     }
 }
 
@@ -55,19 +77,13 @@ track progression() {
 track warmChord() {
     track.instrument = pad;
     track.root = C4
-    track.delayMix = 0.13
-    track.delayBeats = 0.75
-    track.delayFeedback = 0.28
-    track.roomMix = 0.16
+    track.effects = [chordEcho, chordRoom];
     C4*37@1.25 E4*34@1.25 G4*32@1.25
 }
 
 track leadPhrase() {
     track.instrument = lead;
-    track.delayMix = 0.17
-    track.delayBeats = 0.75
-    track.delayFeedback = 0.32
-    track.roomMix = 0.12
+    track.effects = [leadEcho, leadRoom];
     E4*80@0.31 2 G4*72@0.25 2
     A4*77@0.29 2 C5*66@0.25 2
     G4*76@0.30 2 D5*74@0.25 2

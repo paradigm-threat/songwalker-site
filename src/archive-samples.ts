@@ -1,4 +1,4 @@
-import { openSongArchive, SongArchiveBuilder, type OpenSongArchive, type SampleLibrary } from 'songwalker-js';
+import { openSongArchive, SongArchiveBuilder, type OpenSongArchive, type SampleLibrary, type SongPresetPreparation } from 'songwalker-js';
 
 const projectAlias = 'ProjectSamples';
 const stageBase = 'https://songwalker-archive.invalid/';
@@ -6,6 +6,7 @@ const text = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
 export type ImportedSample = { label: string; bytes: Uint8Array; rate: number };
+export type SampleMapping = { low: number; high: number; root: number; cents: number; fixedPitch: boolean };
 type Asset = { path: string; reference: string; bytes: Uint8Array };
 type ProjectIndex = {
     format: string; version: number; name: string;
@@ -14,12 +15,12 @@ type ProjectIndex = {
 };
 type Zone = {
     keyRange?: { low: number; high: number };
-    pitch: { rootNote: number; fineTuneCents: number };
+    pitch: { rootNote: number; fineTuneCents: number; fixedPitch?: boolean };
     sampleRate: number;
-    audio: { type: 'external'; path: string; codec: 'wav'; sha256: string };
+    audio: { type: string; path?: string; url?: string; codec?: string; sha256?: string };
 };
 type Graph = { type: 'sampler'; config: { zones: Zone[]; oneShot?: boolean; isDrumKit?: boolean } };
-type Preset = { name: string; node?: Graph; graph?: Graph };
+type Preset = { name: string; node?: Graph; graph?: Graph; kitVoices?: { id: string; note: number }[] };
 type Kit = NonNullable<ReturnType<typeof findKit>>;
 export type SampleArchiveChange = { source: string; bytes: Uint8Array; reference: string };
 const midiNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -31,6 +32,12 @@ export async function importSample(file: File, context: AudioContext): Promise<I
     const audio = await context.decodeAudioData(await file.arrayBuffer()).catch(() => {
         throw Error('This audio file could not be decoded. Try a WAV file.');
     });
+
+    const label = file.name.replace(/\.[^.]+$/, '').replace(/[\u0000-\u001f/]/g, ' ').trim().slice(0, 70) || 'Sample';
+    return encodeSample(audio, label);
+}
+
+function encodeSample(audio: AudioBuffer, label: string): ImportedSample {
     const rate = audio.sampleRate;
     if (!audio.length || audio.length > 2_000_000 || rate < 8000 || rate > 96000) {
         throw Error('Choose a shorter sample at a rate from 8 to 96 kHz.');
@@ -52,7 +59,6 @@ export async function importSample(file: File, context: AudioContext): Promise<I
         const value = channels.reduce((sum, channel) => sum + channel[frame], 0) / channels.length;
         view.setInt16(44 + frame * 2, Math.round(Math.max(-1, Math.min(1, value)) * 32767), true);
     }
-    const label = file.name.replace(/\.[^.]+$/, '').replace(/[\u0000-\u001f/]/g, ' ').trim().slice(0, 70) || 'Sample';
     return { label, bytes, rate };
 }
 
@@ -61,11 +67,17 @@ async function hash(bytes: Uint8Array) {
     return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-function assetAt(archive: OpenSongArchive, reference: string, relativeTo = stageBase) {
+function embeddedAsset(archive: OpenSongArchive, reference: string | undefined, relativeTo: string) {
+    if (!reference) return undefined;
     const url = new URL(reference, relativeTo).href;
-    const asset = archive.manifest.files.find(file => file.reference && new URL(file.reference, stageBase).href === url);
+    return archive.manifest.files.find(file => file.reference && 'embedded' in file.storage
+        && new URL(file.reference, stageBase).href === url);
+}
+
+function assetAt(archive: OpenSongArchive, reference: string | undefined, relativeTo = stageBase) {
+    const asset = embeddedAsset(archive, reference, relativeTo);
     if (!asset?.reference || !('embedded' in asset.storage)) throw Error('This instrument needs an embedded archive preset.');
-    return { path: asset.path, reference: asset.reference, sha256: asset.sha256, url, bytes: archive.embeddedFile(asset.path) };
+    return { path: asset.path, reference: asset.reference, sha256: asset.sha256, url: new URL(asset.reference, stageBase).href, bytes: archive.embeddedFile(asset.path) };
 }
 
 function readJson<T>(asset: { bytes: Uint8Array }): T {
@@ -80,7 +92,7 @@ function archiveLibrary(archive: OpenSongArchive, library: SampleLibrary) {
     return { asset, index };
 }
 
-export function findKit(archive: OpenSongArchive | undefined, libraries: SampleLibrary[] | undefined, reference?: string) {
+function embeddedSampler(archive: OpenSongArchive | undefined, libraries: SampleLibrary[] | undefined, reference?: string) {
     const slash = reference?.indexOf('/') ?? -1;
     const library = libraries?.find(item => item.alias === reference?.slice(0, slash));
     if (!archive || !library || !reference || slash < 1) return undefined;
@@ -92,16 +104,97 @@ export function findKit(archive: OpenSongArchive | undefined, libraries: SampleL
         if (presetAsset.sha256 !== index.integrity[item.path]) return undefined;
         const preset = readJson<Preset>(presetAsset);
         const graph = preset.node ?? preset.graph;
-        if (graph?.type !== 'sampler' || !Array.isArray(graph.config?.zones) || graph.config.zones.length >= 128) return undefined;
-        const order = [...Array.from({ length: 92 }, (_, i) => i + 36), ...Array.from({ length: 36 }, (_, i) => i)];
-        const note = order.find(pitch => graph.config.zones.every(
-            zone => pitch < (zone.keyRange?.low ?? 0) || pitch > (zone.keyRange?.high ?? 127),
-        ));
-        if (note === undefined) return undefined;
-        return { reference, library, indexAsset, index, item, presetAsset, preset, graph, note };
+        if (graph?.type !== 'sampler' || !Array.isArray(graph.config?.zones)) return undefined;
+        return { reference, library, indexAsset, index, item, presetAsset, preset, graph };
     } catch {
         return undefined;
     }
+}
+
+export function findKit(archive: OpenSongArchive | undefined, libraries: SampleLibrary[] | undefined, reference?: string) {
+    const target = embeddedSampler(archive, libraries, reference);
+    if (!target || target.graph.config.zones.length >= 128) return undefined;
+    const order = [...Array.from({ length: 92 }, (_, i) => i + 36), ...Array.from({ length: 36 }, (_, i) => i)];
+    const note = order.find(pitch => target.graph.config.zones.every(
+        zone => pitch < (zone.keyRange?.low ?? 0) || pitch > (zone.keyRange?.high ?? 127),
+    ));
+    return note === undefined ? undefined : { ...target, note };
+}
+
+function mappingOf(zone: Zone): SampleMapping {
+    return {
+        low: zone.keyRange?.low ?? 0, high: zone.keyRange?.high ?? 127,
+        root: zone.pitch.rootNote, cents: zone.pitch.fineTuneCents ?? 0, fixedPitch: zone.pitch.fixedPitch === true,
+    };
+}
+
+export function mappingError(mappings: readonly SampleMapping[]): string {
+    for (const [index, value] of mappings.entries()) {
+        if (![value.low, value.high, value.root].every(n => Number.isInteger(n) && n >= 0 && n <= 127)) {
+            return 'Enter MIDI notes from 0 to 127.';
+        }
+        if (!Number.isFinite(value.cents) || Math.abs(value.cents) > 1200) return 'Enter fine tuning from −1200 to 1200 cents.';
+        if (value.low > value.high) return 'The first note must be at or below the last note.';
+        for (let other = 0; other < index; other++) {
+            const low = Math.max(value.low, mappings[other].low);
+            const high = Math.min(value.high, mappings[other].high);
+            if (low <= high) return `Zones ${other + 1} and ${index + 1} both cover ${noteName(low)}${low === high ? '' : '–' + noteName(high)}.`;
+        }
+    }
+    return '';
+}
+
+function setMapping(zone: Zone, mapping: SampleMapping) {
+    zone.keyRange = { low: mapping.low, high: mapping.high };
+    zone.pitch = { rootNote: mapping.root, fineTuneCents: mapping.cents,
+        ...(mapping.fixedPitch ? { fixedPitch: true } : {}) };
+}
+
+export function sampleZones(archive: OpenSongArchive | undefined, libraries: SampleLibrary[], reference?: string) {
+    const sampler = embeddedSampler(archive, libraries, reference);
+    if (!sampler || !archive) return [];
+    const zones = sampler.graph.config.zones;
+    const sources = zones.map(zone => embeddedAsset(archive, zone.audio.path ?? zone.audio.url, sampler.presetAsset.url));
+    if (sources.some(file => !file)) return [];
+    return zones.map((zone, index) => {
+        const mapping = mappingOf(zone);
+        const hit = sampler.preset.kitVoices?.find(voice => voice.note === mapping.low && mapping.low === mapping.high);
+        return { label: hit?.id ?? `Zone ${index + 1}`, mapping, oneKey: Boolean(hit),
+            sample: () => ({
+                label: hit?.id ?? sampler.preset.name, rate: zone.sampleRate,
+                bytes: archive.embeddedFile(sources[index]!.path),
+            }),
+        };
+    });
+}
+
+export async function changeSampleMappings(source: string, archive: OpenSongArchive, libraries: SampleLibrary[],
+    reference: string, mappings: SampleMapping[]): Promise<SampleArchiveChange> {
+    const target = embeddedSampler(archive, libraries, reference);
+    if (!target || target.graph.config.zones.length !== mappings.length) throw Error('The sampler changed. Open it again.');
+    const error = mappingError(mappings);
+    if (error) throw Error(error);
+    for (const voice of target.preset.kitVoices ?? []) {
+        const index = target.graph.config.zones.findIndex(zone => {
+            const map = mappingOf(zone);
+            return map.low === voice.note && map.high === voice.note;
+        });
+        if (index < 0) continue;
+        const next = mappings[index];
+        if (next.low !== next.high) throw Error('Assign one note to each named drum hit.');
+        voice.note = next.low;
+    }
+    target.graph.config.zones.forEach((zone, i) => setMapping(zone, mappings[i]));
+    return saveSampler(source, archive, target);
+}
+
+async function saveSampler(source: string, archive: OpenSongArchive,
+    target: NonNullable<ReturnType<typeof embeddedSampler>>, extra: Asset[] = []): Promise<SampleArchiveChange> {
+    const preset = { ...target.presetAsset, bytes: text.encode(JSON.stringify(target.preset)) };
+    target.index.integrity[target.item.path] = await hash(preset.bytes);
+    const index = { ...target.indexAsset, bytes: text.encode(JSON.stringify(target.index)) };
+    const updatedSource = updatePin(source, target.library, await hash(index.bytes));
+    return { source: updatedSource, bytes: writeArchive(updatedSource, archive, [index, preset, ...extra]), reference: target.reference };
 }
 
 export function projectInstruments(archive: OpenSongArchive | undefined, libraries: SampleLibrary[] | undefined) {
@@ -125,9 +218,10 @@ export function projectSample(archive: OpenSongArchive, libraries: SampleLibrary
     if (!item) throw Error('This sample instrument is unavailable.');
     const presetAsset = assetAt(archive, item.path, asset.url);
     const preset = readJson<Preset>(presetAsset);
-    const zone = (preset.node ?? preset.graph)?.config.zones[0];
+    const zones = (preset.node ?? preset.graph)?.config.zones;
+    const zone = zones?.length === 1 ? zones[0] : undefined;
     if (!zone) throw Error('This sample is unavailable.');
-    return { label: item.name, bytes: assetAt(archive, zone.audio.path, presetAsset.url).bytes, rate: zone.sampleRate };
+    return { label: item.name, bytes: assetAt(archive, zone.audio.path ?? zone.audio.url, presetAsset.url).bytes, rate: zone.sampleRate };
 }
 
 export function writeArchive(source: string, archive: OpenSongArchive | undefined, edited: Asset[]) {
@@ -163,7 +257,60 @@ function asset(path: string, value: string | Uint8Array): Asset {
     return { path, reference: './' + path, bytes: typeof value === 'string' ? text.encode(value) : value };
 }
 
-export async function addSampleInstrument(source: string, archive: OpenSongArchive | undefined, libraries: SampleLibrary[], sample: ImportedSample): Promise<SampleArchiveChange> {
+export async function addSampleInstrument(source: string, archive: OpenSongArchive | undefined, libraries: SampleLibrary[], sample: ImportedSample,
+    mapping: SampleMapping = {low: 0, high: 127, root: 60, cents: 0, fixedPitch: false}): Promise<SampleArchiveChange> {
+    const error = mappingError([mapping]);
+    if (error) throw Error(error);
+    return addProjectPreset(source, archive, libraries, sample.label, async (dir, id, name) => {
+        const wave = asset(`${dir}/${id}.wav`, sample.bytes);
+        const digest = await hash(wave.bytes);
+        return {
+            preset: {
+                format:'songwalker-preset', version:1, name, category:'sampler', tags:[],
+                node: { type:'sampler', config:{ oneShot:true, zones:[{
+                    keyRange: { low:mapping.low, high:mapping.high },
+                    pitch: { rootNote:mapping.root, fineTuneCents:mapping.cents, ...(mapping.fixedPitch ? { fixedPitch:true } : {}) },
+                    sampleRate:sample.rate, audio:{ type:'external', path:`${id}.wav`, codec:'wav', sha256:digest },
+                }] } },
+            },
+            waves: [{ file:wave, digest, filename:`${id}.wav` }],
+        };
+    });
+}
+
+type LocalWave = { file: Asset; digest: string; filename: string };
+
+export async function copySampleInstrument(source: string, archive: OpenSongArchive | undefined, libraries: SampleLibrary[],
+    resolved: Awaited<ReturnType<SongPresetPreparation['samplerForEditing']>>): Promise<SampleArchiveChange> {
+    const { preset, node, audio } = resolved;
+    return addProjectPreset(source, archive, libraries, preset.name, async (dir, id, name) => {
+        const unique = new Map<AudioBuffer, LocalWave>();
+        const zones = [];
+        for (const [index, original] of node.config.zones.entries()) {
+            const sample = audio[index];
+            let embedded = unique.get(sample);
+            if (!embedded) {
+                const filename = `${id}-${index}.wav`;
+                const file = asset(`${dir}/${filename}`, encodeSample(sample, name).bytes);
+                embedded = { file, filename, digest: await hash(file.bytes) };
+                unique.set(sample, embedded);
+            }
+            const ratio = sample.sampleRate / original.sampleRate;
+            const loop = original.loopPoints ?? original.loop;
+            const { loop: _old, loopPoints: _points, ...properties } = original;
+            zones.push({
+                ...properties, sampleRate: sample.sampleRate,
+                ...(loop && { loopPoints: {start:Math.round(loop.start * ratio),end:Math.round(loop.end * ratio)} }),
+                audio: {type:'external', path:embedded.filename, codec:'wav', sha256:embedded.digest},
+            });
+        }
+        const { graph: _graph, ...description } = preset;
+        return { preset: {...description, name, node:{...node, config:{...node.config, zones}}}, waves:[...unique.values()] };
+    });
+}
+
+async function addProjectPreset(source: string, archive: OpenSongArchive | undefined, libraries: SampleLibrary[], label: string,
+    build: (dir: string, id: string, name: string) => Promise<{preset: unknown; waves: LocalWave[]}>): Promise<SampleArchiveChange> {
     const library = libraries.find(item => item.alias === projectAlias);
     const old = archive && library ? archiveLibrary(archive, library) : undefined;
     if (library && !old) throw Error('The ProjectSamples alias is already in use.');
@@ -171,33 +318,26 @@ export async function addSampleInstrument(source: string, archive: OpenSongArchi
     const dir = old?.asset.path.split('/').slice(0, -1).join('/') || 'project-samples';
     const index = old?.index ?? { format: 'songwalker-index', version: 1, name: 'Project samples', entries: [], integrity: {} };
     const names = new Set(index.entries.map(entry => entry.name));
-    let label = sample.label;
-    for (let number = 2; names.has(label); number++) label = `${sample.label} (${number})`;
-    const wave = asset(`${dir}/${key}.wav`, sample.bytes);
-    const waveHash = await hash(wave.bytes);
-    const preset = asset(`${dir}/${key}.json`, JSON.stringify({
-        format: 'songwalker-preset', version: 1, name: label, category: 'sampler', tags: [],
-        node: { type: 'sampler', config: { oneShot: true, zones: [{
-            pitch: { rootNote: 60, fineTuneCents: 0 }, sampleRate: sample.rate,
-            audio: { type: 'external', path: `${key}.wav`, codec: 'wav', sha256: waveHash },
-        }]} },
-    }));
-    index.entries.push({ type: 'preset', name: label, path: `${key}.json`, category: 'sampler', tags: [] });
-    index.integrity[`${key}.wav`] = waveHash;
+    let name = label;
+    for (let number = 2; names.has(name); number++) name = `${label} (${number})`;
+    const result = await build(dir, key, name);
+    const preset = asset(`${dir}/${key}.json`, JSON.stringify(result.preset));
+    index.entries.push({ type: 'preset', name, path: `${key}.json`, category: 'sampler', tags: [] });
+    for (const wave of result.waves) index.integrity[wave.filename] = wave.digest;
     index.integrity[`${key}.json`] = await hash(preset.bytes);
     const indexAsset = old ? { ...old.asset, bytes: text.encode(JSON.stringify(index)) } :
         asset(`${dir}/index.json`, JSON.stringify(index));
     const pin = await hash(indexAsset.bytes);
-    const header = /^(?:[ \t\r\n]|\/\/[^\r\n]*(?:\r?\n|$))*song\s*\.\s*timing\s*=\s*(["'])explicit\1[ \t]*;?/.exec(source)?.[0];
-    const prefixEnd = header?.length ?? 0;
     const declaration = 'library("' + projectAlias + '", "' + indexAsset.reference + '", "' + pin + '");';
-    const updatedSource = library ? updatePin(source, library, pin) :
-        source.slice(0, prefixEnd) + (prefixEnd ? '\n' : '') + declaration + '\n' + source.slice(prefixEnd);
-    const bytes = writeArchive(updatedSource, archive, [indexAsset, preset, wave]);
-    return { source: updatedSource, bytes, reference: `${projectAlias}/${label}` };
+    const updatedSource = library ? updatePin(source, library, pin) : declaration + '\n' + source;
+    const bytes = writeArchive(updatedSource, archive, [indexAsset, preset, ...result.waves.map(wave => wave.file)]);
+    return { source: updatedSource, bytes, reference: `${projectAlias}/${name}` };
 }
 
-export async function appendKitSample(source: string, archive: OpenSongArchive, kit: Kit, sample: ImportedSample): Promise<SampleArchiveChange> {
+export async function appendKitSample(source: string, archive: OpenSongArchive, kit: Kit, sample: ImportedSample,
+    mapping: SampleMapping = { low: kit.note, high: kit.note, root: kit.note, cents: 0, fixedPitch: true }): Promise<SampleArchiveChange> {
+    const error = mappingError([...kit.graph.config.zones.map(mappingOf), mapping]);
+    if (error) throw Error(error);
     const file = `sample-${crypto.randomUUID()}.wav`;
     const sampleUrl = new URL(file, kit.presetAsset.url);
     const dirUrl = new URL('.', kit.indexAsset.url).href;
@@ -205,16 +345,14 @@ export async function appendKitSample(source: string, archive: OpenSongArchive, 
     const base = kit.presetAsset.path.split('/').slice(0, -1).join('/');
     const wave = { ...asset(base ? `${base}/${file}` : file, sample.bytes), reference: sampleUrl.href.startsWith(stageBase) ? './' + sampleUrl.href.slice(stageBase.length) : sampleUrl.href };
     const waveHash = await hash(wave.bytes);
-    kit.graph.config.zones.push({
-        keyRange: { low: kit.note, high: kit.note }, pitch: { rootNote: kit.note, fineTuneCents: 0 },
+    const zone: Zone = {
+        pitch: {rootNote: mapping.root, fineTuneCents: mapping.cents},
         sampleRate: sample.rate, audio: { type: 'external', path: file, codec: 'wav', sha256: waveHash },
-    });
-    const preset = { ...kit.presetAsset, bytes: text.encode(JSON.stringify(kit.preset)) };
+    };
+    setMapping(zone, mapping);
+    kit.graph.config.zones.push(zone);
     kit.index.integrity[sampleUrl.href.slice(dirUrl.length)] = waveHash;
-    kit.index.integrity[kit.item.path] = await hash(preset.bytes);
-    const index = { ...kit.indexAsset, bytes: text.encode(JSON.stringify(kit.index)) };
-    const updatedSource = updatePin(source, kit.library, await hash(index.bytes));
-    return { source: updatedSource, bytes: writeArchive(updatedSource, archive, [index, preset, wave]), reference: kit.reference };
+    return saveSampler(source, archive, kit, [wave]);
 }
 
 export function sourcePins(source: string) {

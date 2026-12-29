@@ -34,6 +34,11 @@ export type Instrument = {
 };
 export type Note = {
     pitch: string; gate: number; velocity: number; source_start: number; source_end: number; instrument: Instrument;
+    state?: { tuning_pitch: number; beats_per_minute: number; gain: number; effect_route?: number };
+};
+export type EffectNode = {
+    Delay?: { seconds: number; feedback: number; mix: number };
+    Reverb?: { room_size: number; damping: number; mix: number };
 };
 export type Origin = {
     placement?: number; instrument?: number; chord_member?: number; member_span?: [number, number];
@@ -46,9 +51,9 @@ export type Placement = {
 };
 export type Inspection = {
     program: { statements: Statement[] };
-    explicit_timing?: boolean;
     kit_bindings?: KitBinding[];
-    score: { events: Array<{ time: number; kind: { Note?: Note; SetProperty?: { target: string; value: string } }; track_name?: string }>; total_beats: number };
+    score: { events: Array<{ time: number; kind: { Note?: Note; SetProperty?: { target: string; value: string };
+        EffectRoute?: { id: number; effects: EffectNode[] }; SongWrite?: { property: string; value: number } }; track_name?: string }>; total_beats: number };
     cursor_beat: number;
     required_presets: string[];
     libraries?: SampleLibrary[];
@@ -59,10 +64,27 @@ export type Inspection = {
 export type PlottedNote = Note & {
     index: number; time: number; track: string; origin: Origin;
 };
+export function tuningForSamplePreview(
+    song: Inspection, notes: readonly PlottedNote[], selected?: PlottedNote, placement?: number,
+): number {
+    if (selected?.state) return selected.state.tuning_pitch;
+    if (placement !== undefined) {
+        for (const note of notes) {
+            if (!note.state) continue;
+            let call = note.origin.placement;
+            while (call !== undefined) {
+                if (call === placement) return note.state.tuning_pitch;
+                call = song.placements[call]?.parent;
+            }
+        }
+    }
+    return Number(song.score.events.find(event =>
+        event.kind.SetProperty?.target === 'song.tuningPitch')?.kind.SetProperty?.value ?? 440);
+}
+
 export type Edit = { start: number; end: number; text: string };
-export const DEFAULT_SONG = `song.timing = "explicit";
-const melodyTone = Oscillator({ type: "triangle" });
-track.beatsPerMinute = 100;
+export const DEFAULT_SONG = `const melodyTone = Oscillator({ type: "triangle" });
+song.beatsPerMinute = 100;
 
 melody();
 
