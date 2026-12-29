@@ -42,6 +42,8 @@ track.beatsPerMinute = 48;
 song.delayMix = 0.10;
 song.delayBeats = 0.75;
 song.delayFeedback = 0.35;
+song.roomMix = 0.11;
+song.endMode = "tail";
 const organ = loadPreset("ModernEssentials/Warm Organ");
 const bell = loadPreset("ModernEssentials/Glass Bell");
 section() 4;

@@ -11,21 +11,20 @@ drums.noteNames = {
 const lead = Oscillator({type: "additive", partials: [1, 0.44, 0.2, 0, 0.09], brightness: 0.9,
     gain: 0.22, attack: 0.025, decay: 0.115, sustain: 0.56, release: 0.12,
     lowpass: 2600, tremoloRate: 1.1, vibratoDepth: 5});
-const leadEcho = Oscillator({type: "additive", partials: [1, 0.44, 0.2, 0, 0.09], brightness: 0.7,
-    gain: 0.17, attack: 0.031, decay: 0.12, sustain: 0.46, release: 0.13, lowpass: 1200});
 const pad = Oscillator({type: "triangle", gain: 0.12, attack: 0.20, release: 0.25, lowpass: 1050});
 const bass = Oscillator({type: "sine", gain: 0.16, attack: 0.025, decay: 0.16, sustain: 0.70, release: 0.10});
 
 track.beatsPerMinute = 82;
-song.roomMix = 0.04;
+song.delayMix = 0.17;
+song.delayBeats = 0.75;
+song.delayFeedback = 0.32;
+song.roomMix = 0.12;
+song.endMode = "tail";
 
 percussion();
 bassPulse();
 padSwells();
-// Stagger the two filtered repeats behind the dry lead.
-leadPhrase() 0.75;
-leadEchoPhrase*52() 0.75;
-leadEchoPhrase*20();
+leadPhrase();
 
 track percussion() {
     track.instrument = drums;
@@ -64,12 +63,4 @@ track leadPhrase() {
     E5*77@0.29 2 C5*66@0.25 2
     G4*76@0.30 2 C5*74@0.25 2
     D5*77@0.29 2 A4*70@0.27 0.5
-}
-
-track leadEchoPhrase() {
-    track.instrument = leadEcho;
-    A4*80@0.26 2 C5*72@0.24 2
-    E5*77@0.26 2 C5*66@0.24 2
-    G4*76@0.26 2 C5*74@0.24 2
-    D5*77@0.26 2 A4*70@0.24 0.5
 }

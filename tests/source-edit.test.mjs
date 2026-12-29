@@ -478,26 +478,66 @@ test('First Groove prepares its pinned original drums and each lead, bass, and p
     }
 });
 
-test('Synth Waves keeps its lead echoes in time with the slow groove and uses the Electro Kit', () => {
+test('Synth Waves uses the Electro Kit and lets the DSP echo the eight lead notes', () => {
     const source = homepageExamples().assets.get('songs/synth-waves.sw')[1].toString('utf8');
     const song = inspect_song(source);
     assert.equal(song.score.total_beats, 16);
-    const tempo = song.score.events.find(event => event.kind.SetProperty?.target === 'track.beatsPerMinute');
-    assert.equal(tempo.kind.SetProperty.value, '82');
+    assert.equal(song.score.end_mode, 'Tail');
+    const settings = new Map(song.score.events.filter(event => event.kind.SetProperty)
+        .map(event => [event.kind.SetProperty.target, event.kind.SetProperty.value]));
+    assert.equal(settings.get('track.beatsPerMinute'), '82');
+    assert.equal(settings.get('song.delayBeats'), '0.75');
+    assert.ok(Number(settings.get('song.delayMix')) > 0);
+    assert.ok(Number(settings.get('song.delayFeedback')) > 0);
+    assert.ok(Number(settings.get('song.roomMix')) > 0);
     assert.deepEqual(song.required_presets, ['Electro/Electro Kit']);
     assert.deepEqual(song.kit_bindings.map(voice => voice.voice_id).sort(), ['clap', 'hat.closed', 'hat.open', 'kick']);
-
     const notes = plottedNotes(song);
-    const lead = notes.filter(note => note.track === 'leadPhrase');
-    const echo = notes.filter(note => note.track === 'leadEchoPhrase');
-    assert.deepEqual(lead.map(note => note.time), [0, 2, 4, 6, 8, 10, 12, 14]);
-    assert.deepEqual(echo.map(note => [note.time, note.pitch]), lead.flatMap(note => [
-        [note.time + 0.75, note.pitch], [note.time + 1.5, note.pitch],
-    ]));
-    lead.forEach((note, index) => {
-        const [first, second] = echo.slice(index * 2, index * 2 + 2);
-        assert.ok(second.velocity < first.velocity && first.velocity < note.velocity);
-    });
+    const backing = new Set(['percussion', 'bassPulse', 'padSwells']);
+    const lead = notes.filter(note => !backing.has(note.track));
+    assert.deepEqual(lead.map(note => [note.track, note.time]),
+        [0, 2, 4, 6, 8, 10, 12, 14].map(beat => ['leadPhrase', beat]));
+});
+
+test('the packaged renderer produces feedback echoes and a stereo room tail, including after seeking', () => {
+    const rate = 8000;
+    const pulse = `track.beatsPerMinute = 82; song.endMode = "tail";
+        const tone = Oscillator({type: 'sine', attack: 0.001, release: 0.01});
+        hit(); track hit() { track.instrument = tone; A4@0.125 2 }`;
+    const render = (effects, checkSeek = false) => {
+        const document = new SongDocument('song.timing = "explicit";' + effects + pulse);
+        const stream = SongStream.from_package(document.package_bytes(), rate, '[]');
+        try {
+            const samples = new Float32Array(stream.frames * 2);
+            for (let frame = 0; frame < stream.frames; frame += 4096) {
+                samples.set(stream.next_stereo(4096), frame * 2);
+            }
+            if (checkSeek) {
+                const firstEchoFrame = Math.floor(0.75 * 60 / 82 * rate);
+                stream.seek(firstEchoFrame);
+                assert.deepEqual(stream.next_stereo(256), samples.slice(firstEchoFrame * 2, (firstEchoFrame + 256) * 2));
+            }
+            return samples;
+        } finally {
+            stream.free();
+            document.free();
+        }
+    };
+    const dry = render('');
+    const delay = render('song.delayMix = 0.17; song.delayBeats = 0.75; song.delayFeedback = 0.32;', true);
+    const room = render('song.roomMix = 0.12;');
+    const peak = (samples, start, end) => samples.subarray(Math.floor(start * rate) * 2, Math.floor(end * rate) * 2)
+        .reduce((level, value) => Math.max(level, Math.abs(value)), 0);
+    const interval = 0.75 * 60 / 82;
+    assert.equal(peak(dry, 0.2, 0.5), 0);
+    assert.equal(peak(delay, 0.2, 0.5), 0);
+    const echo = peak(delay, interval, interval + 0.1);
+    const feedback = peak(delay, interval * 2, interval * 2 + 0.1);
+    assert.ok(echo > 0.005, 'delay must repeat a note after it ends');
+    assert.ok(Math.abs(feedback / echo - 0.32) < 0.01, 'the second repeat must decay by the configured feedback');
+    assert.ok(peak(room, 0.2, 0.35) > 0.0001, 'room reflections must persist after the dry note ends');
+    assert.ok(room.some((value, index) => index % 2 === 0 && Math.abs(value - room[index + 1]) > 0.0001),
+        'room reflections must create a stereo difference');
 });
 
 test('editing a named sound updates every use; explicit duplication rebinds only the selected track call', () => {
