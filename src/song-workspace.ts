@@ -10,12 +10,13 @@ import { mountConfigurationEditor } from './configuration-editor';
 import { mountPanelResize } from './panel-resize';
 import { mountTrackerGrid } from './tracker-grid';
 import { planTrackerEdit, validateTrackerEdit } from './tracker-edit';
+import { automationSource, parameters, sourceDifference, type Curves, type Parameter, type Point } from './midi-automation';
 import { instrumentKey, trackerAlias, trackerCallAt, trackerColumns, type TrackerColumn } from './tracker-columns';
 import { recordedTrackNames, recordNotes, validateOverdub, type RecordingTarget, type TimedNote } from './song-recording-edit';
 import {
     addNote, applyEdits, beatText, codeLocationAt, displayBeat, displayNoteName, insertPhrase, makeUnique, midiPitch, movePlacement, noteEdit,
     pitchName, pitchSpan, plottedNotes, removeNote, rootPlacement, sourceOffsets, tracksOf, tuningForSamplePreview,
-    type CodeLocation, type Edit, type Inspection, type PlottedNote, type VoiceConfig,
+    type CodeLocation, type Edit, type Inspection, type Placement, type PlottedNote, type VoiceConfig,
 } from './song-edit';
 
 const beatsPerPage = 8;
@@ -219,6 +220,14 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     let mixedTempos = false;
     let trackerFollowPaused = false;
     let recordingPreview: { target: RecordingTarget; take: TimedNote[] } | undefined;
+    const curvePane = required<HTMLDetailsElement>('song-automation-lanes');
+    const curvePicker = required<HTMLSelectElement>('song-automation-curve');
+    const pointPicker = required<HTMLSelectElement>('song-automation-point');
+    const curvePlot = required<HTMLCanvasElement>('song-automation-plot');
+    const curveForm = required<HTMLFormElement>('song-automation-edit');
+    const pointBeat = required<HTMLInputElement>('song-automation-beat');
+    const pointValue = required<HTMLInputElement>('song-automation-value');
+    const curveStatus = required('song-automation-status');
     const trackerGrid = mountTrackerGrid({
         page: changePage,
         browse: pauseTrackerFollow,
@@ -236,7 +245,19 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
             placement = index;
             renderControls();
         },
-        insert: (column, take) => applyTrackerEdit(column, take),
+        insert: (column, take, midiStep) => {
+            if (!midiStep || !song) return applyTrackerEdit(column, take);
+            if (!checkMidiOccurrence(column, take[0].beat)) return false;
+            const added = new Set(take.map(note => note.pitch));
+            const existing = notes.filter(note => beatText(note.time) === beatText(take[0].beat) &&
+                trackerLayout?.lookup(note) === column.key && !added.has(midiPitch(note.pitch)));
+            return applyTrackerEdit(column, [...existing.map(note => ({
+                beat: note.time, pitch: midiPitch(note.pitch), velocity: note.velocity,
+                length: note.gate, alias: note.origin.alias,
+            })), ...take]);
+        },
+        replace: (column, take, previous) =>
+            checkMidiOccurrence(column, take[0].beat) && applyTrackerEdit(column, take, previous),
         edit: editTrackerNotes,
         history: redo => editor.trigger('songwalker-tracker', redo ? 'redo' : 'undo', null),
         notice: say,
@@ -342,6 +363,105 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         }
     }
 
+    function inspectAutomationSource(next: string) {
+        const prepared = compile(next, options.playbackSource?.(next));
+        try { return prepared.song; } finally { prepared.document.free(); }
+    }
+
+    function automationPlacement() {
+        const note = currentNote();
+        const index = placement ?? note?.origin.placement;
+        const call = index === undefined ? undefined : song?.placements[index];
+        return call && index !== undefined ? { track: call.track, placement: index } : undefined;
+    }
+
+    function activeCurves() {
+        const target = automationPlacement();
+        const curves: Curves = {};
+        if (!target || !song) return { target, curves };
+        const track = tracksOf(song).find(track => track.name === target.track);
+        const automation = track?.body.find(statement => statement.Assignment?.target === 'track.automation')?.Assignment;
+        for (const [name, expression] of automation?.value.ObjectLit ?? []) {
+            if (!Object.hasOwn(parameters, name)) continue;
+            const points = expression.Array?.map(item => item.Array?.map(entry => entry.Number));
+            if (points?.length && points.every(point => point?.length === 2 && point.every(Number.isFinite))) {
+                curves[name as Parameter] = points as Point[];
+            }
+        }
+        return { target, curves };
+    }
+
+    function paintAutomationPoints() {
+        const points = activeCurves().curves[curvePicker.value as Parameter] ?? [];
+        const graph = curvePlot.getContext('2d');
+        if (graph) {
+            const { width, height } = curvePlot;
+            graph.clearRect(0, 0, width, height);
+            if (points.length) {
+                const values = points.map(point => point[1]);
+                const min = Math.min(...values), range = Math.max(...values) - min || 1;
+                const length = points.at(-1)![0] || 1;
+                graph.strokeStyle = getComputedStyle(curvePlot).color;
+                graph.lineWidth = 2;
+                graph.beginPath();
+                points.forEach(([beat, value], index) => {
+                    const x = 4 + beat / length * (width - 8);
+                    const y = 4 + (1 - (value - min) / range) * (height - 8);
+                    if (index === 0) graph.moveTo(x, y); else graph.lineTo(x, y);
+                });
+                graph.stroke();
+            }
+        }
+        const index = pointPicker.selectedIndex;
+        pointPicker.replaceChildren(...points.map(([beat], index) => new Option(beatText(beat), String(index))));
+        if (index >= 0 && index < points.length) pointPicker.selectedIndex = index;
+        showAutomationPoint();
+    }
+
+    function showAutomationPoint() {
+        const point = activeCurves().curves[curvePicker.value as Parameter]?.[Number(pointPicker.value)];
+        curveForm.hidden = !point;
+        if (point) {
+            pointBeat.value = String(point[0]);
+            pointValue.value = String(point[1]);
+        }
+    }
+
+    function refreshAutomationPane() {
+        if (!curvePane.open) return;
+        const curves = activeCurves().curves;
+        const selected = curvePicker.value;
+        const names = Object.keys(curves) as Parameter[];
+        curvePicker.replaceChildren(...names.map(name => new Option(parameters[name], name)));
+        if (names.includes(selected as Parameter)) curvePicker.value = selected;
+        curvePicker.disabled = pointPicker.disabled = !names.length;
+        curveStatus.textContent = names.length ? '' : 'No editable curves on the selected track occurrence.';
+        paintAutomationPoints();
+    }
+
+    curvePane.ontoggle = refreshAutomationPane;
+    curvePicker.onchange = paintAutomationPoints;
+    pointPicker.onchange = showAutomationPoint;
+    curveForm.onsubmit = event => {
+        event.preventDefault();
+        const name = curvePicker.value as Parameter;
+        const { target, curves } = activeCurves();
+        const points = curves[name];
+        const point = Number(pointPicker.value);
+        if (!target || !points?.[point]) return;
+        const updated = points.map((value, index): Point => index === point
+            ? [pointBeat.valueAsNumber, pointValue.valueAsNumber] : value);
+        if (updated.some(([beat, value], index) => !Number.isFinite(beat) || !Number.isFinite(value) ||
+            beat < 0 || index > 0 && updated[index - 1][0] >= beat)) {
+            curveStatus.textContent = 'Times must increase and values must be numbers.';
+            return;
+        }
+        run(score => [sourceDifference(source, automationSource(source, score, target.placement,
+            { [name]: updated }, inspectAutomationSource))], 'Automation point updated.',
+            () => { pointPicker.focus(); curveStatus.textContent = 'Automation point updated.'; }, undefined, undefined,
+            message => { curveStatus.textContent = message; });
+    };
+
     function run(operation: (score: Inspection) => Edit[], message: string, afterEdit?: () => void, moved?: MovedNote,
         validate?: (before: Inspection, after: Inspection) => void, onFailure?: (message: string) => void): boolean {
         if (!song || !editAllowed()) {
@@ -412,6 +532,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     }
 
     function renderControls() {
+        refreshAutomationPane();
         const note = currentNote();
         const canEdit = editAllowed();
         const clip = placement === undefined ? undefined : song?.placements[placement];
@@ -854,6 +975,20 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         previousView = view.value;
         render();
     };
+    function checkMidiOccurrence(column: TrackerColumn, beat: number) {
+        if (!song) return false;
+        const index = trackerCallAt(column, beat)?.index;
+        if (index === undefined) return true;
+        for (let call: Placement | undefined = song.placements[index]; call;
+            call = call.parent === undefined ? undefined : song.placements[call.parent]) {
+            if (call.generated || song.placements.filter(placement => placement.track === call!.track).length > 1) {
+                say('Use Make Unique before changing this shared occurrence with MIDI.');
+                return false;
+            }
+        }
+        return true;
+    }
+
     function applyTrackerEdit(column: TrackerColumn | undefined, take: TimedNote[], deleted: PlottedNote[] = []) {
         let plan: ReturnType<typeof planTrackerEdit>;
         return run(score => {
@@ -972,8 +1107,24 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         }) ?? (target.instrument ? notes.find(matchesInstrument) : undefined) : currentNote();
         return note?.instrument ?? soundContext()?.binding?.config ?? { waveform: 'triangle' };
     }
-    function commitRecording(target: RecordingTarget, take: TimedNote[], version: number, allowShared = false) {
+    function commitRecording(target: RecordingTarget, take: TimedNote[], version: number, allowShared = false, curves: Curves = {}) {
         if (model.getVersionId() !== version) { say('The source changed. The recorded notes are still available for review.'); return false; }
+        const automate = Object.keys(curves).length > 0;
+        if (automate) {
+            return run(score => {
+                // Isolate the occurrence before adding notes so neither
+                // the curve nor the notes bleed into copies of the phrase.
+                let next = automationSource(source, score, target.placement, curves, inspectAutomationSource);
+                if (take.length) {
+                    const isolated = inspectAutomationSource(next);
+                    const call = isolated.placements[target.placement];
+                    const destination = { ...target, track: call.track };
+                    next = applyEdits(next, recordNotes(next, isolated, sourceOffsets(next), destination, take));
+                    validateOverdub(isolated, inspectAutomationSource(next), destination, take);
+                }
+                return [sourceDifference(source, next)];
+            }, 'Recorded automation saved.', restoreFolding);
+        }
         return run(score => {
             if (!allowShared && score.placements.filter(call => call.track === target.track).length > 1) {
                 throw Error('The track function is shared. Choose Apply to shared function or Make Unique.');
@@ -1117,6 +1268,15 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
                 }
             } else {
                 block = undefined;
+            }
+        }
+        for (const track of tracksOf(song)) {
+            for (const statement of track.body) {
+                const assignment = statement.Assignment;
+                if (assignment?.target !== 'track.automation') continue;
+                const start = model.getPositionAt(offset(assignment.span_start)).lineNumber;
+                const end = model.getPositionAt(offset(assignment.span_end)).lineNumber;
+                if (end > start) ranges.push({ start, end });
             }
         }
         for (const site of configurationSource()?.source.configurations() ?? []) {
@@ -1341,5 +1501,11 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     return { setPlayhead, refresh, playbackSnapshot, playbackCall, isCurrent, configurationFolds, restoreFolding,
         resetTracker: () => { trackerReset = true; trackerPosition = 0; trackerFollowPaused = false; },
         closeConfiguration: () => configuration?.close(false), assignTrackPreset, factoryPresetEdits, applyFactoryPreset, applyFactoryMix, soundContext, samplePreviewTuning, recordingTarget, commitRecording,
-        trackerKeyPitch: trackerGrid.keyPitch, trackerMidiStep: trackerGrid.chordInput, setTrackerRecording: trackerGrid.setRecording, showRecording, recordingInstrument };
+        trackerKeyPitch: trackerGrid.keyPitch,
+        trackerMidiStep: (...args: Parameters<typeof trackerGrid.chordInput>) => view.value === 'tracker' && trackerGrid.chordInput(...args),
+        automationPlacement,
+        trackerMidiMode: (mode: string) => {
+            trackerGrid.resetMidi();
+            if (mode === 'replace') trackerGrid.armReplacement();
+        }, setTrackerRecording: trackerGrid.setRecording, showRecording, recordingInstrument };
 }

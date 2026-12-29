@@ -167,6 +167,76 @@ browserSuite: try {
           };`,
     });
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+    if (process.env.SONGWALKER_MIDI_ONLY === '1') {
+        const fixture = 'song.beatsPerMinute = 120; part() 8; track part() { track.instrument = "saw"; C4@1 1 E4@1 1 G4@1 1 5 }';
+        await send('Page.addScriptToEvaluateOnNewDocument', {
+            source: `localStorage.setItem(${storageKey}, ${JSON.stringify(fixture)});
+                const port = {id: "usb-fixture", name: "SINCO SMK25-Master", state: "connected", type: "input"};
+                Object.defineProperty(navigator, "requestMIDIAccess", {
+                    value: async () => ({inputs: new Map([[port.id, port]])})
+                });
+                window.testMidi = data => port.onmidimessage({ data: Uint8Array.from(data), timeStamp: performance.now() });`
+        });
+        await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?midi-automation' });
+        await until(() => evalJs('window.musicPlayAttached'), 'MIDI fixture failed to initialize');
+        await evalJs(`document.querySelector('#song-midi-settings').click()`);
+        assert.equal(await evalJs('document.activeElement.id'), 'song-midi-connect');
+        await evalJs(`document.querySelector('#song-midi-connect').click()`);
+        await until(() => evalJs('document.querySelector("#song-midi-input").value === "usb-fixture"'), 'SMK25 Master was not selected');
+        await evalJs(`var picker = document.querySelector('#song-midi-mode');
+            picker.value = 'step'; picker.dispatchEvent(new Event('change'));
+            document.querySelector('#tab-editor').click();`);
+        await until(() => evalJs('Boolean(document.querySelector("#tracker-grid td[data-instrument]"))'), 'Tracker did not open for Step Entry');
+        await evalJs(`document.querySelector('#tracker-grid td[data-instrument]').focus();
+            window.testMidi([0x90, 61, 85]); window.testMidi([0x90, 66, 96]); window.testMidi([0x80, 61, 0]);`);
+        assert.equal(await evalJs(`localStorage.getItem(${storageKey})`), fixture);
+        await evalJs('window.testMidi([0x80, 66, 0])');
+        await until(() => evalJs(`localStorage.getItem(${storageKey}).includes("C#4") &&
+            localStorage.getItem(${storageKey}).includes("F#4")`), 'Step chord did not commit together');
+        await evalJs(`document.querySelector('#tracker-grid td[data-instrument]').click()`);
+        for (let row = 0; row < 4; row++) {
+            await send('Input.dispatchKeyEvent', {
+                type: 'rawKeyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40, modifiers: 8,
+            });
+        }
+        await evalJs(`var picker = document.querySelector('#song-midi-mode');
+            picker.value = 'replace'; picker.dispatchEvent(new Event('change'));
+            window.testMidi([0x90, 62, 85]); window.testMidi([0x80, 62, 0]);`);
+        await until(() => evalJs(`localStorage.getItem(${storageKey}).includes("D4") &&
+            localStorage.getItem(${storageKey}).includes("E4")`), 'The first replacement changed the next position');
+        await evalJs(`window.testMidi([0x90, 65, 90]); window.testMidi([0x80, 65, 0]);`);
+        await until(() => evalJs(`localStorage.getItem(${storageKey}).includes("F4") &&
+            !localStorage.getItem(${storageKey}).includes("E4")`), 'Replace did not advance to the next position');
+        await evalJs(`document.querySelector('#tab-settings').click();
+            var picker = document.querySelector('#song-midi-mode');
+            picker.value = 'audition'; picker.dispatchEvent(new Event('change'));
+            document.querySelector('#song-midi-parameter').value = 'cutoff';
+            document.querySelector('#song-midi-learn').click();
+            window.testMidi([0xa0, 38, 63]);
+            document.querySelector('#song-midi-write').checked = true;
+            document.querySelector('#tab-editor').click();
+            document.querySelector('#song-record').click();`);
+        await until(() => evalJs('document.querySelector("#song-record-status").textContent.startsWith("Recording into")'),
+            'Automation recording did not arm');
+        await evalJs(`window.testMidi([0x90, 38, 100]); window.testMidi([0xa0, 38, 32]);`);
+        const beforeSweep = await evalJs('Number(document.querySelector("#song-seek").value)');
+        await until(() => evalJs('Number(document.querySelector("#song-seek").value) > ' + (beforeSweep + 0.25)),
+            'Playback did not advance during the automation take');
+        await evalJs(`window.testMidi([0xa0, 38, 96]); window.testMidi([0x80, 38, 0]); document.querySelector('#stop-btn').click();`);
+        await until(() => evalJs(`localStorage.getItem(${storageKey}).includes('track.automation')`),
+            'The pad gesture did not save as a curve').catch(async error => {
+                throw Error(error.message + ': ' + await evalJs(`['song-record-status', 'song-edit-status', 'status-errors'].map(id => document.getElementById(id).textContent).join(' | ')`));
+            });
+        const automated = await evalJs(`localStorage.getItem(${storageKey})`);
+        assert.match(automated, /cutoff: \[.*32.*96/);
+        assert.doesNotMatch(automated, /D2\*100/, 'Automation-only pad must suppress its note');
+        await evalJs(`document.querySelector('#song-automation-lanes').open = true`);
+        await until(() => evalJs('document.querySelector("#song-automation-curve").value === "cutoff" && document.querySelector("#song-automation-point").options.length >= 2'),
+            'Automation points did not render');
+        assert.deepEqual(pageErrors, []);
+        console.log('Chrome verified MIDI step chords, MIDI Learn, automation-only pad recording and the curve editor.');
+        break browserSuite;
+    }
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?pitch-target-test' });
     await until(() => evalJs('window.musicPlayAttached && document.querySelector("#song-view")'), 'The pitched phrase did not load');
     const setView = value => evalJs('var pitchTestView = document.querySelector("#song-view"); pitchTestView.value = ' +
@@ -554,9 +624,8 @@ browserSuite: try {
     })()`);
     await until(() => evalJs('Boolean(document.querySelector("#song-midi-input option[value=step]"))'), 'MIDI step input did not connect');
     await evalJs(`document.querySelector('#song-midi-input').value = 'step';
-        const toggle = document.querySelector('#tracker-edit');
-        if (toggle.getAttribute('aria-pressed') === 'true') toggle.click();
-        toggle.click();
+        const midiMode = document.querySelector('#song-midi-mode');
+        midiMode.value = 'replace'; midiMode.dispatchEvent(new Event('change'));
         window.sendStepMidi([144, 61, 90]); window.sendStepMidi([144, 66, 102]);
         window.sendStepMidi([128, 61, 0]); window.sendStepMidi([128, 66, 0]);`);
     await until(async () => /C#4.*F#4/.test(await cellText()), 'MIDI chord did not replace the complete selected cell');
@@ -801,7 +870,9 @@ browserSuite: try {
             .filter(entry => new URL(entry.name).origin === location.origin)
             .reduce((sum, entry) => sum + entry.encodedBodySize, 0)
     })`));
-    assert.equal(await evalJs('document.querySelector("#song-select option[value=\'432hz-meditation\']").textContent.trim()'), '432 Hz Meditation');
+    if (sampleCatalog || process.env.SONGWALKER_TEST_PACKAGED_CATALOG === '1') {
+        assert.equal(await evalJs('document.querySelector("#song-select option[value=\'432hz-meditation\']").textContent.trim()'), '432 Hz Meditation');
+    }
     assert.equal(await evalJs('document.querySelector(".preset-browser").hidden'), true);
     await evalJs(`(() => {
         const trigger = document.querySelector('#preset-btn');

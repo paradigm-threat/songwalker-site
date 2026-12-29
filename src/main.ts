@@ -262,6 +262,12 @@ async function main() {
     const presetLoader = new PresetLoader(import.meta.env.VITE_LIBRARY_URL);
     const preparation = new SongPresetPreparation(presetLoader);
     const showTab = mountWorkspaceTabs();
+    document.getElementById('song-midi-settings')?.addEventListener('click', () => {
+        showTab('settings');
+        const button = document.getElementById('song-midi-connect');
+        button?.scrollIntoView({ block: 'nearest' });
+        button?.focus({ preventScroll: true });
+    });
     const showSounds = mountTabs(document.querySelector('.sound-mode-tabs')!, 'sound-tab-', () =>
         document.dispatchEvent(new Event('workspacechange')));
 
@@ -844,7 +850,8 @@ async function main() {
         findTarget: (position) => {
             const beat = position ?? (player.isPlaying ? player.getCurrentBeat() : seek.valueAsNumber);
             const target = workspace.recordingTarget(beat);
-            return target ? { ...target, version: editor.getModel()!.getVersionId() } : undefined;
+            return target ? { ...target, version: editor.getModel()!.getVersionId(),
+                placementBeat: latestSong?.placements[target.placement]?.beat ?? beat } : undefined;
         },
         async start() {
             const beat = player.isPlaying ? player.getCurrentBeat() : seek.valueAsNumber;
@@ -863,8 +870,43 @@ async function main() {
         tempo: sourceTempo,
         keyPitch: workspace.trackerKeyPitch,
         stepInput: workspace.trackerMidiStep,
-        commit: (target, take, shared) => workspace.commitRecording(target, take, target.version, shared),
-        monitor: (pitch, velocity, on, target) => { if (on) previewMidi(pitch, velocity, target); },
+        mode: selected => {
+            if (selected !== 'audition' && document.querySelector<HTMLSelectElement>('#song-view')?.value !== 'tracker') {
+                const view = document.querySelector<HTMLSelectElement>('#song-view')!;
+                view.value = 'tracker';
+                view.dispatchEvent(new Event('change'));
+            }
+            workspace.trackerMidiMode(selected);
+        },
+        commit: (target, take, shared, curves) => workspace.commitRecording(target, take, target.version, shared, curves),
+        automate(parameter, value, target) {
+            const current = target ?? workspace.automationPlacement();
+            const index = current?.placement;
+            const placements = index === undefined ? [] : (latestSong?.placements ?? []).flatMap((_placement, id, all) => {
+                let ancestor: number | undefined = id;
+                while (ancestor !== undefined) {
+                    if (ancestor === index) return [id];
+                    ancestor = all[ancestor]?.parent;
+                }
+                return [];
+            });
+            player.setMidiParameter(placements, parameter, value);
+        },
+        resetAutomation: () => player.clearMidiParameters(),
+        monitor(pitch, velocity, on, target) {
+            if (!on) { player.releaseMidiNote(pitch); return; }
+            const instrument = workspace.recordingInstrument(target);
+            if (instrument?.preset_ref || instrument?.chip || instrument?.voice) {
+                previewMidi(pitch, velocity, target);
+                return;
+            }
+            try {
+                configureOutput();
+                player.midiNote(pitch, pitchName(pitch), velocity, JSON.stringify(instrument));
+            } catch (error) {
+                showStatusWarning(String(error));
+            }
+        },
         recording: workspace.setTrackerRecording,
         preview: workspace.showRecording,
     });

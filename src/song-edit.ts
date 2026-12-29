@@ -49,6 +49,8 @@ export type Instrument = {
     waveform: string;
     preset_ref?: string;
     partials?: number[]; brightness?: number; lowpass?: number; highpass?: number;
+    cutoff?: number; resonance?: number;
+    cutoff_envelope?: { attack: number; decay: number; sustain: number; release: number; depth: number };
     tremolo_rate?: number; tremolo_depth?: number;
     vibrato_depth?: number; filter_motion?: number;
     attack?: number; decay?: number; sustain?: number; release?: number; detune?: number; mixer?: number;
@@ -331,8 +333,13 @@ export function instrumentSource(instrument: Instrument): string {
     if (instrument.preset_ref) return 'loadPreset(' + JSON.stringify(instrument.preset_ref) + ')';
     const properties = ['type: ' + JSON.stringify(instrument.waveform)];
     if (instrument.partials) properties.push('partials: ' + JSON.stringify(instrument.partials));
+    if (instrument.cutoff_envelope) {
+        properties.push('cutoffEnvelope: { ' + Object.entries(instrument.cutoff_envelope)
+            .map(([name, value]) => name + ': ' + value).join(', ') + ' }');
+    }
     for (const [field, value] of Object.entries({
         brightness: instrument.brightness, lowpass: instrument.lowpass, highpass: instrument.highpass,
+        cutoff: instrument.cutoff, resonance: instrument.resonance,
         tremoloRate: instrument.tremolo_rate, tremoloDepth: instrument.tremolo_depth,
         vibratoDepth: instrument.vibrato_depth, filterMotion: instrument.filter_motion,
     })) if (value != null) properties.push(field + ': ' + beatText(value));

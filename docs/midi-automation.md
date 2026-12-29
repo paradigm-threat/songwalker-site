@@ -1,0 +1,41 @@
+# Mac MIDI and automation
+
+Use a browser with Web MIDI on the Mac. Use **MIDI** beside Record to open the device settings, then select **Connect MIDI** and choose your USB input. The SMK25 candidate is **SINCO SMK25-Master**. The controller preset determines which port, pad, or knob messages actually arrive.
+
+- **Audition** plays notes without editing the song. Built-in oscillators sound until you release them. Other instruments use their existing short preview.
+- **Step Entry** puts a chord at the Tracker cursor when you release the keys and advances once.
+- **Replace** advances through the selected positions in one Tracker column. Each chord replaces that position and retains its timing. Use **Make Unique** before MIDI edits that would change a shared phrase.
+- **Record** uses the existing transport, count-in, quantization and Sustain behavior. To record mapped controls with a take, enable **Record automation with the take**.
+
+Use **MIDI Learn** to bind pressure or a control to a parameter. A mapped pad can control automation only or play its note as well. Volume, Expression, Pitch Bend, Cutoff and Resonance have standard bindings. For Pitch Bend, choose the semitone range before recording. Pitch Bend affects held oscillator and pitched sample voices. Cutoff and Resonance work on sounding built-in voices.
+
+## Curves and note envelopes
+
+Record writes a curve to the selected occurrence. Open **Automation curves** in the song panel to view and edit its points, or expand the folded `track.automation` assignment in Code. Values are relative to the assignment in song beats. Volume and Expression range from 0 to 1, Pitch Bend uses semitones, and Cutoff and Resonance range from 0 to 127.
+
+```
+const lead = Oscillator({
+    type: "saw",
+    cutoff: 48,
+    resonance: 28,
+    cutoffEnvelope: { attack: 0.05, decay: 0.15, sustain: 0.2, release: 0.3, depth: 0.5 }
+});
+
+phrase() 4;
+track phrase() {
+    track.instrument = lead;
+    track.automation = {
+        cutoff: [[0, 48], [2, 76], [4, 48]],
+        pitchBend: [[0, 0], [1, 0], [1.25, 2], [2, 0]]
+    };
+    A4@3 4
+}
+```
+
+Each note starts its own cutoff envelope. The current channel value is multiplied by `1 + envelope` before conversion through the classic logarithmic cutoff sweep. The signed envelope returns to neutral on release. Set an initial cutoff from Songwalker code with `track.cutoff`; it can take a numeric constant or a Songwalker value. The arrangement curve can continue to change that cutoff while notes are held.
+
+## Build from source
+
+Check out matching Core, JS SDK, and web revisions from GitLab. Install Rust with the `wasm32-unknown-unknown` target, wasm-pack, and Node. From the SDK checkout run `npm ci --ignore-scripts` and `npm run build:with-core -- ../core`. The command generates the local runtime and builds the SDK.
+
+From the web checkout, install npm dependencies and set `SONGWALKER_JS_DIST` to the absolute path of that SDK's `dist` directory when running the dev server or build. The web build requires the MIDI-enabled runtime. Keep the generated WASM out of source commits.

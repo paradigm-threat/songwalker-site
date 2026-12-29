@@ -385,6 +385,7 @@
             </button>
             <button id="stop-btn" type="button"><svg aria-hidden="true"><use href="/editor-icons.svg#stop"></use></svg>Stop</button>
             <button id="song-record" type="button"><svg aria-hidden="true"><use href="/editor-icons.svg#record"></use></svg><span id="song-record-label">Record</span></button>
+            <button id="song-midi-settings" type="button" aria-label="MIDI settings">MIDI</button>
         </div>
         <div class="transport-sliders">
             <label class="song-seek-label">Position <input id="song-seek" type="range" min="0" max="1" value="0" step="0.25" disabled></label>
@@ -469,12 +470,47 @@
                     <option value="impulse">Impulse Tracker</option>
                 </select>
             </label>
-            <button id="song-midi-connect" type="button">Connect MIDI</button>
-            <label>MIDI input <select id="song-midi-input" disabled><option value="">Computer keys</option></select></label>
-            <span id="song-midi-status" role="status"></span>
-            <label><input type="checkbox" id="song-record-countin"> One-bar count-in</label>
-            <label><input type="checkbox" id="song-record-quantize"> Quantize recorded note starts</label>
         </div>
+        <section id="song-midi-panel" aria-labelledby="song-midi-heading">
+            <h2 id="song-midi-heading">MIDI</h2>
+            <div class="roll-tools">
+                <button id="song-midi-connect" type="button">Connect MIDI</button>
+                <label>MIDI input <select id="song-midi-input" disabled><option value="">Computer keys</option></select></label>
+                <label>MIDI mode
+                    <select id="song-midi-mode">
+                        <option value="audition">Audition</option>
+                        <option value="step">Step Entry</option>
+                        <option value="replace">Replace</option>
+                    </select>
+                </label>
+                <span id="song-midi-status" role="status"></span>
+                <details>
+                    <summary>MIDI Automation</summary>
+                    <label>Parameter
+                        <select id="song-midi-parameter">
+                            <option value="volume">Volume</option>
+                            <option value="expression">Expression</option>
+                            <option value="pitchBend">Pitch Bend</option>
+                            <option value="cutoff">Cutoff</option>
+                            <option value="resonance">Resonance</option>
+                        </select>
+                    </label>
+                    <label>Pad action
+                        <select id="song-midi-pad-action">
+                            <option value="automation">Automation only</option>
+                            <option value="both">Note + Automation</option>
+                        </select>
+                    </label>
+                    <label>Bend range <input id="song-midi-bend-range" type="number" min="1" max="96" value="2"> semitones</label>
+                    <button id="song-midi-learn" type="button" aria-pressed="false">MIDI Learn</button>
+                    <label><input type="checkbox" id="song-midi-write"> Record automation with the take</label>
+                    <ul id="song-midi-bindings" aria-label="Learned MIDI controls"></ul>
+                    <p id="song-midi-learn-status" role="status"></p>
+                </details>
+                <label><input type="checkbox" id="song-record-countin"> One-bar count-in</label>
+                <label><input type="checkbox" id="song-record-quantize"> Quantize recorded note starts</label>
+            </div>
+        </section>
         <div id="tracker-shortcuts" class="shortcut-reference"></div>
     </section>
     <div class="editor-wrapper" id="panel-editor" role="tabpanel" aria-labelledby="tab-editor">
@@ -493,6 +529,18 @@
                     <button id="song-add" type="button">Add note</button>
                     <button id="song-undo" type="button">Undo</button>
                 </div>
+                <details id="song-automation-lanes">
+                    <summary>Automation curves</summary>
+                    <label>Curve <select id="song-automation-curve"></select></label>
+                    <canvas id="song-automation-plot" aria-hidden="true" width="320" height="72"></canvas>
+                    <label>Point <select id="song-automation-point"></select></label>
+                    <form id="song-automation-edit">
+                        <label>Beat offset <input id="song-automation-beat" type="number" min="0" step="any" required></label>
+                        <label>Value <input id="song-automation-value" type="number" step="any" required></label>
+                        <button type="submit">Update point</button>
+                    </form>
+                    <p id="song-automation-status" role="status"></p>
+                </details>
                 <div id="song-advanced-visual" class="roll-tools editor-advanced" data-editor-advanced hidden>
                     <label>Track function <select id="song-track"><option value="*">All tracks</option></select></label>
                     <button id="song-new-phrase" type="button">Add track</button>

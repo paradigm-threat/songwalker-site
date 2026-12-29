@@ -133,6 +133,8 @@ export const instrumentFields = [
     { key: 'sustain', label: 'Sustain', value: 0.7, min: 0, max: 1 },
     { key: 'release', label: 'Release (s)', value: 0.3, min: 0, max: 120 },
     { key: 'detune', label: 'Detune (cents)', value: 0, min: -1200, max: 1200 },
+    { key: 'cutoff', label: 'Tracker cutoff', value: 127, min: 0, max: 127, advanced: true },
+    { key: 'resonance', label: 'Filter resonance', value: 0, min: 0, max: 127, advanced: true },
     { key: 'lowpass', label: 'Low-pass cutoff (Hz)', value: 20_000, min: 20, max: 20_000, advanced: true },
     { key: 'highpass', label: 'High-pass cutoff (Hz)', value: 20, min: 20, max: 20_000, advanced: true },
     { key: 'tremoloRate', label: 'Tremolo rate (Hz)', value: 1, min: 0.01, max: 20, advanced: true, config: 'tremolo_rate' },

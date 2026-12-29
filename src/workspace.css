@@ -482,3 +482,9 @@
 #song-sample-staged { inline-size: 100%; }
 #song-sample-error:empty { display: none; }
 #song-sample-error { color: var(--danger, #ffacb6); }
+
+#song-automation-lanes { margin-block: .35rem; min-inline-size: 0; }
+#song-automation-plot { display: block; inline-size: min(100%, 24rem); color: currentColor; }
+#song-automation-edit { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
+#song-automation-edit[hidden] { display: none; }
+#song-automation-edit input { width: 7rem; }

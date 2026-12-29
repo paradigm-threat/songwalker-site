@@ -12,6 +12,7 @@ import { configurationFoldDelimiters, inlineInstrumentFold, SoundSource } from '
 import { arrangeLanes } from '../src/arrangement.ts';
 import { playbackOptions, trackCalls } from '../src/track-playback.ts';
 import test from 'node:test';
+import { automationSource, midiSignal, simplifyCurve, targetValue } from '../src/midi-automation.ts';
 import {
     applyEdits, codeLocationAt, DEFAULT_SONG, displayBeat, displayNoteName, makeUnique, midiPitch, movePlacement, noteEdit, plottedNotes, removeNote, sourceOffsets, tuningForSamplePreview,
 } from '../src/song-edit.ts';
@@ -1246,4 +1247,32 @@ test('Rock Beat holds a steady sampled 4/4 backbeat at 60 BPM', async () => {
     assert.deepEqual(times('C2'), [0, 2, 4, 6, 8, 10, 12, 14]);
     assert.deepEqual(times('D2'), [1, 3, 5, 7, 9, 11, 13, 15]);
     assert.deepEqual(times('F#2'), Array.from({ length: 32 }, (_, i) => i * 0.5));
+});
+
+test('MIDI values retain channel, per-note pressure and full pitch bend', () => {
+    assert.deepEqual(midiSignal(Uint8Array.of(0xa2, 38, 127)), {
+        channel: 2, kind: 'poly', number: 38, value: 1,
+    });
+    assert.equal(targetValue(midiSignal(Uint8Array.of(0xe3, 127, 127)), 'pitchBend', 12), 12);
+    assert.equal(targetValue(midiSignal(Uint8Array.of(0xe3, 0, 64)), 'pitchBend', 12), 0);
+    assert.equal(targetValue(midiSignal(Uint8Array.of(0xe3, 0, 0)), 'pitchBend', 12), -12);
+    assert.equal(midiSignal(Uint8Array.of(0xb3, 64, 127)), undefined);
+    assert.deepEqual(simplifyCurve([[0, 0], [1, 1], [2, 2], [3, 0]], 0.001), [[0, 0], [2, 2], [3, 0]]);
+});
+
+test('automation source isolates the selected call and supports editing its curve', () => {
+    const original = 'part() 4; part() 4; track part() { C4@3 4 }';
+    const take = { cutoff: [[0, 24], [1, 72]] };
+    const inspect = text => {
+        const doc = new SongDocument(text);
+        try { return doc.inspection(); } finally { doc.free(); }
+    };
+    const saved = automationSource(original, inspect(original), 1, take, inspect);
+    const compiled = inspect(saved);
+    assert.equal(compiled.placements[0].track, 'part');
+    assert.notEqual(compiled.placements[1].track, 'part');
+    assert.deepEqual(compiled.score.events.filter(event => event.kind.TrackAutomation).map(event => event.time), [4]);
+    const revised = automationSource(saved, compiled, 1, { expression: [[0, 0.5]] }, inspect);
+    const curve = inspect(revised).score.events.find(event => event.kind.TrackAutomation).kind.TrackAutomation;
+    assert.deepEqual(curve.curves.map(lane => lane.parameter), ['cutoff', 'expression']);
 });
