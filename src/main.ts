@@ -875,6 +875,13 @@ async function main() {
         const offset = sourceOffsets(editor.getValue());
         const known = new Map(song?.instruments.filter(instrument => instrument.key.startsWith('const:'))
             .map(instrument => [instrument.name, instrument.config]));
+        for (const [index, event] of (song?.score.events ?? []).entries()) {
+            const id = song?.origins[index]?.instrument;
+            const named = id === undefined ? undefined : song?.instruments[id];
+            if (event.kind.Note && named && known.has(named.name) && !known.get(named.name)) {
+                known.set(named.name, event.kind.Note.instrument);
+            }
+        }
         const project: PreviewSound[] = [];
         for (const statement of song?.program.statements ?? []) {
             const declared = statement.ConstDecl;
@@ -899,10 +906,11 @@ async function main() {
                 section.append(...sounds.map(sound => new Option(sound.name, sound.id)));
                 return section;
             };
-            instrumentPicker.replaceChildren(new Option('Choose a sound', ''),
+            instrumentPicker.replaceChildren(
                 ...[project.length ? group('Song instruments', project) : undefined,
                     published.length ? group('Factory presets', published) : undefined].filter(item => item !== undefined));
-            instrumentPicker.value = next.some(sound => sound.id === key) ? key : '';
+            instrumentPicker.value = next.some(sound => sound.id === key) ? key
+                : next.find(sound => sound.config)?.id ?? next[0]?.id ?? '';
         }
         previewSounds = next;
         const current = selectedSound();
@@ -915,10 +923,21 @@ async function main() {
         instrumentPicker.disabled = !previewSounds.length;
         previewButton.disabled = !sound?.config;
         previewSource.disabled = !sound?.span;
-        if (sound && !sound.config) instrumentStatus.textContent = 'Update the Songwalker runtime to preview this definition.';
+        if (!previewSounds.length) instrumentStatus.textContent = 'There are no instruments to preview in this song.';
+        else if (sound && !sound.config) instrumentStatus.textContent = 'Update the Songwalker runtime to preview this definition.';
     }
 
-    instrumentPicker.onchange = () => { clearInstrumentPreview(); updatePreviewControls(); };
+    function unlockPreviewFromSelection(event: Event) {
+        if (!event.isTrusted || !selectedSound()?.config) return;
+        void auditionPlayer.unlock().then(() => configureOutput(auditionPlayer))
+            .catch(error => { instrumentStatus.textContent = String(error); });
+    }
+    instrumentPicker.addEventListener('pointerup', unlockPreviewFromSelection);
+    instrumentPicker.onchange = event => {
+        clearInstrumentPreview();
+        updatePreviewControls();
+        unlockPreviewFromSelection(event);
+    };
     previewSource.onclick = () => {
         const span = selectedSound()?.span;
         if (span) workspace.revealSource(span);
@@ -961,8 +980,7 @@ async function main() {
                 auditionPlayer.midiNote(pitch, pitchName(pitch), velocity, JSON.stringify(config), tuning);
                 await opening;
             } else {
-                const presets = await preparedPreview;
-                await opening;
+                const [presets] = await Promise.all([preparedPreview, opening]);
                 if (signal.aborted) return;
                 await auditionPlayer.playNote(pitchName(pitch), velocity, JSON.stringify(config), presets, tuning);
             }

@@ -649,6 +649,15 @@
                     </fieldset>
                 </details>
                 <section id="panel-instruments" class="instrument-view" aria-label="Instruments" hidden>
+                    <div class="instrument-preview-browser">
+                        <label for="song-preview-instrument">Preview instrument</label>
+                        <select id="song-preview-instrument" size="6" aria-describedby="song-preview-status"></select>
+                        <div class="sound-actions">
+                            <button id="song-preview-midi" type="button">Play preview note</button>
+                            <button id="song-preview-source" type="button">Go to instrument code</button>
+                        </div>
+                        <p id="song-preview-status" role="status"></p>
+                    </div>
                     <div class="sound-mode-tabs workspace-tabs" role="tablist" aria-label="Sounds workspace">
                         <button type="button" role="tab" id="sound-tab-instruments" aria-controls="sound-instruments" aria-selected="true">Project &amp; Presets</button>
                         <button type="button" role="tab" id="sound-tab-samples" aria-controls="sound-samples" aria-selected="false" tabindex="-1">Samples</button>
@@ -656,12 +665,6 @@
                     </div>
                     <div id="song-sound-panel" class="song-sound-panel">
                         <div id="sound-instruments" role="tabpanel" aria-labelledby="sound-tab-instruments">
-                            <div class="roll-tools">
-                                <label>Preview instrument <select id="song-preview-instrument"></select></label>
-                                <button id="song-preview-midi" type="button">Play preview note</button>
-                                <button id="song-preview-source" type="button">Go to instrument code</button>
-                            </div>
-                            <p id="song-preview-status" role="status"></p>
                         <section id="song-factory-bank" class="factory-bank" aria-labelledby="song-factory-heading" hidden>
                             <h2 id="song-factory-heading">Modern Essentials</h2>
                             <div class="roll-tools">

@@ -45,7 +45,8 @@ server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 const profile = await mkdtemp(join(tmpdir(), 'songwalker-browser-'));
 const chrome = spawn(process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
-    '--headless', '--mute-audio', '--autoplay-policy=no-user-gesture-required',
+    '--headless', '--mute-audio',
+    ...(process.env.SONGWALKER_INSTRUMENTS_ONLY === '1' ? [] : ['--autoplay-policy=no-user-gesture-required']),
     '--no-first-run', '--disable-background-networking', '--remote-debugging-port=0',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
     '--user-data-dir=' + profile, 'about:blank',
@@ -171,6 +172,63 @@ browserSuite: try {
           };`,
     });
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+    if (process.env.SONGWALKER_INSTRUMENTS_ONLY === '1') {
+        await send('Page.addScriptToEvaluateOnNewDocument', {
+            source: `const previewPort = { id: 'preview-fixture', name: 'MIDI preview test', state: 'connected', type: 'input' };
+                Object.defineProperty(navigator, 'requestMIDIAccess', { value: async () => ({ inputs: new Map([[previewPort.id, previewPort]]) }) });
+                window.previewMidi = bytes => previewPort.onmidimessage({ data: Uint8Array.from(bytes), timeStamp: performance.now() });`
+        });
+        await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?example=first-groove' });
+        await until(() => evalJs(`window.musicPlayAttached && document.querySelector('#save-btn').textContent === 'Download .swa'`),
+            'The packaged First Groove song did not open');
+        await evalJs(`document.querySelector('#song-midi-settings').click(); document.querySelector('#song-midi-connect').click();`);
+        await until(() => evalJs('document.querySelector("#song-midi-input").value === "preview-fixture"'),
+            'The test MIDI device did not connect');
+        await evalJs(`(() => {
+            document.querySelector('#tab-editor').click();
+            const view = document.querySelector('#song-view');
+            view.value = 'instruments'; view.dispatchEvent(new Event('change'));
+        })()`);
+        const pointFor = name => evalJs(`(() => {
+            const list = document.querySelector('#song-preview-instrument');
+            const option = [...list.options].find(item => item.textContent === ${JSON.stringify(name)});
+            const rect = option?.getBoundingClientRect();
+            const box = list.getBoundingClientRect();
+            return rect?.width && rect.top >= box.top && rect.bottom <= box.bottom ?
+                { x: rect.left + rect.width / 2, y: (rect.top + rect.bottom) / 2 } : null;
+        })()`);
+        const value = () => evalJs('document.querySelector("#song-preview-instrument").value');
+        const audition = async name => {
+            const previous = await evalJs('window.audioChunks.length');
+            await evalJs('window.previewMidi([0x90, 60, 89])');
+            await until(() => evalJs('window.audioChunks.length > ' + previous), name + ' did not render MIDI audio');
+            await evalJs('window.previewMidi([0x80, 60, 0])');
+        };
+        const bass = await until(() => pointFor('roundedBass'), 'roundedBass was not a visible row');
+        assert.ok(await pointFor('glassLead'), 'glassLead was not visible beside roundedBass');
+        await mouse('mousePressed', bass);
+        await mouse('mouseReleased', bass);
+        assert.equal(await value(), 'project:roundedBass');
+        await audition('roundedBass');
+        await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+        assert.equal(await value(), 'project:glassLead', 'The keyboard did not select the next named instrument');
+        await audition('glassLead');
+        await until(() => evalJs(`Boolean(document.querySelector('[aria-label="Edit roundedBass oscillator"]'))`),
+            'The code oscillator inspector is unavailable');
+        await evalJs(`document.querySelector('[aria-label="Edit roundedBass oscillator"]').click()`);
+        await until(() => evalJs('Boolean(document.querySelector("#panel-instruments .configuration-form"))'),
+            'The oscillator configuration did not open');
+        const bassInEditor = await until(() => pointFor('roundedBass'), 'Opening the oscillator editor hid the named instrument list');
+        await mouse('mousePressed', bassInEditor);
+        await mouse('mouseReleased', bassInEditor);
+        assert.equal(await value(), 'project:roundedBass', 'The open sound editor prevented switching the preview instrument');
+        await audition('roundedBass with an instrument editor open');
+        assert.equal(await evalJs('document.querySelector("#song-draft-status").textContent'), '');
+        assert.deepEqual(pageErrors, []);
+        console.log('Chrome selected roundedBass and glassLead in First Groove and auditioned both over simulated MIDI, including with the sound editor open.');
+        break browserSuite;
+    }
     if (process.env.SONGWALKER_ARRANGE_ONLY === '1') {
         await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?arrange-controls' });
         await until(() => evalJs('window.musicPlayAttached'), 'Arrange fixture did not initialize');

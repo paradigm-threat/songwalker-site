@@ -345,7 +345,7 @@
     outline: 2px solid var(--accent);
     outline-offset: -2px;
 }
-.configuration-active > :not(.configuration-layout) { display: none; }
+.configuration-active > :not(.configuration-layout, .instrument-preview-browser) { display: none; }
 .configuration-layout { min-inline-size: 0; }
 .configuration-layout.configuration-wide {
     display: grid;
@@ -552,3 +552,22 @@
 .arrange-clip { z-index: 1; }
 #song-shortcuts dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .4rem 1rem; }
 #song-shortcuts dd { margin: 0; }
+
+
+.instrument-preview-browser {
+    display: grid;
+    gap: .35rem;
+    min-inline-size: 0;
+    margin-block-end: .75rem;
+}
+#song-preview-instrument {
+    inline-size: 100%;
+    min-block-size: 10rem;
+    padding: .25rem;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+}
+#song-preview-instrument:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#song-preview-instrument option { min-block-size: 24px; padding: .2rem .4rem; }
+#song-preview-status:empty { display: none; }
