@@ -1,12 +1,12 @@
 {
-  "editor": "ab0de24a4608b170c2b0fc1fd0caa721ffc29f78",
-  "sdk": "5c31b102c7846061f0bffa9a29c32b7f22dc1e90",
+  "editor": "17e13b312b441dfa4d5410db822259b9db865f4d",
+  "sdk": "b3582e8b3b837e546810dc0b17473bb046256a04",
   "site": "songwalker-web",
   "archiveFormat": 1,
   "sampleEditor": 1,
   "restMigration": 1,
   "legacyRestPlayback": false,
-  "coreWasmSha256": "f78eb570eec3b3dc48173f5e9c2b1304b5d937e63cc00426694ea93436c0c06f",
+  "coreWasmSha256": "a0a67f8e434d3481d4edcb4ae005ec694fbe4f31a40bde1255c6b0d5ae50affc",
   "codeCursor": 1,
   "firstGrooveSha256": "43ca1c31b3af2f86a12a09563736694e78900f6024458d0a0506752601fa8601",
   "tvAdjacentFocus": 1,
@@ -14,7 +14,7 @@
   "sleepChoirSha256": "57303b0622860404e67883c0b520ecdb338cca7776eba736506b52a9e12292b0",
   "continuousTracker": true,
   "editorDensityControls": true,
-  "core": "49e924b3b014c27826612e705fe7aaa2ef273abd",
+  "core": "9ebbe713a05faa7c50492d322752ae64c3b46f93",
   "modernCatalog": "2196b3ace302abe5c429ac555b5251fc10ae6e7e",
   "modernEssentials": true,
   "pitchAndFilterModulation": true,
@@ -35,7 +35,7 @@
     "piano-ballad": "bd59ff7f284ab96d0e98141ff8f0dd267762f9ff8d579672d086cdc3f7dcbc53",
     "rock-beat": "8f0a8e3fb233affcefa4f645442a31d13e2fdf1c3826ee228fc2726e1da2a7a3",
     "sleep-choir": "57303b0622860404e67883c0b520ecdb338cca7776eba736506b52a9e12292b0",
-    "synth-waves": "2e557c68c40fbde91c6f842ae31216092f3eaf95a3bc5202fb455f6e824f2da0",
+    "synth-waves": "c32045b861be6b5a204a8aad41ebf46a90edfad3001516255ec9c5dd72a82197",
     "tidal-sleep": "5481f4a87f5aea4375ec1207534e6e11c6ecfb318e4b74fed76e8c4ea3ff5512"
   },
   "versionedExampleArchives": {
@@ -54,7 +54,9 @@
     "piano-ballad": "songs/piano-ballad-bd59ff7f284ab96d.swa",
     "rock-beat": "songs/rock-beat-8f0a8e3fb233affc.swa",
     "sleep-choir": "songs/sleep-choir-57303b0622860404.swa",
-    "synth-waves": "songs/synth-waves-2e557c68c40fbde9.swa",
+    "synth-waves": "songs/synth-waves-c32045b861be6b5a.swa",
     "tidal-sleep": "songs/tidal-sleep-5481f4a87f5aea43.swa"
-  }
+  },
+  "pitchedTrackCalls": true,
+  "trackEffects": true
 }
