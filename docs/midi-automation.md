@@ -46,3 +46,6 @@ From the web checkout, install npm dependencies and set `SONGWALKER_JS_DIST` to 
 In the Editor, choose **Instruments** from the left panel’s **View** picker. The **Preview instrument** list shows named instruments from the song, including unused definitions, and available factory presets. Click a name or use the arrow keys to select it. The list stays available while you edit another instrument’s settings. Select a sound and play the MIDI controller, or use **Play preview note**. **Go to instrument code** opens the selected definition. **Samples** and **Effects** are in the same view.
 
 Opening Instruments during a take routes MIDI to preview and keeps the take running. Switch back to a song view to resume capture at the current position. Captured notes appear in Code immediately and get their final length on release. Manual song edits pause until Stop. One Undo removes the entire take. Shared phrases still require **Make Unique** or explicit confirmation before editing every occurrence.
+
+
+The bottom **MIDI** line shows the selected input, the most recent note or controller message, and the event count. Events from another connected port are marked **unselected**. Timing clock and active sensing count as traffic while leaving the last note or controller message visible.

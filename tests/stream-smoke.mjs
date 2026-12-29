@@ -371,10 +371,18 @@ browserSuite: try {
         await send('Page.addScriptToEvaluateOnNewDocument', {
             source: `localStorage.setItem(${storageKey}, ${JSON.stringify(fixture)});
                 const port = {id: "usb-fixture", name: "SINCO SMK25-Master", state: "connected", type: "input"};
-                Object.defineProperty(navigator, "requestMIDIAccess", {
-                    value: async () => ({inputs: new Map([[port.id, port]])})
+                const other = {id: "other-fixture", name: "Second MIDI input", state: "connected", type: "input"};
+                const access = { inputs: new Map([[port.id, port], [other.id, other]]) };
+                Object.defineProperty(navigator, "requestMIDIAccess", { value: async () => access });
+                window.testMidi = (data, unselected = false) => (unselected ? other : port).onmidimessage({
+                    data: Uint8Array.from(data), timeStamp: performance.now()
                 });
-                window.testMidi = data => port.onmidimessage({ data: Uint8Array.from(data), timeStamp: performance.now() });`
+                window.disconnectMidi = () => {
+                    for (const device of [port, other]) {
+                        device.state = 'disconnected';
+                        access.onstatechange({port: device});
+                    }
+                };`
         });
         await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?midi-automation' });
         await until(() => evalJs('window.musicPlayAttached'), 'MIDI fixture failed to initialize');
@@ -395,6 +403,20 @@ browserSuite: try {
         assert.equal(await evalJs('document.activeElement.id'), 'song-midi-connect');
         await evalJs(`document.querySelector('#song-midi-connect').click()`);
         await until(() => evalJs('document.querySelector("#song-midi-input").value === "usb-fixture"'), 'SMK25 Master was not selected');
+        const midiActivity = () => evalJs('document.querySelector("#song-midi-activity").textContent');
+        assert.match(await evalJs('document.querySelector("#song-midi-connection").textContent'), /Listening on SINCO SMK25-Master/);
+        const silent = await evalJs('window.audioChunks.length');
+        await evalJs('window.testMidi([0x92, 60, 95], true); window.testMidi([0xf8]);');
+        await until(async () => (await midiActivity()).includes('2 events'), 'MIDI activity did not count note and clock events');
+        assert.match(await midiActivity(), /Second MIDI input \(unselected\) · Ch 3 · Note on C4 · Velocity 95/);
+        assert.equal(await evalJs('window.audioChunks.length'), silent, 'MIDI from an unselected input reached playback');
+        assert.equal(await evalJs(`localStorage.getItem(${storageKey})`), fixture);
+        await evalJs('window.testMidi([0x91, 64, 0]);');
+        await until(async () => (await midiActivity()).includes('Ch 2 · Note off E4 · Velocity 0'),
+            'Velocity zero was not reported as Note off');
+        await evalJs('window.testMidi([0xb2, 42, 55]);');
+        await until(async () => (await midiActivity()).includes('Ch 3 · CC 42 · 55'), 'MIDI CC was not reported');
+
         await evalJs(`var picker = document.querySelector('#song-midi-mode');
             picker.value = 'step'; picker.dispatchEvent(new Event('change'));
             document.querySelector('#tab-editor').click();`);
@@ -508,6 +530,10 @@ browserSuite: try {
         await evalJs('document.querySelector("#stop-btn").click(); document.querySelector("#song-undo").click();');
         assert.equal(await persistedSource(), automated, 'One Undo did not remove the entire take');
         assert.deepEqual(pageErrors, []);
+        await evalJs('window.disconnectMidi()');
+        await until(() => evalJs('document.querySelector("#song-midi-connection").textContent.includes("No MIDI devices connected")'),
+            'MIDI status did not report disconnected devices');
+        assert.equal(await midiActivity(), '');
         console.log('Chrome verified MIDI Step, Replace, automation, unused-instrument preview and one live take across view changes.');
         break browserSuite;
     }

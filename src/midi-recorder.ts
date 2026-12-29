@@ -1,4 +1,5 @@
 import { recordedNoteStart, type RecordingTarget, type TimedNote } from './song-recording-edit';
+import { mountMidiMonitor } from './midi-monitor';
 import { midiSignal, parameters, simplifyCurve, standardParameter, targetValue, type Curves, type Parameter, type Signal } from './midi-automation';
 
 type Target = RecordingTarget & { version: number; placementBeat: number };
@@ -38,6 +39,8 @@ export function mountMidiRecorder(host: Host) {
     const connect = document.querySelector<HTMLButtonElement>('#song-midi-connect')!;
     const input = document.querySelector<HTMLSelectElement>('#song-midi-input')!;
     const midiStatus = document.getElementById('song-midi-status')!;
+    const midiMonitor = mountMidiMonitor(document.getElementById('song-midi-connection')!,
+        document.getElementById('song-midi-activity')!);
     const countIn = document.querySelector<HTMLInputElement>('#song-record-countin')!;
     const quantize = document.querySelector<HTMLButtonElement>('#song-record-quantize')!;
     const quantizeState = quantize.querySelector('[data-quantize-state]')!;
@@ -444,6 +447,13 @@ export function mountMidiRecorder(host: Host) {
         draw();
     };
 
+    function updateMonitorConnection() {
+        const port = access?.inputs.get(input.value);
+        const message = port?.state === 'connected' ? 'Listening on ' + (port.name || 'MIDI input') + '.'
+            : input.disabled ? 'No MIDI devices connected.' : 'Computer keys only. Select a MIDI input in Settings.';
+        midiMonitor.reset(message);
+    }
+
     function refreshInputs() {
         const selected = input.value;
         const ports = [...(access?.inputs.values() ?? [])].filter(port => port.state === 'connected');
@@ -452,9 +462,13 @@ export function mountMidiRecorder(host: Host) {
             (ports.find(port => port.name?.includes('SMK25-Master')) ?? ports[0])?.id ?? '';
         showBindings();
         input.disabled = !ports.length;
+        updateMonitorConnection();
         for (const port of access?.inputs.values() ?? []) {
             port.onmidimessage = event => {
-                if (port.id !== input.value || !event.data || event.data.length < 2) return;
+                if (port.state !== 'connected' || !event.data?.length) return;
+                const selected = port.id === input.value;
+                midiMonitor.receive(port.name || 'MIDI input', event.data, selected);
+                if (!selected || event.data.length < 2) return;
                 const [command, pitch, velocity] = event.data;
                 const channel = command & 15;
                 const group = port.id + ':' + channel;
@@ -495,8 +509,10 @@ export function mountMidiRecorder(host: Host) {
     connect.onclick = async () => {
         if (!navigator.requestMIDIAccess) {
             midiStatus.textContent = 'MIDI devices are unavailable in this browser. Use the computer note keys.';
+            midiMonitor.reset('MIDI devices are unavailable in this browser.');
             return;
         }
+        midiMonitor.reset('Waiting for MIDI permission.');
         try {
             access = await navigator.requestMIDIAccess({ sysex: false });
             access.onstatechange = ({ port }) => {
@@ -509,9 +525,15 @@ export function mountMidiRecorder(host: Host) {
             refreshInputs();
         } catch {
             midiStatus.textContent = 'MIDI access was denied. Computer note keys remain available.';
+            midiMonitor.reset('MIDI access denied. Allow access in your browser and reconnect.');
         }
     };
-    input.onchange = () => { if (active || pending) finish(); clearInput(); showBindings(); };
+    input.onchange = () => {
+        if (active || pending) finish();
+        clearInput();
+        showBindings();
+        updateMonitorConnection();
+    };
 
     window.addEventListener('keydown', event => {
         if ((active || pending) && (event.metaKey || event.ctrlKey) && ['z', 'y'].includes(event.key.toLowerCase())) {
