@@ -1,5 +1,5 @@
 {
-  "editor": "512cf906fe3685aa8796f9a274b8b04d0d73eadd",
+  "editor": "ab0de24a4608b170c2b0fc1fd0caa721ffc29f78",
   "sdk": "5c31b102c7846061f0bffa9a29c32b7f22dc1e90",
   "site": "songwalker-web",
   "archiveFormat": 1,
@@ -21,7 +21,7 @@
   "offlineExampleCount": 17,
   "exampleArchives": {
     "432hz-meditation": "900ec37bf6dc655003c9f4d6f924777684f54b120e3d59322c6b81a7b4a931d6",
-    "additive-keys": "5563464dabc0b3851fd78380818743a61c2be8caf255e1790fda631bcd2988b7",
+    "additive-keys": "9eee20f0dc17a6c9fbc64c511b885c0bb3e4c8006c288183f98cc6921635454f",
     "ambient-drift": "7da7d76af22139b16ca9fed324e41a30b4fb983c2032be9d958c2acd85a07c31",
     "chiptune-march": "28a397d4569a296ea8df17344cf507a5749b1307cf537b0b372f05b31d2c0398",
     "composite-demo": "8208367cbe2cc6e28c2f7a490b83e599d9671f1891c883c7b5a963d39e18f3fa",
@@ -35,12 +35,12 @@
     "piano-ballad": "bd59ff7f284ab96d0e98141ff8f0dd267762f9ff8d579672d086cdc3f7dcbc53",
     "rock-beat": "8f0a8e3fb233affcefa4f645442a31d13e2fdf1c3826ee228fc2726e1da2a7a3",
     "sleep-choir": "57303b0622860404e67883c0b520ecdb338cca7776eba736506b52a9e12292b0",
-    "synth-waves": "866aef22de2c6291968b5ac2182678d2e9a75ee17a52d090ad930b53e471ea92",
+    "synth-waves": "2e557c68c40fbde91c6f842ae31216092f3eaf95a3bc5202fb455f6e824f2da0",
     "tidal-sleep": "5481f4a87f5aea4375ec1207534e6e11c6ecfb318e4b74fed76e8c4ea3ff5512"
   },
   "versionedExampleArchives": {
     "432hz-meditation": "songs/432hz-meditation-900ec37bf6dc6550.swa",
-    "additive-keys": "songs/additive-keys-5563464dabc0b385.swa",
+    "additive-keys": "songs/additive-keys-9eee20f0dc17a6c9.swa",
     "ambient-drift": "songs/ambient-drift-7da7d76af22139b1.swa",
     "chiptune-march": "songs/chiptune-march-28a397d4569a296e.swa",
     "composite-demo": "songs/composite-demo-8208367cbe2cc6e2.swa",
@@ -54,7 +54,7 @@
     "piano-ballad": "songs/piano-ballad-bd59ff7f284ab96d.swa",
     "rock-beat": "songs/rock-beat-8f0a8e3fb233affc.swa",
     "sleep-choir": "songs/sleep-choir-57303b0622860404.swa",
-    "synth-waves": "songs/synth-waves-866aef22de2c6291.swa",
+    "synth-waves": "songs/synth-waves-2e557c68c40fbde9.swa",
     "tidal-sleep": "songs/tidal-sleep-5481f4a87f5aea43.swa"
   }
 }
