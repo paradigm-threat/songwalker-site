@@ -7,6 +7,7 @@ type Session = { site: SoundConfiguration; source: SoundSource; text: string; li
 type Host = {
     current: () => { source: SoundSource; libraries?: SampleLibrary[] } | undefined;
     showTab: (id: string) => void;
+    showInstruments: () => void;
     narrow: () => boolean;
     soundChanged: () => void;
     restoreLayout: () => void;
@@ -84,6 +85,14 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
     function refreshLayout() {
         if (!session) return;
         const narrow = host.narrow();
+        if (session.panel.id === 'panel-instruments') {
+            if (narrow && code.contains(document.activeElement)) title.focus();
+            code.hidden = narrow;
+            element('song-workspace').classList.toggle('single-panel', narrow);
+            element('song-code-toggle').hidden = true;
+            if (!narrow) requestAnimationFrame(() => editor.layout());
+            return;
+        }
         if (narrow) {
             if (code.contains(document.activeElement)) title.focus();
             original.after(code);
@@ -113,8 +122,8 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
         body.inert = false;
         apply.disabled = false;
         active.panel.classList.remove('configuration-active');
-        original.after(code);
-        instrumentHome.after(instrument);
+        if (original.nextSibling !== code) original.after(code);
+        if (instrumentHome.nextSibling !== instrument) instrumentHome.after(instrument);
         shell.remove();
         host.soundChanged();
         if (restore) host.showSource(Math.min(active.site.start, model.getValueLength()));
@@ -127,7 +136,7 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
         close(true);
     };
     function onWorkspaceChange() {
-        if (session?.panel.hidden) close(false);
+        if (session?.panel.closest('[hidden]')) close(false);
     }
     document.addEventListener('workspacechange', onWorkspaceChange);
 
@@ -141,6 +150,7 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
         }
         const sounds = site.kind === 'oscillator' || site.kind === 'kit';
         const tab = sounds || site.kind === 'voice' || site.kind === 'chip' ? 'instruments' : 'library';
+        if (tab === 'instruments') host.showInstruments();
         const panel = element('panel-' + tab);
         const active = { site, source: current.source, text: model.getValue(), libraries: current.libraries ?? [], panel };
         session = active;
@@ -149,7 +159,7 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
         body.replaceChildren();
         panel.classList.add('configuration-active');
         panel.append(shell);
-        host.showTab(tab);
+        if (tab !== 'instruments') host.showTab(tab);
         if (sounds) {
             body.append(instrument);
             host.soundChanged();

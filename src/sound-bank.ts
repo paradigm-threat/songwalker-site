@@ -40,6 +40,7 @@ export async function factoryArchiveAssets(library: SampleLibrary) {
 export function mountSoundBank(
     bank: SoundBank,
     host: {
+        select?: (name: string) => void;
         preview: (library: SampleLibrary, name: string, signal: AbortSignal) => Promise<string>;
         apply: (library: SampleLibrary, name: string) => Promise<boolean>;
         mix: (values: Partial<Record<EffectKey, number>>) => boolean;
@@ -70,8 +71,8 @@ export function mountSoundBank(
         if (visible.some(preset => preset.name === previous)) picker.value = previous;
         renderDescription();
     }
-    family.onchange = list;
-    picker.onchange = renderDescription;
+    family.onchange = () => { list(); host.select?.(picker.value); };
+    picker.onchange = () => { renderDescription(); host.select?.(picker.value); };
     preview.onclick = async () => {
         pending?.abort();
         const request = new AbortController();

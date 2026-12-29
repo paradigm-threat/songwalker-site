@@ -345,7 +345,7 @@
     outline: 2px solid var(--accent);
     outline-offset: -2px;
 }
-.workspace-panel.configuration-active > :not(.configuration-layout) { display: none; }
+.configuration-active > :not(.configuration-layout) { display: none; }
 .configuration-layout { min-inline-size: 0; }
 .configuration-layout.configuration-wide {
     display: grid;
@@ -488,3 +488,6 @@
 #song-automation-edit { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
 #song-automation-edit[hidden] { display: none; }
 #song-automation-edit input { width: 7rem; }
+
+.instrument-view { min-inline-size: 0; }
+.instrument-view select { max-inline-size: 100%; }

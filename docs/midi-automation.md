@@ -39,3 +39,10 @@ Each note starts its own cutoff envelope. The current channel value is multiplie
 Check out matching Core, JS SDK, and web revisions from GitLab. Install Rust with the `wasm32-unknown-unknown` target, wasm-pack, and Node. From the SDK checkout run `npm ci --ignore-scripts` and `npm run build:with-core -- ../core`. The command generates the local runtime and builds the SDK.
 
 From the web checkout, install npm dependencies and set `SONGWALKER_JS_DIST` to the absolute path of that SDK's `dist` directory when running the dev server or build. The web build requires the MIDI-enabled runtime. Keep the generated WASM out of source commits.
+
+
+### Preview instruments while recording
+
+In the Editor, choose **Instruments** from the left panel’s **View** picker. **Project & Presets** lists named instruments from the song, including unused definitions, and available factory presets. Select a sound and play the MIDI controller, or use **Play preview note**. **Go to instrument code** opens the selected definition. **Samples** and **Effects** are in the same view.
+
+Opening Instruments during a take routes MIDI to preview and keeps the take running. Switch back to a song view to resume capture at the current position. Captured notes appear in Code immediately and get their final length on release. Manual song edits pause until Stop. One Undo removes the entire take. Shared phrases still require **Make Unique** or explicit confirmation before editing every occurrence.

@@ -7,6 +7,13 @@ type Binding = { port: string; channel: number; kind: Signal['kind']; number: nu
 type Host = {
     findTarget: (beat?: number) => Target | undefined;
     start: () => Promise<void>;
+    beginTake: (target: Target, version: number) => boolean;
+    updateTake: (target: Target, notes: TimedNote[], curves: Curves) => boolean;
+    endTake: (keep: boolean) => number | undefined;
+    auditionVisible: () => boolean;
+    auditionNote: (pitch: number, velocity: number, on: boolean) => void;
+    auditionControl: (parameter: Parameter, value: number) => void;
+    clearAudition: () => void;
     position: (timestamp: number) => number;
     tempo: () => number;
     commit: (target: Target, take: TimedNote[], shared: boolean, curves: Curves) => boolean;
@@ -74,6 +81,7 @@ export function mountMidiRecorder(host: Host) {
     let clickAudio: AudioContext | undefined;
     let target: Target | undefined;
     let active = false;
+    let audition = false;
     let pending = false;
     let generation = 0;
     let take: TimedNote[] = [];
@@ -88,6 +96,7 @@ export function mountMidiRecorder(host: Host) {
 
     function updateButton() {
         recordLabel.textContent = active ? 'Finish recording' : pending ? 'Cancel count-in' : 'Record';
+        record.disabled = audition && !active && !pending;
         record.toggleAttribute('data-recording', Boolean(active || pending));
         host.recording(active || pending);
         apply.hidden = discard.hidden = destination.hidden = active || pending || !hasTake();
@@ -130,7 +139,7 @@ export function mountMidiRecorder(host: Host) {
     }
 
     function captureControl(port: string, signal: Signal, at: number) {
-        if (learning) {
+        if (learning && !audition) {
             const pad = signal.kind === 'poly' ? signal.number : signal.kind === 'pressure' &&
                 learnPad?.channel === signal.channel ? learnPad.pitch : undefined;
             const binding: Binding = { port, channel: signal.channel, kind: signal.kind, number: signal.number,
@@ -148,6 +157,10 @@ export function mountMidiRecorder(host: Host) {
             !down.has(port + ':' + signal.channel + ':' + binding.pad)) return;
         const range = Math.max(1, Math.min(96, bendRange.valueAsNumber || 2));
         const value = targetValue(signal, destination, range);
+        if (audition) {
+            host.auditionControl(destination, value);
+            return;
+        }
         host.automate(destination, value, target);
         if (!active || !target || !write.checked || at < startedAt) return;
         const beat = Math.round((host.position(at) - target.placementBeat) * 1e6) / 1e6;
@@ -173,18 +186,18 @@ export function mountMidiRecorder(host: Host) {
     }
 
     function clearInput() {
-        for (const pitch of new Set(monitored.values())) host.monitor(pitch, 0, false);
+        for (const pitch of new Set(monitored.values())) monitor(pitch, 0, false);
         monitored.clear();
         sustainedMonitorKeys.clear();
         sustain.clear();
         down.clear();
-        host.mode(modeValue() === 'replace' ? 'audition' : modeValue());
+        if (!audition) host.mode(modeValue() === 'replace' ? 'audition' : modeValue());
         if (modeValue() === 'replace') mode.value = 'audition';
         host.resetAutomation();
         setLearn(false);
     }
 
-    mode.onchange = () => host.mode(modeValue());
+    mode.onchange = () => { if (!audition && !active && !pending) host.mode(modeValue()); };
     learn.onclick = () => {
         if (!input.value) { learnStatus.textContent = 'Connect and select a MIDI input first.'; return; }
         setLearn(!learning);
@@ -192,7 +205,9 @@ export function mountMidiRecorder(host: Host) {
 
     function draw() {
         const incoming = [...held.values()].flatMap(items => items.map(item => item.note));
-        host.preview(target, [...take, ...incoming]);
+        const notes = [...take, ...incoming];
+        const written = active && target && host.updateTake(target, notes, {});
+        host.preview(target, written ? [] : notes);
     }
     function release(item: Held, at: number) {
         const length = Math.max(.01, at - item.note.beat);
@@ -210,15 +225,40 @@ export function mountMidiRecorder(host: Host) {
         return beat;
     }
 
+    function monitor(pitch: number, velocity: number, on: boolean) {
+        if (audition) host.auditionNote(pitch, velocity, on);
+        else host.monitor(pitch, velocity, on, target);
+    }
+
+    function setAudition() {
+        const next = host.auditionVisible();
+        if (next === audition) return;
+        if (active && next) {
+            flush(currentBeat(performance.now()));
+            draw();
+        }
+        for (const pitch of new Set(monitored.values())) monitor(pitch, 0, false);
+        monitored.clear();
+        sustainedMonitorKeys.clear();
+        sustain.clear();
+        down.clear();
+        keyboard.clear();
+        host.clearAudition();
+        host.resetAutomation();
+        audition = next;
+        updateButton();
+    }
+    document.addEventListener('workspacechange', setAudition);
+
     function noteOn(key: string, group: string, pitch: number, velocity: number, timestamp: number) {
-        if (target?.voice !== undefined) {
+        if (!audition && target?.voice !== undefined) {
             if (group === 'computer') pitch = target.voice;
             else if (pitch !== target.voice) return;
         }
         sustainedMonitorKeys.delete(key);
         monitored.set(key, pitch);
-        host.monitor(pitch, velocity, true, target);
-        if (!active || timestamp < startedAt) return;
+        monitor(pitch, velocity, true);
+        if (audition || !active || timestamp < startedAt) return;
         const time = currentBeat(timestamp);
         const beat = recordedNoteStart(time, startBeat, quantizeOn);
         const items = held.get(key) ?? [];
@@ -233,13 +273,13 @@ export function mountMidiRecorder(host: Host) {
             sustainedMonitorKeys.add(key);
         } else if (played !== undefined) {
             monitored.delete(key);
-            if (![...monitored.values()].includes(played)) host.monitor(played, 0, false);
+            if (![...monitored.values()].includes(played)) monitor(played, 0, false);
         }
-        if (!active) return;
-        const beat = currentBeat(timestamp);
+        if (audition || !active) return;
         const items = held.get(key);
         const note = items?.find(item => !item.released);
         if (!note || !items) return;
+        const beat = currentBeat(timestamp);
         if (sustain.has(note.group)) note.released = true;
         else {
             release(note, beat);
@@ -257,9 +297,9 @@ export function mountMidiRecorder(host: Host) {
             sustainedMonitorKeys.delete(key);
             const pitch = monitored.get(key);
             monitored.delete(key);
-            if (pitch !== undefined && ![...monitored.values()].includes(pitch)) host.monitor(pitch, 0, false);
+            if (pitch !== undefined && ![...monitored.values()].includes(pitch)) monitor(pitch, 0, false);
         }
-        if (!active) return;
+        if (audition || !active) return;
         const beat = currentBeat(at);
         for (const [key, items] of held) {
             const remaining = items.filter(item => {
@@ -277,20 +317,26 @@ export function mountMidiRecorder(host: Host) {
         generation++;
         pending = false;
         if (!active) {
+            if (!hasTake()) target = undefined;
             updateButton();
             return;
         }
         const beat = Math.max(lastBeat, host.position(endedAt));
         flush(beat);
         active = false;
-        for (const pitch of new Set(monitored.values())) host.monitor(pitch, 0, false);
-        monitored.clear();
-        sustainedMonitorKeys.clear();
-        keyboard.clear();
+        if (!audition) {
+            for (const pitch of new Set(monitored.values())) monitor(pitch, 0, false);
+            monitored.clear();
+            sustainedMonitorKeys.clear();
+            keyboard.clear();
+        }
         host.resetAutomation();
         const count = take.length;
         const curves = curveCount();
-        if (commit && target && hasTake() && host.commit(target, take, false, compactCurves())) {
+        const saved = Boolean(commit && target && hasTake() && host.updateTake(target, take, compactCurves()));
+        const version = host.endTake(saved);
+        if (!saved && target && version !== undefined) target = { ...target, version };
+        if (saved) {
             take = [];
             automation = {};
             target = undefined;
@@ -303,6 +349,7 @@ export function mountMidiRecorder(host: Host) {
     }
 
     async function start() {
+        if (audition) return;
         if (hasTake()) {
             status.textContent = 'Apply or discard the current recording first.';
             return;
@@ -333,6 +380,7 @@ export function mountMidiRecorder(host: Host) {
             status.textContent = 'Preparing recording…';
             await host.start();
             if (request !== generation) return;
+            if (!host.beginTake(target, target.version)) throw Error('The recording target changed before the take started.');
             lastBeat = -1;
             startedAt = performance.now();
             startBeat = host.position(startedAt);
@@ -417,6 +465,11 @@ export function mountMidiRecorder(host: Host) {
                     if (event.data.length < 3) return;
                     const on = type === 144 && velocity > 0;
                     if (on) down.add(key); else down.delete(key);
+                    if (audition) {
+                        if (on) noteOn(key, group, pitch, velocity, at);
+                        else noteOff(key, pitch, at);
+                        return;
+                    }
                     if (learning) {
                         if (on) learnPad = { channel, pitch };
                         return;
@@ -448,7 +501,7 @@ export function mountMidiRecorder(host: Host) {
             access = await navigator.requestMIDIAccess({ sysex: false });
             access.onstatechange = ({ port }) => {
                 if (port?.id === input.value && port.state === 'disconnected') {
-                    finish(false);
+                    finish();
                     clearInput();
                 }
                 refreshInputs();
@@ -458,10 +511,15 @@ export function mountMidiRecorder(host: Host) {
             midiStatus.textContent = 'MIDI access was denied. Computer note keys remain available.';
         }
     };
-    input.onchange = () => { if (active || pending) finish(false); clearInput(); showBindings(); };
+    input.onchange = () => { if (active || pending) finish(); clearInput(); showBindings(); };
 
     window.addEventListener('keydown', event => {
-        if (!active || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+        if ((active || pending) && (event.metaKey || event.ctrlKey) && ['z', 'y'].includes(event.key.toLowerCase())) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            return;
+        }
+        if ((!active && !audition) || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
         const element = event.target as HTMLElement | null;
         if (element?.closest('textarea, input, select, [contenteditable], .monaco-editor, [role="dialog"]')) return;
         const pitch = host.keyPitch(event.code);
@@ -480,6 +538,7 @@ export function mountMidiRecorder(host: Host) {
     window.addEventListener('blur', () => {
         for (const [code, pitch] of keyboard) noteOff('computer:' + code, pitch, performance.now());
         keyboard.clear();
+        if (audition || active || pending) return;
         if (modeValue() === 'replace') {
             mode.value = 'audition';
             host.mode('audition');

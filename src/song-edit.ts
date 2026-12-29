@@ -82,7 +82,7 @@ export type Inspection = {
     libraries?: SampleLibrary[];
     origins: Origin[];
     placements: Placement[];
-    instruments: Array<{ key: string; name: string; hits?: Record<string, KitAlias> }>;
+    instruments: Array<{ key: string; name: string; config?: Instrument; hits?: Record<string, KitAlias> }>;
 };
 export type PlottedNote = Note & {
     index: number; time: number; track: string; origin: Origin;
