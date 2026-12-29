@@ -387,7 +387,9 @@ browserSuite: try {
         await send('Page.reload', {});
         await until(() => evalJs('window.musicPlayAttached && window.workspaceNavigation !== ' + firstNavigation +
             ' && ' + toggle + '.getAttribute("aria-expanded") === "false"'), 'Hidden strip setting did not survive reload');
-        await evalJs(toggle + '.click(); document.querySelector("#song-visualizer-open").click(); document.querySelector("#play-btn").click();');
+        const showVisualizer = '(() => { const view = document.querySelector("#song-view"); view.value = "visualizer"; ' +
+            'view.dispatchEvent(new Event("change")); })();';
+        await evalJs(toggle + '.click(); ' + showVisualizer + ' document.querySelector("#play-btn").click();');
         await until(() => evalJs('window.audioChunks.length > 0'), 'The synthetic SPC did not play');
         await until(() => evalJs(`(() => {
             const levels = [...document.querySelectorAll('#panel-visualizer meter')];
@@ -416,7 +418,7 @@ browserSuite: try {
         assert.equal(await evalJs(strip + '.scrollWidth <= ' + strip + '.clientWidth + 1'), true);
         await evalJs('document.querySelector("#tab-settings").click()');
         assert.equal(await evalJs(strip + '.hidden'), true, 'The strip remained visible in Settings');
-        await evalJs(`document.querySelector('#song-visualizer-open').click()`);
+        await evalJs(showVisualizer);
         await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
         assert.equal(await evalJs(`document.querySelector('#panel-visualizer').scrollWidth <= document.querySelector('#panel-visualizer').clientWidth + 1`), true);
         await evalJs(`document.querySelector('#panel-visualizer button').click()`);
@@ -576,6 +578,33 @@ browserSuite: try {
         const saved = () => evalJs(`localStorage.getItem(${storageKey})`);
         await command('Show Arrange');
         await until(() => evalJs('!document.querySelector("#song-arrange").hidden'), 'Arrange did not open');
+        await setBeat(3);
+        const playChoices = 'document.querySelector("#song-play-options")';
+        const playTrigger = playChoices + '.querySelector("summary")';
+        await evalJs(playTrigger + '.focus()');
+        await key(' ', 'Space', 32);
+        assert.equal(await evalJs(playChoices + '.open'), true);
+        assert.equal(await evalJs('document.querySelector(".play-split > #play-btn")?.id'), 'play-btn');
+        assert.equal(await evalJs('document.querySelector("#song-visualizer-open")'), null);
+        await key('Tab', 'Tab', 9);
+        assert.equal(await evalJs('document.activeElement.id'), 'song-play-start');
+        await key('Escape', 'Escape', 27);
+        assert.equal(await evalJs(playChoices + '.open'), false);
+        assert.equal(await evalJs(playTrigger + ' === document.activeElement'), true);
+        await key(' ', 'Space', 32);
+        await key('Tab', 'Tab', 9);
+        await key('Tab', 'Tab', 9);
+        assert.equal(await evalJs('document.activeElement.id'), 'song-play-from');
+        await key(' ', 'Space', 32);
+        await until(() => evalJs('document.querySelector("#song-play-label").textContent === "Pause" && ' +
+            'document.querySelector("#song-seek").valueAsNumber >= 2'), 'Play from here did not start at the Arrange cursor');
+        assert.equal(await evalJs(playChoices + '.open'), false);
+        await key(' ', 'Space', 32);
+        await key('Tab', 'Tab', 9);
+        assert.equal(await evalJs('document.activeElement.id'), 'song-play-start');
+        await key(' ', 'Space', 32);
+        await until(() => evalJs('document.querySelector("#song-seek").valueAsNumber < 1'), 'Play from beginning did not reset playback');
+        await command('Stop');
         await setBeat(9);
         assert.equal(await saved(), arrangedSong, 'Setting the playhead changed code');
         await command('Choose phrase to place');
@@ -684,6 +713,11 @@ browserSuite: try {
         await command('Show Arrange');
         await setBeat(5);
         assert.equal(await evalJs('document.querySelector("#arrange-position").valueAsNumber'), 5);
+        await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
+        await evalJs(playTrigger + '.click()');
+        assert.ok(await evalJs('(() => { const rect = document.querySelector("#song-play-choices").getBoundingClientRect(); ' +
+            'return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth; })()'),
+            'The Play options must stay within the viewport on narrow screens');
         assert.deepEqual(pageErrors, []);
         console.log('Chrome verified keyboard placement, pointer drag/cancel, atomic Undo, playhead, looping, and shortcut discovery.');
         break browserSuite;

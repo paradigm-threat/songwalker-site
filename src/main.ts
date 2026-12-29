@@ -543,13 +543,32 @@ async function main() {
     const auditionBtn = document.querySelector<HTMLButtonElement>('#song-audition')!;
     const callBtn = document.querySelector<HTMLButtonElement>('#song-play-call')!;
     const loopBtn = document.querySelector<HTMLButtonElement>('#song-loop-call')!;
+    const startBtn = document.querySelector<HTMLButtonElement>('#song-play-start')!;
     const fromBtn = document.querySelector<HTMLButtonElement>('#song-play-from')!;
     const fullMixBtn = document.querySelector<HTMLButtonElement>('#song-play-full')!;
     const playbackOptionsMenu = fromBtn.closest('details')!;
-    function closePlaybackOptions() {
-        if (playbackOptionsMenu.contains(document.activeElement)) playbackOptionsMenu.querySelector('summary')?.focus();
+    const playbackOptionsTrigger = playbackOptionsMenu.querySelector('summary')!;
+    function closePlaybackOptions(restoreFocus = false) {
+        if (restoreFocus || playbackOptionsMenu.contains(document.activeElement)) playbackOptionsTrigger.focus();
         playbackOptionsMenu.open = false;
     }
+    playbackOptionsMenu.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && playbackOptionsMenu.open) {
+            event.preventDefault();
+            event.stopPropagation();
+            closePlaybackOptions(true);
+        }
+    });
+    playbackOptionsMenu.addEventListener('focusout', event => {
+        if (event.relatedTarget instanceof Node && !playbackOptionsMenu.contains(event.relatedTarget)) {
+            playbackOptionsMenu.open = false;
+        }
+    });
+    document.addEventListener('pointerdown', event => {
+        if (playbackOptionsMenu.open && event.target instanceof Node && !playbackOptionsMenu.contains(event.target)) {
+            closePlaybackOptions();
+        }
+    });
     const backingSetting = 'songwalker_audition_backing';
     try { if (localStorage.getItem(backingSetting) === 'quieter') backing.value = 'quieter'; } catch { /* Session only. */ }
     const dependencyKey = (snapshot: Snapshot) => JSON.stringify([snapshot.song.required_presets, snapshot.song.libraries, snapshot.song.kit_bindings]);
@@ -713,7 +732,7 @@ async function main() {
         const usable = selectedCall !== undefined && selectedCall.end > selectedCall.start;
         const hasSong = (latestSong?.score.total_beats ?? 0) > 0;
         auditionBtn.disabled = callBtn.disabled = loopBtn.disabled = !usable;
-        fromBtn.disabled = !hasSong;
+        startBtn.disabled = fromBtn.disabled = !hasSong;
         const target = activeTarget;
         const isolated = target?.mode === 'audition' || Boolean(target && 'audition' in target && target.audition);
         if (!isolated && document.activeElement === fullMixBtn) closePlaybackOptions();
@@ -1037,7 +1056,7 @@ async function main() {
                 });
             }
         },
-    }, () => workspace.showView('visualizer'));
+    });
 
     function sampleMappings(draft: InstrumentDraft): SampleMapping[] {
         return draft.mappings.map(({low, high, root, cents, fixedPitch}) =>
@@ -1628,6 +1647,10 @@ async function main() {
         } else if (workspace.isArranging()) {
             void compileAndPlay({ mode: 'song', loop: arrangeLoop, startBeat: paused ? player.getCurrentBeat() : arrangeCursor });
         } else void compileAndPlay();
+    });
+    startBtn.addEventListener('click', () => {
+        closePlaybackOptions();
+        void compileAndPlay({ mode: 'song' }, 0);
     });
     fromBtn.addEventListener('click', () => {
         closePlaybackOptions();

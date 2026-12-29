@@ -385,11 +385,23 @@
     <div class="workspace-scroll">
     <div class="toolbar">
         <div class="transport-actions">
-            <button id="play-btn" class="primary" type="button">
-                <svg aria-hidden="true" class="play-icon"><use href="/editor-icons.svg#play"></use></svg>
-                <svg aria-hidden="true" class="pause-icon"><use href="/editor-icons.svg#pause"></use></svg>
-                <span id="song-play-label">Play</span>
-            </button>
+            <div class="play-split">
+                <button id="play-btn" class="primary" type="button">
+                    <svg aria-hidden="true" class="play-icon"><use href="/editor-icons.svg#play"></use></svg>
+                    <svg aria-hidden="true" class="pause-icon"><use href="/editor-icons.svg#pause"></use></svg>
+                    <span id="song-play-label">Play</span>
+                </button>
+                <details id="song-play-options">
+                    <summary aria-label="Play options" aria-controls="song-play-choices">
+                        <svg aria-hidden="true"><use href="/editor-icons.svg#chevron-down"></use></svg>
+                    </summary>
+                    <div id="song-play-choices">
+                        <button id="song-play-start" type="button" disabled>Play from beginning</button>
+                        <button id="song-play-from" type="button" disabled>Play from here</button>
+                        <button id="song-play-full" type="button" hidden>Play full mix</button>
+                    </div>
+                </details>
+            </div>
             <button id="stop-btn" type="button"><svg aria-hidden="true"><use href="/editor-icons.svg#stop"></use></svg>Stop</button>
             <button id="song-record" type="button"><svg aria-hidden="true"><use href="/editor-icons.svg#record"></use></svg><span id="song-record-label">Record</span></button>
             <button id="song-record-quantize" type="button" aria-pressed="false"
@@ -413,14 +425,6 @@
             <label class="song-volume-label">Volume <input id="song-volume" type="range" min="0" max="100" value="100"></label>
         </div>
         <div class="transport-options">
-            <details class="playback-options compact-disclosure">
-                <summary>Playback</summary>
-                <div>
-                    <button id="song-play-from" type="button" disabled>Play from here</button>
-                    <button id="song-visualizer-open" type="button">Open Visualizer view</button>
-                    <button id="song-play-full" type="button" hidden>Play full mix</button>
-                </div>
-            </details>
             <button id="song-visualizer-toggle" type="button" aria-expanded="false" aria-controls="song-visualizer-strip">Visualizer strip</button>
             <div class="editor-tools">
                 <button id="song-code-toggle" type="button" hidden aria-controls="song-code song-visual">Show Code</button>

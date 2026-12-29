@@ -69,11 +69,11 @@ export function mountSongCommands(host: Host) {
             if (!host.arranging()) host.showView('arrange');
             focus('arrange-position')();
         } },
+        control('Transport', 'Play from beginning', 'song-play-start'),
         control('Transport', 'Play from here', 'song-play-from', 'P'),
         { ...control('Transport', 'Play full mix', 'song-play-full'), enabled: () => !get('song-play-full').hidden },
         { ...control('Views', 'Toggle visualizer strip', 'song-visualizer-toggle'),
             enabled: () => !get('song-visualizer-toggle').hidden },
-        control('Views', 'Open Visualizer view', 'song-visualizer-open'),
         control('Views', 'Toggle full window', 'full-window-btn'),
         control('Transport', 'Audition selected track', 'song-audition'),
         control('Transport', 'Play selected call', 'song-play-call'),

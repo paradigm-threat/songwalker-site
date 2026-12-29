@@ -133,7 +133,7 @@ Select a clip in Arrange to focus its lane. **Audition track** starts at that
 lane's first call and continues on the song timeline. **Play call** plays the
 selected call once. **Loop call** repeats the selected call from entry to end.
 Choose **Play song** or **Audition track** during a loop to switch what you hear.
-Use **Play from here** to start at the position slider.
+Open the arrow beside **Play** for **Play from beginning**, **Play from here**, and **Play full mix** when a track is being auditioned. **Play from here** starts at the current position.
 
 In **Settings**, **Track audition** offers **Selected track only**
 and **Quieter backing**. In **Instruments and Effects**, muting a shared instrument

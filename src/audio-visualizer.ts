@@ -24,7 +24,6 @@ type VisualizerSource = {
 function makeView(root: HTMLElement, compact: boolean) {
     const title = document.createElement(compact ? 'h3' : 'h2');
     title.textContent = 'Visualizer';
-    title.tabIndex = -1;
     const source = document.createElement('p');
     const plot = document.createElement('canvas');
     plot.width = 640;
@@ -73,7 +72,7 @@ function makeView(root: HTMLElement, compact: boolean) {
             });
         }
     }
-    return { root, title, source, plot, button, drawVoices };
+    return { root, source, plot, button, drawVoices };
 }
 
 function drawFallbackBars(canvas: HTMLCanvasElement, bands: Float32Array, color: string) {
@@ -89,11 +88,10 @@ function drawFallbackBars(canvas: HTMLCanvasElement, bands: Float32Array, color:
     });
 }
 
-export function mountAudioVisualizer(host: VisualizerSource, openView: () => void) {
+export function mountAudioVisualizer(host: VisualizerSource) {
     const detail = makeView(document.getElementById('panel-visualizer')!, false);
     const strip = makeView(document.getElementById('song-visualizer-strip')!, true);
     const toggle = document.querySelector<HTMLButtonElement>('#song-visualizer-toggle')!;
-    const open = document.querySelector<HTMLButtonElement>('#song-visualizer-open')!;
     const editor = document.getElementById('panel-editor')!;
     let showStrip = readWorkspacePreference('visualizer-strip') !== 'off';
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -191,7 +189,6 @@ export function mountAudioVisualizer(host: VisualizerSource, openView: () => voi
         saveWorkspacePreference('visualizer-strip', showStrip ? 'on' : 'off');
         update();
     };
-    open.onclick = () => { openView(); detail.title.focus(); };
     reducedMotion.addEventListener('change', event => { if (event.matches) { paused = true; update(); } });
     document.addEventListener('visibilitychange', update);
     document.addEventListener('workspacechange', update);
