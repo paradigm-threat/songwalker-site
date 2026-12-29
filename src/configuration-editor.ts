@@ -1,7 +1,7 @@
 import { KeyCode, KeyMod, type editor as monaco } from 'monaco-editor';
 import { kitVoices, type IndexEntry, type PresetDescriptor, type SampleLibrary } from 'songwalker-js';
 import type { Edit } from './song-edit';
-import type { SoundConfiguration, SoundSource } from './sound-edit';
+import { configurationFoldDelimiters, type SoundConfiguration, type SoundSource } from './sound-edit';
 
 type Session = { site: SoundConfiguration; source: SoundSource; text: string; libraries: SampleLibrary[]; panel: HTMLElement };
 type Host = {
@@ -66,7 +66,8 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
 
     let session: Session | undefined;
     let getEdits: () => Promise<{ edits: Edit[]; renamedLibrary?: string }>;
-    let widgets: Array<{ widget: monaco.IContentWidget; node: HTMLElement; line: number }> = [];
+    type FoldControl = { toggle: HTMLButtonElement; delimiters: HTMLSpanElement[] };
+    let widgets: Array<{ widget: monaco.IContentWidget; controls: FoldControl[]; line: number }> = [];
     let busy = false;
     function currentSession() { return session; }
 
@@ -313,11 +314,12 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
 
     const folded = (line: number) => editor.getTopForLineNumber(line + 1) <= editor.getTopForLineNumber(line);
     function refreshFoldButtons() {
-        for (const { node, line } of widgets) {
-            for (const toggle of node.querySelectorAll('button[data-fold]')) {
-                const closed = folded(line);
+        for (const { controls, line } of widgets) {
+            const closed = folded(line);
+            for (const { toggle, delimiters } of controls) {
                 toggle.setAttribute('aria-expanded', String(!closed));
                 toggle.textContent = closed ? '▸ …' : '▾';
+                for (const delimiter of delimiters) delimiter.hidden = !closed;
             }
         }
     }
@@ -331,9 +333,15 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
             group.push(site);
             byLine.set(line, group);
         }
+        const source = model.getValue();
         for (const [line, group] of byLine) {
+            const lineEnd = model.getOffsetAt({ lineNumber: line, column: model.getLineMaxColumn(line) });
+            const controls: FoldControl[] = [];
+            const widgetNode = document.createElement('div');
             const node = document.createElement('span');
             node.className = 'configuration-inline';
+            // Monaco controls the widget root's display. Keep inline layout on its child.
+            widgetNode.append(node);
             // Monaco also handles Enter and Space for editing. Keep activation on the focused inline button.
             node.onkeydown = event => {
                 if (!(event.target instanceof HTMLButtonElement) || !['Enter', ' '].includes(event.key)) return;
@@ -346,9 +354,23 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
                     const disclose = button('▸ …', () => {
                         editor.trigger('songwalker-config', folded(line) ? 'editor.unfold' : 'editor.fold', { selectionLines: [line - 1] });
                     });
-                    disclose.dataset.fold = '';
                     disclose.setAttribute('aria-label', 'Source for ' + site.label);
+                    const { opening, closing } = configurationFoldDelimiters(source, site, lineEnd);
+                    const delimiters: HTMLSpanElement[] = [];
+                    const appendDelimiter = (text: string, side: 'opening' | 'closing') => {
+                        if (!text) return;
+                        const delimiter = document.createElement('span');
+                        delimiter.className = 'configuration-fold-delimiter';
+                        delimiter.dataset.foldDelimiter = side;
+                        delimiter.textContent = text;
+                        delimiter.setAttribute('aria-hidden', 'true');
+                        delimiters.push(delimiter);
+                        node.append(delimiter);
+                    };
+                    appendDelimiter(opening, 'opening');
                     node.append(disclose);
+                    appendDelimiter(closing, 'closing');
+                    controls.push({ toggle: disclose, delimiters });
                 }
                 const edit = button('⚙', () => open(site));
                 edit.setAttribute('aria-label', 'Edit ' + site.label);
@@ -357,10 +379,10 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
             }
             const widget: monaco.IContentWidget = {
                 getId: () => 'songwalker.configuration.' + line,
-                getDomNode: () => node,
+                getDomNode: () => widgetNode,
                 getPosition: () => ({ position: { lineNumber: line, column: model.getLineMaxColumn(line) }, preference: [0] }),
             };
-            widgets.push({ widget, node, line });
+            widgets.push({ widget, controls, line });
             editor.addContentWidget(widget);
         }
         refreshFoldButtons();

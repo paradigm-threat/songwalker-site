@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { homepageExamples, homepageExamplesPlugin } from '../scripts/homepage-choir.mjs';
 import { addReleaseSampleCatalog } from '../scripts/release-sample-catalog.mjs';
-import { SoundSource } from '../src/sound-edit.ts';
+import { configurationFoldDelimiters, SoundSource } from '../src/sound-edit.ts';
 import { arrangeLanes } from '../src/arrangement.ts';
 import { playbackOptions, trackCalls } from '../src/track-playback.ts';
 import test from 'node:test';
@@ -242,6 +242,19 @@ test('all published examples use individual notes and named instruments in playa
             }
         }
     }
+});
+
+test('configuration folds keep outer delimiters and omit hidden nested pairs', () => {
+    const folded = (source, kind) => configurationFoldDelimiters(source,
+        { start: 0, end: source.length, kind, label: 'configuration' }, source.indexOf('\n'));
+    assert.deepEqual(folded('kit.noteNames = {\n    kick: { note: "C2" }\n}', 'kit'),
+        { opening: '', closing: '}' });
+    assert.deepEqual(folded('const bass = Oscillator({\n    gain: 0.24\n})', 'oscillator'),
+        { opening: '', closing: '})' });
+    assert.deepEqual(folded('const bass = Oscillator(\n    { gain: 0.24 }\n)', 'oscillator'),
+        { opening: '{', closing: '})' });
+    assert.deepEqual(folded('library(\n    "Kit", "index.json"\n)', 'library'),
+        { opening: '', closing: ')' });
 });
 
 test('configuration edits target declarations and preserve comments, computed fields, and unused instruments', () => {

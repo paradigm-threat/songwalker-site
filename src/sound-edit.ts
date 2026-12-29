@@ -58,6 +58,25 @@ function delimited(all: Token[], opening: number): { entries: Token[][]; close: 
     return undefined;
 }
 
+export function configurationFoldDelimiters(source: string, site: SoundConfiguration, lineEnd: number) {
+    const parts = tokens(source, site);
+    const index = parts.findIndex(token => token.text === (site.kind === 'kit' ? '{' : '('));
+    const outer = delimited(parts, index);
+    if (!outer) return { opening: '', closing: '' };
+
+    const pairs = [{ open: parts[index], close: outer.close }];
+    if (site.kind === 'oscillator') {
+        const object = outer.entries.find(entry => entry[0].text === '{');
+        const fields = object && delimited(object, 0);
+        if (object && fields) pairs.push({ open: object[0], close: fields.close });
+    }
+    const hidden = pairs.filter(pair => pair.close.start >= lineEnd);
+    return {
+        opening: hidden.filter(pair => pair.open.start >= lineEnd).map(pair => pair.open.text).join(''),
+        closing: hidden.reverse().map(pair => pair.close.text).join(''),
+    };
+}
+
 function propertyName(entry: Token[]) {
     return entry[0].text.replace(/^['"]|['"]$/g, '');
 }

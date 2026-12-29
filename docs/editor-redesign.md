@@ -74,7 +74,7 @@ Entering a note or chord replaces the contents of the selected cell. Empty cells
 
 Moving the Code caret onto a note shows its beat and pitch in Piano Roll or its row and lane in Tracker. The dashed source marker is independent of audio playback. When a function repeats, the editor keeps the selected invocation in view when its source matches. Go to source moves focus explicitly.
 
-Code opens with long configurations folded by default. The inline source action reveals the original formatting. The separate Edit action opens the matching oscillator, kit, library or preset in its workspace tab. Wide windows keep Code beside the form, and narrow windows return to the triggering line when the form closes. Apply commits the draft in one Undo step. Folding itself changes only the editor view. See the [Songwalker design kit](../design/kits/songwalker/README.md) for layouts and shortcuts.
+Code opens with long configurations folded by default, with the enclosing delimiters visible on the collapsed line. The inline source action reveals the original formatting. The separate Edit action opens the matching oscillator, kit, library or preset in its workspace tab. Wide windows keep Code beside the form, and narrow windows return to the triggering line when the form closes. Apply commits the draft in one Undo step. Folding itself changes only the editor view. See the [Songwalker design kit](../design/kits/songwalker/README.md) for layouts and shortcuts.
 
 ### Explicit note timing and drum kits
 

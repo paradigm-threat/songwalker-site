@@ -145,13 +145,17 @@ browserSuite: try {
       track intro(inst) { track.instrument = inst; C4 1 }
       track verse(inst) { track.instrument = inst; E4 1 G4 1 }`;
     const pitchedSong = 'song.timing = "explicit"; motif()^C4 2; motif()^F4 2; track motif() { A4@0.5 1 E5@0.5 1 }';
+    const configurationExample = homepageExamples().source
+        .replace('kit.noteNames = { ', 'kit.noteNames = {\n    ')
+        .replace('note: "F#2" } };', 'note: "F#2" }\n};');
     await send('Page.enable');
     await send('Runtime.enable');
     await send('Page.addScriptToEvaluateOnNewDocument', {
         source: `window.audioChunks = [];
           try {
               if (location.search === '?sample-test') localStorage.setItem(${storageKey}, ${JSON.stringify(homepageChoir().source)});
-              else if (location.search === '?arrange-test' || location.search === '?configuration-test') localStorage.setItem(${storageKey}, ${JSON.stringify(homepageExamples().source)});
+              else if (location.search === '?arrange-test') localStorage.setItem(${storageKey}, ${JSON.stringify(homepageExamples().source)});
+              else if (location.search === '?configuration-test') localStorage.setItem(${storageKey}, ${JSON.stringify(configurationExample)});
               else if (location.search === '?sample-new') localStorage.removeItem(${storageKey});
               else if (location.search === '?drag-test') localStorage.setItem(${storageKey}, ${JSON.stringify(denseSong)});
               else if (location.search === '?completion-test') localStorage.setItem(${storageKey}, 'track.no');
@@ -336,9 +340,34 @@ browserSuite: try {
     const originalConfiguration = await draft();
     await until(() => evalJs(`document.querySelector(${JSON.stringify(disclose)})?.getAttribute('aria-expanded') === 'false'`),
         'Long configuration did not start collapsed');
-    await evalJs(`document.querySelector(${JSON.stringify(disclose)}).click()`);
-    await until(() => evalJs(`document.querySelector(${JSON.stringify(disclose)})?.getAttribute('aria-expanded') === 'true'`),
-        'The inline disclosure did not expand the original source');
+    const kitDisclose = '[aria-label="Source for kit kit aliases"]';
+    const visibleClosing = (selector, text) => evalJs(`(() => {
+        const button = document.querySelector(${JSON.stringify(selector)});
+        const brace = button?.nextElementSibling;
+        return brace?.dataset.foldDelimiter === 'closing' && brace.textContent === ${JSON.stringify(text)} &&
+            !brace.hidden && brace.getAttribute('aria-hidden') === 'true' &&
+            brace.getBoundingClientRect().left >= button.getBoundingClientRect().right &&
+            brace.getBoundingClientRect().bottom > button.getBoundingClientRect().top;
+    })()`);
+    await until(() => visibleClosing(disclose, '})'), 'Collapsed oscillator must show its closing delimiters')
+        .catch(async error => { throw Error(error.message + ': ' + JSON.stringify(await evalJs(`(() => {
+            const button = document.querySelector(${JSON.stringify(disclose)});
+            const brace = button?.nextElementSibling;
+            return { widget: button?.parentElement.outerHTML, button: button?.getBoundingClientRect().toJSON(), brace: brace?.getBoundingClientRect().toJSON() };
+        })()`))); });
+    await until(() => visibleClosing(kitDisclose, '}'), 'Collapsed kit must show its closing brace');
+    assert.ok(await evalJs(`[...document.querySelectorAll('.view-line')].some(line => line.textContent.includes('Oscillator({'))`),
+        'The written opening brace must remain visible');
+    await evalJs(`document.querySelector(${JSON.stringify(disclose)}).focus()`);
+    const toggleByKey = async (key, code, windowsVirtualKeyCode) => {
+        for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode });
+    };
+    await toggleByKey('Enter', 'Enter', 13);
+    await until(() => evalJs(`document.activeElement.matches(${JSON.stringify(disclose)}) &&
+        document.activeElement.getAttribute('aria-expanded') === 'true' &&
+        document.activeElement.nextElementSibling.hidden`), 'Enter must expand the source and keep focus on the disclosure');
+    await toggleByKey(' ', 'Space', 32);
+    await until(() => visibleClosing(disclose, '})'), 'Space must restore the collapsed line with a visible closer');
     assert.equal(await draft(), originalConfiguration);
     await evalJs(`document.querySelector(${JSON.stringify(bass)}).focus()`);
     assert.equal(await evalJs('document.activeElement.getAttribute("aria-label")'), 'Edit roundedBass oscillator');

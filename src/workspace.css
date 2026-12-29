@@ -318,6 +318,10 @@
     align-items: center;
     padding-inline-start: .25rem;
 }
+.configuration-fold-delimiter {
+    color: var(--text);
+    font-family: var(--font-mono);
+}
 .configuration-inline button {
     min-inline-size: 24px;
     block-size: 1.3em;
