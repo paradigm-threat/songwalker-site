@@ -174,6 +174,58 @@ browserSuite: try {
           };`,
     });
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+    if (process.env.SONGWALKER_VISUALIZER_ONLY === '1') {
+        const spc = Buffer.alloc(0x10200);
+        spc.write('SNES-SPC700 Sound File Data v0.30\x1a\x1a');
+        spc.writeUInt16LE(0x0200, 0x25);
+        Buffer.from([0x2f, 0xfe]).copy(spc, 0x300);
+        Buffer.from([0x00, 0x04, 0x00, 0x04]).copy(spc, 0x400);
+        Buffer.from([0xc3, 0x03, 0x56, 0x76, 0x53, 0x0d, 0xba, 0x9a, 0xbd]).copy(spc, 0x500);
+        const dsp = spc.subarray(0x10100);
+        for (const address of [0, 17, 12, 28]) dsp[address] = 96;
+        for (const address of [3, 19]) dsp[address] = 2;
+        for (const address of [7, 23]) dsp[address] = 0x7f;
+        dsp[0x4c] = dsp[0x5d] = 3;
+        dsp[0x6c] = 0x20;
+        const fixture = 'https://visualizer.test/fixture.spc';
+        const song = `const patch = Chip({file: "${fixture}"}); play(); track play() { track.instrument = patch; C4@8 12 }`;
+        await send('Page.addScriptToEvaluateOnNewDocument', {
+            source: `localStorage.setItem(${storageKey}, ${JSON.stringify(song)});
+                const originalFetch = window.fetch;
+                window.fetch = (url, ...args) => String(url) === ${JSON.stringify(fixture)}
+                    ? Promise.resolve(new Response(Uint8Array.from(atob(${JSON.stringify(spc.toString('base64'))}), char => char.charCodeAt(0))))
+                    : originalFetch(url, ...args);`
+        });
+        await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?visualizer' });
+        await until(() => evalJs('window.musicPlayAttached'), 'Visualizer DAW did not start');
+        await evalJs(`document.querySelector('#song-visualizer-open').click();
+            document.querySelector('#song-visualizer-toggle').click();
+            document.querySelector('#play-btn').click();`);
+        await until(() => evalJs('window.audioChunks.length > 0'), 'The synthetic SPC did not play');
+        await until(() => evalJs(`(() => {
+            const levels = [...document.querySelectorAll('#panel-visualizer meter')];
+            return levels.length === 8 && levels[0].value > 0 && levels[1].value > 0 &&
+                levels.slice(2).every(meter => meter.value === 0);
+        })()`), 'The visualizer did not expose eight measured SPC voices');
+        assert.equal(await evalJs(`document.querySelector('#song-visualizer-toggle').getAttribute('aria-expanded')`), 'true');
+        assert.equal(await evalJs(`typeof window.ClevertreeVisualizerSignal?.drawBars`), 'function');
+        await evalJs(`(() => {
+            const view = document.querySelector('#song-view');
+            view.value = 'instruments';
+            view.dispatchEvent(new Event('change'));
+            document.querySelector('#song-preview-midi').click();
+        })()`);
+        await until(() => evalJs(`document.querySelector('#song-visualizer-strip p').textContent === 'Song + Audition'`),
+            'The compact visualizer did not show the song and audition together');
+        await evalJs(`document.querySelector('#song-visualizer-open').click()`);
+        await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
+        assert.equal(await evalJs(`document.querySelector('#panel-visualizer').scrollWidth <= document.querySelector('#panel-visualizer').clientWidth + 1`), true);
+        await evalJs(`document.querySelector('#panel-visualizer button').click()`);
+        assert.equal(await evalJs(`document.querySelector('#song-visualizer-strip button').textContent`), 'Resume visualizer');
+        assert.deepEqual(pageErrors, []);
+        console.log('Chrome verified the visualizer drawers, measured SPC voices, shared pause and narrow layout.');
+        break browserSuite;
+    }
     if (process.env.SONGWALKER_INSTRUMENTS_ONLY === '1') {
         await send('Page.addScriptToEvaluateOnNewDocument', {
             source: `const previewPort = { id: 'preview-fixture', name: 'MIDI preview test', state: 'connected', type: 'input' };

@@ -1,3 +1,4 @@
+import { mountAudioVisualizer } from './audio-visualizer';
 import { factoryArchiveAssets, factoryLibrary, mountSoundBank } from './sound-bank';
 import { mountArchiveSampleControls } from './archive-sample-controls';
 import { changeSampleMappings, copySampleInstrument, sampleZones, writeArchive, sourcePins, type SampleArchiveChange, type SampleMapping } from './archive-samples';
@@ -245,7 +246,7 @@ async function main() {
     if (statusVersionEl) statusVersionEl.textContent = `core v${core_version()}`;
 
     const player = new SongPlayer();
-    const auditionPlayer = new SongPlayer();
+    const auditionPlayer = new SongPlayer(player);
 
     // Inject dynamic CSS for note highlighting
     const highlightStyle = document.createElement('style');
@@ -394,6 +395,7 @@ async function main() {
         const loaded = localStorage.getItem(volumePreference);
         if (loaded !== null) volume.value = loaded;
     } catch { /* Session only. */ }
+    let mixAnalyser: AnalyserNode | undefined;
     function configureOutput(target = player) {
         const analyser = target.getAnalyser();
         if (!analyser) return;
@@ -404,7 +406,12 @@ async function main() {
             output = context.createGain();
             output.gain.value = level;
             analyser.disconnect(context.destination);
-            analyser.connect(output).connect(context.destination);
+            if (!mixAnalyser) {
+                mixAnalyser = context.createAnalyser();
+                mixAnalyser.fftSize = 1024;
+                mixAnalyser.connect(context.destination);
+            }
+            analyser.connect(output).connect(mixAnalyser);
             outputs.set(target, output);
         } else {
             output.gain.setTargetAtTime(level, context.currentTime, 0.025);
@@ -961,6 +968,32 @@ async function main() {
             sound?.config ? resolveInstrumentEditor(sound, sound.config, signal) : undefined);
     }
 
+    let visualizerEnabled = false;
+    let meterLoad: AbortController | undefined;
+    mountAudioVisualizer({
+        analyser: () => mixAnalyser,
+        voices: () => [
+            ...player.getSpcVoiceFrames().map(voice => ({ ...voice, source: 'Song' })),
+            ...auditionPlayer.getSpcVoiceFrames().map(voice => ({ ...voice, source: 'Audition', id: 'audition:' + voice.id })),
+        ],
+        playbackLabel: () => player.isPlaying && auditionPlayer.isAuditioning ? 'Song + Audition'
+            : player.isPlaying ? 'Song' : auditionPlayer.isAuditioning ? 'Audition' : 'Waiting for playback',
+        enabled(active) {
+            visualizerEnabled = active;
+            player.setMetering(active);
+            auditionPlayer.setMetering(active);
+            meterLoad?.abort();
+            if (active && player.isPlaying && latestSong?.score) {
+                const controller = new AbortController();
+                meterLoad = controller;
+                const read = chipReader(controller.signal);
+                void prepareChipRenders(latestSong.score, player.sampleRate, read, true).catch(() => {
+                    // Mixed analysis stays available when a source cannot supply voice data.
+                });
+            }
+        },
+    }, () => workspace.showView('visualizer'));
+
     function sampleMappings(draft: InstrumentDraft): SampleMapping[] {
         return draft.mappings.map(({low, high, root, cents, fixedPitch}) =>
             ({ low: Number(low), high: Number(high), root: Number(root), cents: Number(cents), fixedPitch: fixedPitch === true }));
@@ -1078,7 +1111,7 @@ async function main() {
                 preparedPreview ??= (async () => {
                     if (config.chip) {
                         await prepareChipRenders({ events: [{ kind: { Note: { instrument: config } } }] },
-                            auditionPlayer.sampleRate, chipReader(signal));
+                            auditionPlayer.sampleRate, chipReader(signal), visualizerEnabled);
                     }
                     if (!reference) return '[]';
                     const inspection = latestSong;

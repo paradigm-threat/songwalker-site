@@ -399,6 +399,8 @@
                 <summary>Playback</summary>
                 <div>
                     <button id="song-play-from" type="button" disabled>Play from here</button>
+                    <button id="song-visualizer-toggle" type="button" aria-expanded="false" aria-controls="song-visualizer-strip">Show visualizer strip</button>
+                    <button id="song-visualizer-open" type="button">Open Visualizer view</button>
                     <button id="song-play-full" type="button" hidden>Play full mix</button>
                 </div>
             </details>
@@ -414,6 +416,7 @@
         <button id="song-record-destination" type="button" hidden>Use selected track</button>
         <button id="song-record-discard" type="button" hidden>Discard recording</button>
     </div>
+    <section id="song-visualizer-strip" class="song-visualizer compact" aria-label="Visualizer strip" hidden></section>
     <div id="song-preset-host"></div>
     <section class="workspace-panel" id="panel-library" role="tabpanel" aria-labelledby="tab-library" hidden>
         <div class="roll-tools song-file-actions">
@@ -528,6 +531,7 @@
                             <option value="arrange">Arrange</option>
                             <option value="tracker">Tracker</option>
                             <option value="instruments">Instruments</option>
+                            <option value="visualizer">Visualizer</option>
                             <option value="events">Event List</option>
                         </select>
                     </label>
@@ -648,6 +652,7 @@
                         <button id="song-note-delete" type="button">Delete note</button>
                     </fieldset>
                 </details>
+                <section id="panel-visualizer" class="song-visualizer" aria-label="Visualizer" hidden></section>
                 <section id="panel-instruments" class="instrument-view" aria-label="Instruments" hidden>
                     <div class="instrument-preview-browser">
                         <label for="song-preview-instrument">Preview instrument</label>
@@ -855,5 +860,6 @@
     <script type="module" src="./src/main.ts"></script>
     <!-- site-integrations -->
 
+    <script src="/_songwalker-visualizer/visualizer-signal.js" defer></script>
 </body>
 </html>

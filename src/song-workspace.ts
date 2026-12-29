@@ -602,7 +602,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
             required<HTMLButtonElement>('song-clip-earlier').disabled = true;
             required<HTMLButtonElement>('song-clip-later').disabled = true;
         }
-        if (view.value === 'instruments') {
+        if (view.value === 'instruments' || view.value === 'visualizer') {
             curvePane.hidden = selectionTools.hidden = true;
             add.hidden = true;
         } else {
@@ -784,7 +784,8 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         eventsList.hidden = visual !== 'events';
         arrangement.hidden = visual !== 'arrange';
         instrumentPanel.hidden = visual !== 'instruments';
-        rangeTools.hidden = visual === 'instruments';
+        required('panel-visualizer').hidden = visual !== 'visualizer';
+        rangeTools.hidden = visual === 'instruments' || visual === 'visualizer';
         const controlsHome = visual === 'tracker' ? trackerRangeHome : rangeHome;
         if (rangeTools.parentElement !== controlsHome) controlsHome.append(rangeTools);
         required('song-lower').hidden = required('song-higher').hidden = visual === 'tracker';

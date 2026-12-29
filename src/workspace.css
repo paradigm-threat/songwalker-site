@@ -607,3 +607,18 @@
 .instrument-editor-fields input:not([type="checkbox"]), .instrument-editor-fields select { inline-size: 100%; min-inline-size: 0; min-block-size: 24px; }
 .instrument-editor-fields > div:has(.instrument-kit-row) { display: grid; gap: .45rem; grid-column: 1 / -1; }
 .instrument-editor :is(input,select,button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.song-visualizer { min-inline-size: 0; padding: .6rem; }
+.song-visualizer h2, .song-visualizer h3 { display: inline; margin-inline-end: .6rem; }
+.song-visualizer canvas { display: block; inline-size: 100%; color: var(--accent); border-block-end: 1px solid var(--border); }
+.song-visualizer p { margin-block: .4rem; }
+.song-visualizer.compact { max-block-size: 9rem; overflow-y: auto; }
+.song-visualizer fieldset {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+    gap: .4rem;
+    min-inline-size: 0;
+}
+.song-visualizer fieldset label { display: grid; }
+.song-visualizer meter { inline-size: 100%; }
+.song-visualizer button { min-block-size: 24px; }

@@ -71,6 +71,8 @@ export function mountSongCommands(host: Host) {
         } },
         control('Transport', 'Play from here', 'song-play-from', 'P'),
         { ...control('Transport', 'Play full mix', 'song-play-full'), enabled: () => !get('song-play-full').hidden },
+        control('Views', 'Toggle visualizer strip', 'song-visualizer-toggle'),
+        control('Views', 'Open Visualizer view', 'song-visualizer-open'),
         control('Transport', 'Audition selected track', 'song-audition'),
         control('Transport', 'Play selected call', 'song-play-call'),
         control('Transport', 'Loop selected call', 'song-loop-call'),
