@@ -3,7 +3,7 @@ song.timing = "explicit";
 const strings = loadPreset("FluidR3_GM/String Ensemble 1")
 const brass = loadPreset("FluidR3_GM/Brass Section")
 const timpani = loadPreset("FluidR3_GM/Timpani")
-track.beatsPerMinute = 88
+track.beatsPerMinute = 44
 
 strings_part()
 brass_part()

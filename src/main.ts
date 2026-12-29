@@ -941,8 +941,9 @@ async function main() {
         statusEl.removeAttribute('data-idle');
         statusEl.textContent = `Loading ${title}…`;
         try {
-            const url = new URL(`songs/${slug}.swa`, document.baseURI);
-            url.searchParams.set('v', __SW_EXAMPLE_REVISION__);
+            const path = __SW_EXAMPLE_PATHS__[slug];
+            if (!path) throw Error(`No archive is available for ${title}.`);
+            const url = new URL(path, document.baseURI);
             const resp = await fetch(url, { signal: request.signal });
             if (!resp.ok) throw Error(`Could not load ${title} (HTTP ${resp.status}).`);
             const bytes = await resp.arrayBuffer();

@@ -1,7 +1,7 @@
 song.timing = "explicit";
 // Piano Ballad — Sampler preset + reverb, polyphonic chords
 const piano = loadPreset("FluidR3_GM/Acoustic Grand Piano")
-track.beatsPerMinute = 72
+track.beatsPerMinute = 36
 track.tuningPitch = 440
 song.roomMix = 0.18
 

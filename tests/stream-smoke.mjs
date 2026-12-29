@@ -19,6 +19,7 @@ let suppressChoirSample = false;
 const choirRequests = [];
 const drumRequests = [];
 const archiveRequests = [];
+const archivePath = (slug, bytes) => `/songs/${slug}-${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.swa`;
 
 function legacyArchive() {
     const sources = {
@@ -49,7 +50,7 @@ const server = createServer(async (req, res) => {
         if (name.startsWith('/songwalker-samples/')) choirRequests.push(name);
         if (name.startsWith('/songwalker-drums/')) drumRequests.push(name);
         if (name.endsWith('.swa')) archiveRequests.push(name);
-        if (name === '/songs/first-groove.swa' && !url.searchParams.has('v')) {
+        if (name === '/songs/first-groove.swa') {
             return res.writeHead(200, { 'Content-Type': 'application/octet-stream' }).end(Buffer.from(legacyArchive()));
         }
         if (suppressChoirSample && name === '/songwalker-samples/a3.wav') return res.writeHead(503).end();
@@ -1015,7 +1016,9 @@ browserSuite: try {
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?example=first-groove' });
     await until(() => evalJs('window.musicPlayAttached && document.querySelector("#save-btn").textContent === "Download .swa"'),
         'The published archive did not open in the editor');
-    assert.deepEqual(archiveRequests, ['/songs/first-groove.swa']);
+    const firstGrooveArchive = await readFile(join(root, 'songs/first-groove.swa'));
+    assert.deepEqual(archiveRequests, [archivePath('first-groove', firstGrooveArchive)],
+        'The editor must skip the stale unversioned First Groove archive');
     assert.equal(await saved(), source, 'Opening the archive must leave the plain draft intact');
     await evalJs('document.querySelector("#play-btn").click()');
     await until(() => evalJs('window.audioChunks.length >= 3 || document.querySelector("#status-errors").textContent'),
@@ -1134,7 +1137,7 @@ browserSuite: try {
     const archiveOfflineScript = await send('Page.addScriptToEvaluateOnNewDocument', {
         source: `const realFetch = window.fetch;
           window.fetch = (url, ...args) => {
-            if (/songwalker-drums|first-groove\.swa/.test(String(url))) throw new Error('Archive network is disabled for this test');
+            if (/songwalker-drums|first-groove(?:-[a-f0-9]{16})?\.swa/.test(String(url))) throw new Error('Archive network is disabled for this test');
             return realFetch.call(window, url, ...args);
           };`
     });
@@ -1245,7 +1248,8 @@ browserSuite: try {
         const examples = await evalJs(`[...document.querySelector('#song-select').options].map(option => option.value).filter(Boolean)`);
         assert.ok(examples.length > 0);
         const songs = await readdir(join(root, 'songs'));
-        assert.deepEqual([...examples].sort(), songs.filter(name => name.endsWith('.swa')).map(name => name.slice(0, -4)).sort());
+        const publishedArchives = songs.filter(name => name.endsWith('.swa'));
+        assert.equal(publishedArchives.length, examples.length * 2, 'Each example has a versioned archive and a stable alias');
         assert.ok(songs.every(name => !name.endsWith('.sw')));
         const separateAssets = ['*/songwalker-drums/*', '*/songwalker-rhythm/*', '*/songwalker-electro/*', '*/songwalker-samples/*',
             '*/songwalker-example-catalog/*', '*/sound-bank/*', '*/test-catalog/*',
@@ -1259,8 +1263,9 @@ browserSuite: try {
         await send('Network.setBypassServiceWorker', { bypass: true });
         await send('Network.setBlockedURLs', { urls: separateAssets });
         for (const slug of examples) {
-            const path = `/songs/${slug}.swa`;
-            const archive = await readFile(join(root, path));
+            const archive = await readFile(join(root, 'songs', slug + '.swa'));
+            const path = archivePath(slug, archive);
+            assert.deepEqual(await readFile(join(root, path)), archive, slug);
             assert.ok(archive.length < 5_000_000, slug);
             const manifest = JSON.parse(archive.subarray(8, 8 + archive.readUInt32LE(4)));
             assert.ok(manifest.files.every(file => 'embedded' in file.storage), slug);

@@ -3,7 +3,7 @@ song.timing = "explicit";
 const guitar = loadPreset("FluidR3_GM/Acoustic Guitar (nylon)")
 const flute = loadPreset("FluidR3_GM/Flute")
 const bass = loadPreset("FluidR3_GM/Acoustic Bass")
-track.beatsPerMinute = 105
+track.beatsPerMinute = 52
 
 library("Rhythm", "./songwalker-rhythm/v1/index.json", "abd7259e213cccb91aa8619312de687db4b650286a9d6bbb7f034ef75b518a73");
 const drums = loadPreset("Rhythm/Rhythm Kit");

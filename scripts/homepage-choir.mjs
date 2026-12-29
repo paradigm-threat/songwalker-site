@@ -227,6 +227,7 @@ function packExampleAssets(builder, song, assets) {
 
 export async function homepageExamplesPlugin({ assets }, sdkDirectory, buildPackage, slugs = ['first-groove', 'sleep-choir']) {
     const compiled = new Map();
+    const archivePaths = {};
     const sdk = await import(/* @vite-ignore */ pathToFileURL(resolve(sdkDirectory, 'index.js')).href);
     sdk.initSync({ module: readFileSync(resolve(sdkDirectory, 'wasm/songwalker_core_bg.wasm')) });
     for (const slug of slugs) {
@@ -242,7 +243,11 @@ export async function homepageExamplesPlugin({ assets }, sdkDirectory, buildPack
             packExampleAssets(builder, document.inspection(), assets);
             const archive = builder.finish();
             if (archive.length >= sdk.SONG_ARCHIVE_LIMIT) throw Error('Example archive exceeds 5 MB');
-            assets.set(`songs/${slug}.swa`, ['application/octet-stream', archive]);
+            const entry = ['application/octet-stream', archive];
+            const versionedPath = `songs/${slug}-${digest(archive).slice(0, 16)}.swa`;
+            assets.set(versionedPath, entry);
+            assets.set(`songs/${slug}.swa`, entry);
+            archivePaths[slug] = versionedPath;
             if (buildPackage) compiled.set(`songs/${slug}.score.json`, document.package_bytes());
         } catch (error) {
             throw Error(`Cannot package ${slug}: ${error.message}`, { cause: error });
@@ -251,7 +256,7 @@ export async function homepageExamplesPlugin({ assets }, sdkDirectory, buildPack
             document.free();
         }
     }
-    return {
+    const plugin = {
         name: 'songwalker-homepage-examples',
         configureServer(server) {
             server.middlewares.use((request, response, next) => {
@@ -270,4 +275,5 @@ export async function homepageExamplesPlugin({ assets }, sdkDirectory, buildPack
             }
         },
     };
+    return { plugin, archivePaths };
 }

@@ -86,7 +86,7 @@ Use Kit aliases in Instruments and Effects to import or edit the names that the 
 
 ### Shared Songwalker and SNESology releases
 
-For production, set `SONGWALKER_EXAMPLE_CATALOG` to the checked-out, corrected GitLab `songwalker-library` catalog before running `npm run build`. Set `VITE_SITE_VARIANT=snesology` for the SNESology build. The release bundles each example and all of its verified playback assets under `songs/*.swa`. Keep the existing catalog paths available for previously published projects. Both builds use the SDK revision pinned in the lockfile. SNESology keeps its original draft storage key, preset
+For production, set `SONGWALKER_EXAMPLE_CATALOG` to the checked-out, corrected GitLab `songwalker-library` catalog before running `npm run build`. Set `VITE_SITE_VARIANT=snesology` for the SNESology build. The release bundles each example and all of its verified playback assets in a content-addressed `songs/<slug>-<hash>.swa`. The editor requests the exact filename for its build, so a changed song gets a new URL and still works offline after download. The stable `songs/<slug>.swa` URL remains available for direct links. Keep the existing catalog paths available for previously published projects. Both builds use the SDK revision pinned in the lockfile. SNESology keeps its original draft storage key, preset
 catalog, keyboard page, branding assets and chat channel. The SNESology Relay
 release overlays the built editor, its hashed assets, example songs and their
 sample directories, and the editor service worker on the existing park tree.

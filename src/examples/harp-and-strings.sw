@@ -3,7 +3,7 @@ song.timing = "explicit";
 const harp = loadPreset("FluidR3_GM/Orchestral Harp")
 const strings = loadPreset("FluidR3_GM/String Ensemble 1")
 const celeste = loadPreset("FluidR3_GM/Celesta")
-track.beatsPerMinute = 72
+track.beatsPerMinute = 36
 
 harp_arpeggios()
 string_bed()

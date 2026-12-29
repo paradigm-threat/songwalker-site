@@ -6,7 +6,7 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export const modernExamples = [
     ['modern-groove', 'Modern Groove', `
-track.beatsPerMinute = 104;
+track.beatsPerMinute = 52;
 song.chorusMix = 0.09;
 song.roomMix = 0.055;
 library("Rhythm", "./songwalker-rhythm/v1/index.json", "abd7259e213cccb91aa8619312de687db4b650286a9d6bbb7f034ef75b518a73");
@@ -38,7 +38,7 @@ track percussion() {
 }
 `],
     ['additive-keys', 'Additive Keys', `
-track.beatsPerMinute = 96;
+track.beatsPerMinute = 48;
 song.delayMix = 0.10;
 song.delayBeats = 0.75;
 song.delayFeedback = 0.35;
@@ -51,7 +51,7 @@ track harmony() { track.instrument = organ; F3*44@1.8 A3*41@1.8 2 D3*43@1.8 G3*4
 track bells() { track.instrument = bell; C5*42@0.5 1.5 G5*32@0.5 1.5 E5*35@0.7 1 }
 `],
     ['tidal-sleep', 'Tidal Sleep · 432 Hz', `
-track.beatsPerMinute = 46;
+track.beatsPerMinute = 23;
 track.tuningPitch = 432;
 song.chorusMix = 0.045;
 song.roomMix = 0.07;

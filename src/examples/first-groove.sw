@@ -20,7 +20,7 @@ const glassLead = Oscillator({
     release: 0.24
 });
 
-track.beatsPerMinute = 108;
+track.beatsPerMinute = 54;
 song.chorusMix = 0.065;
 song.delayMix = 0.05;
 song.roomMix = 0.10;

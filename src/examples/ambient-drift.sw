@@ -3,7 +3,7 @@ song.timing = "explicit";
 const warmPad = loadPreset("Aspirin/Pad 2 (warm)")
 const newAge = loadPreset("Aspirin/Pad 1 (new age)")
 const choir = loadPreset("Aspirin/Choir Aahs")
-track.beatsPerMinute = 60
+track.beatsPerMinute = 30
 track.tuningPitch = 432
 
 pad_layer()

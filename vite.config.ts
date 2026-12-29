@@ -1,5 +1,4 @@
 import { defineConfig, type Plugin } from 'vite';
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'path';
 import { fileURLToPath } from 'node:url';
@@ -46,14 +45,6 @@ async function examplePlugin(build: boolean) {
         }
     }
     return homepageExamplesPlugin(examples, sdkDirectory, build, slugs);
-}
-
-function exampleRevision(): string {
-    const hash = createHash('sha256');
-    for (const [name, [, bytes]] of examples.assets) {
-        if (name.endsWith('.swa')) hash.update(name).update(createHash('sha256').update(bytes).digest());
-    }
-    return hash.digest('hex').slice(0, 16);
 }
 
 const isSnesology = process.env.VITE_SITE_VARIANT === 'snesology';
@@ -109,60 +100,62 @@ function siteBranding(): Plugin {
     };
 }
 
-export default defineConfig(async ({ command }) => ({
-    root: '.',
-    publicDir: 'public',
-    plugins: [siteBranding(), await examplePlugin(command === 'build')],
-    define: {
-        __SW_DEFAULT_EXAMPLE__: JSON.stringify(examples.source),
-        __SW_SOUND_BANK__: JSON.stringify(modern),
-        // The examples plugin has generated the archives by the time this runs.
-        __SW_EXAMPLE_REVISION__: JSON.stringify(exampleRevision()),
-        'import.meta.env.VITE_LIBRARY_URL': JSON.stringify(process.env.VITE_LIBRARY_URL ||
-            (isSnesology ? 'https://snesology-daa154.gitlab.io' : 'https://clevertree.github.io/songwalker-library')),
-        'import.meta.env.VITE_SONG_STORAGE_KEY': JSON.stringify(isSnesology ? 'snesology_source' : 'songwalker_source'),
-    },
-    resolve: {
-        alias: [
-            // Songwalker registers its own language. Keep Monaco's editor features without the bundled language services.
-            { find: /^monaco-editor$/, replacement: 'monaco-editor/esm/vs/editor/edcore.main.js' },
-            ...(process.env.SONGWALKER_JS_DIST ? [
-                { find: 'songwalker-js/monaco', replacement: resolve(process.env.SONGWALKER_JS_DIST, 'monaco.js') },
-                { find: 'songwalker-js', replacement: resolve(process.env.SONGWALKER_JS_DIST, 'index.js') },
-            ] : []),
-        ],
-    },
-    optimizeDeps: {
-        // Don't pre-bundle songwalker-js — esbuild breaks the WASM import.meta.url resolution
-        exclude: ['songwalker-js'],
-    },
-    build: {
-        outDir: 'dist',
-        target: 'es2022',
-        rollupOptions: {
-            input: {
-                main: resolve(rootDirectory, 'index.html'),
-                about: resolve(rootDirectory, 'about.html'),
-                keyboard: resolve(rootDirectory, 'keyboard.html'),
-                vsti: resolve(rootDirectory, 'vsti.html'),
-            },
-            output: {
-                manualChunks: {
-                    'monaco-editor': ['monaco-editor'],
+export default defineConfig(async ({ command }) => {
+    const { plugin, archivePaths } = await examplePlugin(command === 'build');
+    return {
+        root: '.',
+        publicDir: 'public',
+        plugins: [siteBranding(), plugin],
+        define: {
+            __SW_DEFAULT_EXAMPLE__: JSON.stringify(examples.source),
+            __SW_SOUND_BANK__: JSON.stringify(modern),
+            __SW_EXAMPLE_PATHS__: JSON.stringify(archivePaths),
+            'import.meta.env.VITE_LIBRARY_URL': JSON.stringify(process.env.VITE_LIBRARY_URL ||
+                (isSnesology ? 'https://snesology-daa154.gitlab.io' : 'https://clevertree.github.io/songwalker-library')),
+            'import.meta.env.VITE_SONG_STORAGE_KEY': JSON.stringify(isSnesology ? 'snesology_source' : 'songwalker_source'),
+        },
+        resolve: {
+            alias: [
+                // Songwalker registers its own language. Keep Monaco's editor features without the bundled language services.
+                { find: /^monaco-editor$/, replacement: 'monaco-editor/esm/vs/editor/edcore.main.js' },
+                ...(process.env.SONGWALKER_JS_DIST ? [
+                    { find: 'songwalker-js/monaco', replacement: resolve(process.env.SONGWALKER_JS_DIST, 'monaco.js') },
+                    { find: 'songwalker-js', replacement: resolve(process.env.SONGWALKER_JS_DIST, 'index.js') },
+                ] : []),
+            ],
+        },
+        optimizeDeps: {
+            // Don't pre-bundle songwalker-js — esbuild breaks the WASM import.meta.url resolution
+            exclude: ['songwalker-js'],
+        },
+        build: {
+            outDir: 'dist',
+            target: 'es2022',
+            rollupOptions: {
+                input: {
+                    main: resolve(rootDirectory, 'index.html'),
+                    about: resolve(rootDirectory, 'about.html'),
+                    keyboard: resolve(rootDirectory, 'keyboard.html'),
+                    vsti: resolve(rootDirectory, 'vsti.html'),
+                },
+                output: {
+                    manualChunks: {
+                        'monaco-editor': ['monaco-editor'],
+                    },
                 },
             },
         },
-    },
-    server: {
-        port: 3000,
-        headers: {
-            // Required for SharedArrayBuffer (AudioWorklet)
-            'Cross-Origin-Opener-Policy': 'same-origin',
-            'Cross-Origin-Embedder-Policy': 'require-corp',
+        server: {
+            port: 3000,
+            headers: {
+                // Required for SharedArrayBuffer (AudioWorklet)
+                'Cross-Origin-Opener-Policy': 'same-origin',
+                'Cross-Origin-Embedder-Policy': 'require-corp',
+            },
+            fs: {
+                // Allow serving files from symlinked songwalker-js (for npm link)
+                allow: ['..'],
+            },
         },
-        fs: {
-            // Allow serving files from symlinked songwalker-js (for npm link)
-            allow: ['..'],
-        },
-    },
-}));
+    };
+});
