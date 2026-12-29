@@ -1,6 +1,6 @@
 import { KeyCode, KeyMod, editor as monaco } from 'monaco-editor';
 import { kitVoices, type IndexEntry, type PresetDescriptor, type SampleLibrary } from 'songwalker-js';
-import type { Edit } from './song-edit';
+import type { Edit, VoiceConfig } from './song-edit';
 import { configurationFoldDelimiters, inlineInstrumentFold, type SoundConfiguration, type SoundSource } from './sound-edit';
 
 type Session = { site: SoundConfiguration; source: SoundSource; text: string; libraries: SampleLibrary[]; panel: HTMLElement };
@@ -18,6 +18,8 @@ type Host = {
     browseCatalog: (choose: (name: string) => void) => void;
     closeCatalog: () => void;
     canEditLibrary: () => boolean;
+    previewVoice: (settings: VoiceConfig) => Promise<void>;
+    stopVoice: () => void;
 };
 const element = (id: string) => document.getElementById(id)!;
 
@@ -102,6 +104,7 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
         const active = session;
         session = undefined;
         host.closeCatalog();
+        if (active.site.kind === 'voice') host.stopVoice();
         busy = false;
         body.inert = false;
         apply.disabled = false;
@@ -133,7 +136,7 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
             return;
         }
         const sounds = site.kind === 'oscillator' || site.kind === 'kit';
-        const tab = sounds ? 'instruments' : 'library';
+        const tab = sounds || site.kind === 'voice' ? 'instruments' : 'library';
         const panel = element('panel-' + tab);
         const active = { site, source: current.source, text: model.getValue(), libraries: current.libraries ?? [], panel };
         session = active;
@@ -147,6 +150,8 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
             body.append(instrument);
             host.soundChanged();
             getEdits = async () => ({ edits: host.soundEdits() });
+        } else if (site.kind === 'voice') {
+            setupVoice(active);
         } else if (site.library) {
             setupLibrary(active, site.library);
         } else {
@@ -154,6 +159,71 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
         }
         refreshLayout();
         title.focus({ preventScroll: true });
+    }
+
+    function setupVoice(active: Session) {
+        const settings = active.site.binding!.config.voice!;
+        const fields = [
+            { key: 'preset', label: 'Starter voice', choices: [['soft', 'Soft'], ['bright', 'Bright'], ['robot', 'Retro robot']] },
+            { key: 'overlap', label: 'Overlap', choices: [['polyphonic', 'Polyphonic'], ['hold', 'Bend held voice'], ['retrigger', 'Retrigger and bend']] },
+            { key: 'release', label: 'Word ending', choices: [['natural', 'Natural release'], ['gate', 'Fit inside the gate']] },
+        ] as const;
+        const choices = fields.map(({ key, label, choices: options }) => {
+            const select = document.createElement('select');
+            for (const [value, text] of options) select.add(new Option(text, value));
+            select.value = settings[key];
+            const wrapper = document.createElement('label');
+            wrapper.append(label, select);
+            body.append(wrapper);
+            if (key === 'preset') {
+                const hint = document.createElement('p');
+                hint.id = 'configuration-starter-voice-hint';
+                hint.textContent = 'Starter voices are built-in defaults. You can switch them, and their sound may change in future updates.';
+                select.setAttribute('aria-describedby', hint.id);
+                body.append(hint);
+            }
+            return [key, select] as const;
+        });
+        const numbers = [
+            ['gain', 'Voice gain', 0, 1], ['formant_scale', 'Formant scale', 0.75, 1.35], ['breath', 'Breath', 0, 2],
+        ] as const;
+        const controls = numbers.map(([key, label, min, max]) => {
+            const {control, wrapper} = field(label, String(settings[key]));
+            const input = control as HTMLInputElement;
+            input.type = 'number';
+            input.min = String(min);
+            input.max = String(max);
+            input.step = 'any';
+            input.required = true;
+            body.append(wrapper);
+            return [key, input] as const;
+        });
+        const transcript = document.createElement('p');
+        transcript.textContent = 'Preview words: “Take a breath. Hello.”';
+        const readDraft = () => {
+            const draft = { ...settings };
+            for (const [key, control] of choices) {
+                // Each select only exposes the values for its setting.
+                Object.assign(draft, { [key]: control.value });
+            }
+            for (const [key, input] of controls) {
+                if (!input.reportValidity()) throw Error('Check the range for the highlighted field.');
+                draft[key] = input.valueAsNumber;
+            }
+            return draft;
+        };
+        body.append(transcript, button('Preview voice', () => {
+            status.textContent = '';
+            void Promise.resolve().then(() => host.previewVoice(readDraft()))
+                .then(() => { if (session === active) status.textContent = 'Playing voice preview.'; })
+                .catch(error => { if (session === active) status.textContent = String(error); });
+        }), button('Stop preview', () => { host.stopVoice(); status.textContent = 'Voice preview stopped.'; }));
+        getEdits = async () => {
+            const draft = readDraft();
+            const changes = Object.fromEntries(Object.entries(draft).filter(([key, value]) =>
+                settings[key as keyof VoiceConfig] !== value));
+            return { edits: active.source.voiceEdits(active.site, changes) };
+        };
     }
 
     function setupLibrary(active: Session, library: SampleLibrary) {
@@ -474,5 +544,5 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
         caret.dispose();
         command.dispose();
     });
-    return { currentSession, refreshLayout, refresh, close, setInlineFolding };
+    return { currentSession, refreshLayout, refresh, close, open, setInlineFolding };
 }

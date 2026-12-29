@@ -1366,6 +1366,62 @@ browserSuite: try {
     assert.equal(await evalJs('document.querySelector("#save-btn").textContent'), activeArchive,
         'A rejected source file must leave the current archive open');
 
+    if (process.env.SONGWALKER_TEST_VOICE === '1') {
+        const source = 'const voice = Voice({ preset: "soft" });\nphrase();\n' +
+            'track phrase() { track.instrument = voice; "Hel-"^G4@1 1 "lo"^A4@1 1 }';
+        await evalJs(`window.showOpenFilePicker = async () => [{getFile: async () =>
+            new File([${JSON.stringify(source)}], 'Voice check.sw')}]; document.querySelector('#open-btn').click();`);
+        await until(() => evalJs('!document.querySelector("#voice-archive-btn").hidden'), 'The editable Voice song did not open');
+        await evalJs(`(() => {
+            document.querySelector('#tab-editor').click();
+            const mode = document.querySelector('#song-view');
+            mode.value = 'arrange';
+            mode.dispatchEvent(new Event('change'));
+            document.querySelector('.arrange-clip').click();
+            document.querySelector('#song-clip-instrument').click();
+            document.querySelector('#song-edit-voice').focus();
+        })()`);
+        for (const type of ['rawKeyDown', 'keyUp']) {
+            await send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+        }
+        await until(() => evalJs('document.activeElement.id === "configuration-title" && document.activeElement.textContent.includes("voice")'),
+            'Keyboard access did not open the Voice configuration');
+        assert.equal(await evalJs(`(() => {
+            const hint = document.querySelector('#configuration-starter-voice-hint');
+            const preset = document.querySelector('select[aria-describedby="configuration-starter-voice-hint"]');
+            return Boolean(preset?.labels[0]?.textContent.startsWith('Starter voice') &&
+                hint?.textContent.includes('built-in defaults') && hint.textContent.includes('may change'));
+        })()`), true, 'Starter voice description must identify the defaults and their upgrade behavior');
+        const prior = await evalJs('window.audioChunks.length');
+        await send('Emulation.setCPUThrottlingRate', { rate: 4 });
+        await evalJs(`(() => {
+            const form = document.querySelector('.configuration-form');
+            form.querySelector('select').value = 'robot';
+            [...form.querySelectorAll('button')].find(button => button.textContent === 'Preview voice').click();
+        })()`);
+        await until(() => evalJs(`window.audioChunks.length > ${prior} &&
+            document.querySelector('.configuration-form [role=status]').textContent.includes('Playing')`),
+            'The staged voice preview did not render');
+        await send('Emulation.setCPUThrottlingRate', { rate: 1 });
+        assert.equal(await saved(), source);
+        await evalJs(`[...document.querySelectorAll('.configuration-form button')].find(button => button.textContent === 'Apply').click()`);
+        await until(async () => (await saved()).includes('preset: "robot"'), 'Voice settings did not update the source');
+        await evalJs(`window.showSaveFilePicker = async () => ({createWritable: async () => ({
+            async write(data) { window.voiceArchiveBytes = Array.from(new Uint8Array(data)); },
+            async close() {}
+        })}); document.querySelector('#voice-archive-btn').click();`);
+        const bytes = Buffer.from(await until(() => evalJs('window.voiceArchiveBytes'), 'Voice archive export did not finish')
+            .catch(async error => { throw Error(error.message + ': ' + await evalJs('document.querySelector("#status-errors").textContent')); }));
+        const manifest = JSON.parse(bytes.subarray(8, 8 + bytes.readUInt32LE(4)));
+        assert.ok(manifest.files.every(file => 'embedded' in file.storage));
+        assert.equal(manifest.entry, 'song.sw');
+        await evalJs(`window.showOpenFilePicker = async () => [{getFile: async () =>
+            new File([new Uint8Array(${JSON.stringify([...bytes])})], 'Voice roundtrip.swa')}]; document.querySelector('#open-btn').click();`);
+        await until(() => evalJs('document.querySelector("#save-btn").textContent === "Download .swa"'), 'Voice archive did not reopen');
+        assert.match(await saved(), /preset: "robot"/);
+        console.log('Chrome verified keyboard-accessible voice settings, draft preview, Apply and an offline .swa round trip.');
+    }
+
     if (sampleCatalog || process.env.SONGWALKER_TEST_PACKAGED_CATALOG === '1') {
         suppressChoirSample = false;
         await evalJs('localStorage.removeItem("songwalker_fold_configuration")');

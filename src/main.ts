@@ -291,6 +291,30 @@ async function main() {
             libraries, baseUrl: document.baseURI, ...(external ? undefined : openedArchive?.assetOptions()),
         }),
         canUpgradeKit: () => !openedArchive,
+        previewVoice: async (settings, tuning) => {
+            pendingAudition?.abort();
+            const request = new AbortController();
+            pendingAudition = request;
+            auditionPlayer.stop();
+            await auditionPlayer.unlock();
+            if (request.signal.aborted) return;
+            configureOutput(auditionPlayer);
+            const { formant_scale: formantScale, ...rest } = settings;
+            const fields = Object.entries({ ...rest, formantScale }).map(([key, value]) =>
+                `${key}: ${JSON.stringify(value)}`).join(', ');
+            await auditionPlayer.playSource(`const voice = Voice({${fields}});
+                song.tuningPitch = ${tuning};
+                preview(); track preview() {
+                    track.instrument = voice;
+                    "Take a breath." 3
+                    "Hel-"^G4@1.25 1
+                    "lo"^A4@1.25 1.25
+                }`, '[]');
+        },
+        stopVoice: () => {
+            pendingAudition?.abort();
+            auditionPlayer.stop();
+        },
         listLibrary: (library, path, editedIndex) => preparation.listLibraryPresets(library, path, {
             baseUrl: document.baseURI, ...(editedIndex ? undefined : openedArchive?.assetOptions()),
         }),
@@ -381,6 +405,7 @@ async function main() {
     const playLabel = document.getElementById('song-play-label')!;
     const openBtn = document.getElementById('open-btn')!;
     const saveBtn = document.getElementById('save-btn')!;
+    const voiceArchiveBtn = document.getElementById('voice-archive-btn')!;
     const exportBtn = document.getElementById('export-btn')!;
     const presetBtn = document.getElementById('preset-btn')!;
     const songSelect = document.getElementById('song-select') as HTMLSelectElement;
@@ -734,6 +759,9 @@ async function main() {
     }
 
     workspaceRevision = snapshot => {
+        voiceArchiveBtn.hidden = Boolean(openedArchive) || !snapshot?.song.score.events.some(
+            event => event.kind.Note?.instrument.voice_cue,
+        );
         if (openedArchive && openedArchive === builtInArchive) {
             if (snapshot) prepareExample(snapshot, openedArchive);
             else cancelExamplePreparation();
@@ -864,13 +892,17 @@ async function main() {
         const request = new AbortController();
         exampleLoad = request;
         const initialRevision = editor.getModel()?.getVersionId();
-        const title = [...songSelect.options].find(option => option.value === slug)?.text ?? slug;
+        const option = [...songSelect.options].find(item => item.value === slug);
+        const title = option?.text ?? slug;
         clearStatusErrors();
         playBtn.setAttribute('aria-disabled', 'true');
         statusEl.removeAttribute('data-idle');
         statusEl.textContent = `Loading ${title}…`;
         try {
-            const path = __SW_EXAMPLE_PATHS__[slug];
+            const parkedPath = option?.dataset.archivePath;
+            const path = __SW_EXAMPLE_PATHS__[slug] ?? (parkedPath &&
+                /^songs\/[a-z0-9-]+-[a-f0-9]{16}\.swa$/.test(parkedPath) &&
+                parkedPath.startsWith(`songs/${slug}-`) ? parkedPath : undefined);
             if (!path) throw Error(`No archive is available for ${title}.`);
             const url = new URL(path, document.baseURI);
             const resp = await fetch(url, { signal: request.signal });
@@ -1163,6 +1195,16 @@ async function main() {
                 ? await saveFile(openedArchive.save(source).slice().buffer, 'song.swa')
                 : await saveFile(source, 'song.sw');
             if (saved) markCurrentDraftSaved(version);
+        } catch (error) {
+            showStatusError(String(error));
+        }
+    });
+
+    voiceArchiveBtn.addEventListener('click', async () => {
+        try {
+            const snapshot = workspace.playbackSnapshot();
+            const saved = await saveFile(writeArchive(snapshot.source, openedArchive, []).slice().buffer, 'voice-song.swa');
+            if (saved) markCurrentDraftSaved(editVersion());
         } catch (error) {
             showStatusError(String(error));
         }

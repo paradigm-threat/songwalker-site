@@ -308,6 +308,67 @@ test('all published examples use individual notes and named instruments in playa
     }
 });
 
+test('Voice Greeting renders a held glide up and a retriggered glide down', async () => {
+    const source = await readFile(new URL('../src/examples/voice-greeting.sw', import.meta.url), 'utf8');
+    const document = new SongDocument(source);
+    const rate = 24000;
+    const stream = document.stream(rate, '[]');
+    try {
+        const song = document.inspection();
+        const beatSeconds = 60 / stream.bpm;
+        const pcm = new Float32Array(stream.frames);
+        while (stream.position < stream.frames) {
+            const start = stream.position;
+            const block = stream.next_stereo(4096);
+            for (let i = 0; i < block.length / 2; i++) pcm[start + i] = block[2 * i];
+        }
+        const notes = plottedNotes(song).filter(note => note.instrument.voice_cue?.pitched);
+        const hz = note => note.state.tuning_pitch * 2 ** ((midiPitch(note.pitch) - 69) / 12);
+        const measurePitch = (beat, low, high) => {
+            const center = Math.round(beat * beatSeconds * rate);
+            const half = Math.round(rate * 0.028);
+            let bestLag = 0;
+            let bestScore = -Infinity;
+            for (let lag = Math.floor(rate / high); lag <= Math.ceil(rate / low); lag++) {
+                let cross = 0;
+                let energyA = 0;
+                let energyB = 0;
+                for (let i = center - half; i < center + half; i++) {
+                    const a = pcm[i];
+                    const b = pcm[i + lag];
+                    cross += a * b;
+                    energyA += a * a;
+                    energyB += b * b;
+                }
+                const score = cross / Math.sqrt(energyA * energyB);
+                if (score > bestScore) { bestLag = lag; bestScore = score; }
+            }
+            assert.ok(bestScore > 0.7, `No stable voiced pitch at beat ${beat}`);
+            return rate / bestLag;
+        };
+        for (const [track, mode, direction] of [['greeting', 'hold', 1], ['signal', 'retrigger', -1]]) {
+            const [from, to] = notes.filter(note => note.track === track);
+            assert.equal(to.instrument.voice.overlap, mode);
+            const overlap = from.time + from.gate - to.time;
+            assert.equal(overlap, 1, track + ' needs one audible beat of glide');
+            const begin = hz(from);
+            const end = hz(to);
+            const pitches = [0.25, 0.72, 1.32].map(fraction => {
+                const measured = measurePitch(to.time + fraction * overlap,
+                    Math.min(begin, end) * 0.96, Math.max(begin, end) * 1.04);
+                const expected = begin * (end / begin) ** Math.min(1, fraction);
+                assert.ok(Math.abs(1200 * Math.log2(measured / expected)) < 55,
+                    `${mode} at ${fraction} beats: ${measured} Hz, expected about ${expected} Hz`);
+                return measured;
+            });
+            assert.ok(direction * (pitches[1] - pitches[0]) > 25, mode + ' should audibly glide');
+        }
+    } finally {
+        stream.free();
+        document.free();
+    }
+});
+
 test('configuration folds keep outer delimiters and omit hidden nested pairs', () => {
     const folded = (source, kind) => configurationFoldDelimiters(source,
         { start: 0, end: source.length, kind, label: 'configuration' }, source.indexOf('\n'));
