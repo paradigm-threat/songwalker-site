@@ -152,7 +152,7 @@ export function mountSoundInspector(host: Host) {
         instruments.disabled = !context;
         const used = binding ? context?.source.usedBy(binding) ?? [] : [];
         const voice = binding?.config.voice;
-        summary.textContent = binding ? (binding.name ?? (voice ? 'Voice' : binding.preset ? 'Preset' : 'Oscillator')) +
+        summary.textContent = binding ? (binding.name ?? (voice ? 'Voice' : binding.config.chip ? 'Chip' : binding.preset ? 'Preset' : 'Oscillator')) +
             (binding.preset ? ` · ${binding.preset}` : '') +
             (used.length ? ` · Used by ${used.join(', ')}` : '') : 'Select a sounding part to edit its instrument.';
         reveal.disabled = !binding?.resolved;

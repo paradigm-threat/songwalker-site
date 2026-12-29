@@ -15,7 +15,7 @@ export type SoundBinding = {
     config: Instrument;
 };
 export type SoundConfiguration = Range & {
-    kind: 'oscillator' | 'voice' | 'kit' | 'preset' | 'library';
+    kind: 'oscillator' | 'voice' | 'chip' | 'kit' | 'preset' | 'library';
     label: string;
     binding?: SoundBinding;
     library?: SampleLibrary;
@@ -65,7 +65,7 @@ export function configurationFoldDelimiters(source: string, site: SoundConfigura
     if (!outer) return { opening: '', closing: '' };
 
     const pairs = [{ open: parts[index], close: outer.close }];
-    if (site.kind === 'oscillator' || site.kind === 'voice' || site.kind === 'preset') {
+    if (site.kind === 'oscillator' || site.kind === 'voice' || site.kind === 'chip' || site.kind === 'preset') {
         const object = outer.entries.find(entry => entry[0].text === '{');
         const fields = object && delimited(object, 0);
         if (object && fields) pairs.push({ open: object[0], close: fields.close });
@@ -327,7 +327,7 @@ export class SoundSource {
         const makeBinding = (statement: Declaration | Assignment, name?: string): SoundBinding | undefined => {
             const range = assignmentValue(this.source, this.range(statement));
             const call = statement.value.FunctionCall;
-            if (!range || !call || !['Oscillator', 'Voice', 'loadPreset'].includes(call.function)) return;
+            if (!range || !call || !['Oscillator', 'Voice', 'Chip', 'loadPreset'].includes(call.function)) return;
             const fields = new Map(call.args.find(arg => arg.ObjectLit)?.ObjectLit ?? []);
             const waveform = fields.get('type')?.StringLit ?? 'triangle';
             const preset = call.function === 'loadPreset' && call.args[0]?.StringLit !== 'Oscillator'
@@ -356,7 +356,7 @@ export class SoundSource {
                 const binding = makeBinding(value, declaration?.name);
                 if (!binding) return;
                 const call = value.value.FunctionCall!;
-                const kind = call.function === 'Voice' ? 'voice' :
+                const kind = call.function === 'Voice' ? 'voice' : call.function === 'Chip' ? 'chip' :
                     call.function === 'Oscillator' || call.args[0]?.StringLit === 'Oscillator' ? 'oscillator' : 'preset';
                 result.push({ ...this.range(value), kind, binding, expression: value.value,
                     label: `${declaration?.name ?? 'track instrument'} ${kind}` });
