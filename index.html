@@ -402,6 +402,7 @@
                     <button id="song-play-full" type="button" hidden>Play full mix</button>
                 </div>
             </details>
+            <button id="song-commands" type="button" aria-haspopup="dialog">Commands</button>
             <div class="editor-tools">
                 <button id="song-code-toggle" type="button" hidden aria-controls="song-code song-visual">Show Code</button>
                 <button id="song-advanced" type="button" aria-label="Advanced controls" aria-pressed="false" aria-controls="song-advanced-visual song-advanced-tracker song-advanced-code">Advanced</button>
@@ -513,6 +514,7 @@
                 <label><input type="checkbox" id="song-record-countin"> One-bar count-in</label>
             </div>
         </section>
+        <div id="song-shortcuts" class="shortcut-reference"></div>
         <div id="tracker-shortcuts" class="shortcut-reference"></div>
     </section>
     <div class="editor-wrapper" id="panel-editor" role="tabpanel" aria-labelledby="tab-editor">
@@ -583,12 +585,33 @@
                         <tbody></tbody>
                     </table>
                 </div>
-                <div id="song-arrange" hidden>
+                <section id="song-arrange" aria-label="Arrangement" hidden>
+                    <div class="roll-tools">
+                        <label>Phrase <select id="arrange-phrase"></select></label>
+                        <label>Snap <select id="arrange-snap"><option value="4">Bar (4 beats)</option><option value="1">Beat</option><option value="0.25">Quarter beat</option></select></label>
+                        <label>Position (beat) <input id="arrange-position" type="number" min="1" step="any" value="1"></label>
+                        <button id="arrange-seek" type="button">Set playhead</button>
+                        <button id="arrange-rewind" type="button">Rewind</button>
+                        <button id="arrange-place" type="button" title="Drag to the timeline or place at the entered position">Place phrase</button>
+                        <button id="arrange-move" type="button">Move selected here</button>
+                    </div>
+                    <details id="arrange-loop-controls" class="compact-disclosure">
+                        <summary>Loop range</summary>
+                        <div class="roll-tools">
+                            <label>Start (beat) <input id="arrange-loop-start" type="number" min="1" step="any"></label>
+                            <button id="arrange-set-a" type="button">Set start at playhead</button>
+                            <label>End (beat) <input id="arrange-loop-end" type="number" min="1" step="any"></label>
+                            <button id="arrange-set-b" type="button">Set end at playhead</button>
+                            <button id="arrange-loop" type="button" aria-pressed="false">Loop range</button>
+                            <button id="arrange-clear-loop" type="button">Clear range</button>
+                        </div>
+                    </details>
+                    <p id="arrange-status" role="status"></p>
                     <div class="song-arrange" role="region" aria-label="Track timeline" tabindex="0">
-                        <div id="song-arrange-ruler" class="arrange-row arrange-ruler" aria-hidden="true"></div>
+                        <div id="song-arrange-ruler" class="arrange-row arrange-ruler"></div>
                         <ul class="arrange-lanes" aria-label="Track calls"></ul>
                     </div>
-                </div>
+                </section>
                 <details id="song-selection-tools" class="compact-disclosure selection-tools" hidden>
                     <summary>Selection <span id="song-selection"></span></summary>
                     <details id="tracker-cell-details" class="roll-tools">
@@ -790,6 +813,15 @@
             </section>
         </div>
     </div>
+    <dialog id="song-command-dialog" aria-labelledby="song-command-title">
+        <div class="workspace-heading">
+            <h2 id="song-command-title">Commands</h2>
+            <button id="song-command-close" type="button">Close commands</button>
+        </div>
+        <label>Find a command <input id="song-command-query" type="search" autofocus></label>
+        <p id="song-command-status" role="status"></p>
+        <ul id="song-command-results"></ul>
+    </dialog>
     <div class="editor-statusbar">
         <div class="status-left">
             <span id="status-errors" class="status-errors" role="alert"></span>

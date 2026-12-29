@@ -10,6 +10,7 @@ import { addSampleInstrument, changeSampleMappings, copySampleInstrument, mappin
 import { addReleaseSampleCatalog } from '../scripts/release-sample-catalog.mjs';
 import { configurationFoldDelimiters, inlineInstrumentFold, SoundSource } from '../src/sound-edit.ts';
 import { arrangeLanes } from '../src/arrangement.ts';
+import { arrangementPhrases, isArrangementWait, planArrangementEdit } from '../src/arrangement-edit.ts';
 import { playbackOptions, trackCalls } from '../src/track-playback.ts';
 import test from 'node:test';
 import { automationSource, midiSignal, simplifyCurve, targetValue } from '../src/midi-automation.ts';
@@ -256,6 +257,62 @@ test('arrangement move preserves placement positions and a new instrument replac
     assert.equal(plottedNotes(inspect_song(withInstrument))[0].instrument.waveform, 'square');
 });
 
+
+test('Arrange moves a whole section while keeping overlap, arguments, and neighbors', () => {
+    const source = `const lead = Oscillator({type: "sine"});
+intro();
+bass() 4;
+chorus*86@3(lead)^D4 4; // section
+outro();
+track intro() { C4 4 }
+track bass() { C2 8 }
+track chorus(inst) { melody(inst); }
+track melody(inst) { track.instrument = inst; E4 2; G4 2 }
+track outro() { C5 4 }`;
+    const song = inspect_song(source);
+    const chorus = song.placements.findIndex(clip => clip.track === 'chorus');
+    const plan = planArrangementEdit(source, song, chorus, 6);
+    const edited = applyEdits(source, plan.edits);
+    const updated = inspect_song(edited);
+    plan.validate(updated);
+    assert.match(edited, /chorus\*86@3\(lead\)\^D4/);
+    assert.match(edited, /\/\/ section/);
+    assert.deepEqual(updated.placements.map(clip => [clip.track, clip.beat]),
+        [['intro', 0], ['bass', 0], ['chorus', 6], ['melody', 6], ['outro', 8]]);
+});
+
+test('Arrange can place an existing section or move the first call using a quiet wait', () => {
+    const source = 'verse() 4; breakPart(); track verse() { C4 4 } track breakPart() { G4 4 } track spare() { E4 2 }';
+    const song = inspect_song(source);
+    const spare = arrangementPhrases(source, song).find(phrase => phrase.name === 'spare');
+    const add = planArrangementEdit(source, song, spare, 2);
+    const placed = inspect_song(applyEdits(source, add.edits));
+    add.validate(placed);
+    assert.deepEqual(placed.placements.map(clip => [clip.track, clip.beat]), [['verse', 0], ['spare', 2], ['breakPart', 4]]);
+    const move = planArrangementEdit(source, song, 0, 2.5);
+    const changed = inspect_song(applyEdits(source, move.edits));
+    move.validate(changed);
+    assert.ok(isArrangementWait(changed, changed.placements[0].track));
+    assert.deepEqual(changed.placements.slice(1).map(clip => [clip.track, clip.beat]), [['verse', 2.5], ['breakPart', 4]]);
+});
+
+test('Arrange keeps tempo changes and refuses moving a section across a root scheduling boundary', () => {
+    const source = 'song.beatsPerMinute = 100; intro() 4; song.beatsPerMinute = 80; verse() 4; outro(); ' +
+        'track intro() { C4 4 } track verse() { E4 4 } track outro() { G4 4 }';
+    const song = inspect_song(source);
+    assert.throws(() => planArrangementEdit(source, song, 0, 8), /scheduling block/);
+    const plan = planArrangementEdit(source, song, 1, 5);
+    const after = inspect_song(applyEdits(source, plan.edits));
+    plan.validate(after);
+    assert.equal(after.placements.find(clip => clip.track === 'verse').beat, 5);
+    assert.equal(after.placements.find(clip => clip.track === 'outro').beat, song.placements[2].beat);
+});
+
+test('full-mix loop playback maps a range without taking over clip isolation', () => {
+    const song = inspect_song('part(); track part() { C4 8 }');
+    assert.deepEqual(playbackOptions(song, { mode: 'song', startBeat: 0, loop: { start: 2, end: 5 } }, new Set(), false),
+        { startBeat: 0, range: { start: 2, end: 5, repeat: true }, mix: { mutedInstruments: [] } });
+});
 
 test('visual inspection and audio share one Rust document revision', () => {
     const document = new SongDocument(original);

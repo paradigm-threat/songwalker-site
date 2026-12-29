@@ -1,7 +1,7 @@
 import type { KitAlias, KitBinding, SampleLibrary } from 'songwalker-js';
 
 export type Span = { span_start: number; span_end: number };
-export type Track = Span & { name: string; params: string[]; body: Statement[] };
+export type Track = Span & { name: string; params: string[]; defaults?: Array<[string, Expression]>; body: Statement[] };
 export type Expression = {
     Identifier?: string; StringLit?: string; Number?: number;
     FunctionCall?: { function: string; args: Expression[] };

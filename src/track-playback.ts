@@ -4,7 +4,7 @@ import type { Inspection, Placement } from './song-edit.ts';
 export type CallReference = { lane: string; occurrence: number; count: number };
 export type TrackCall = CallReference & { name: string; start: number; end: number };
 export type PlaybackTarget =
-    | { mode: 'song'; startBeat?: number }
+    | { mode: 'song'; startBeat?: number; loop?: { start: number; end: number } }
     | { mode: 'audition'; lane: string }
     | { mode: 'call' | 'loop'; call: CallReference; audition: boolean };
 
@@ -30,7 +30,11 @@ export function playbackOptions(
     const mix: SongMonitorMix = {
         mutedInstruments: song.instruments.flatMap((instrument, index) => muted.has(instrument.key) ? [index] : []),
     };
-    if (target.mode === 'song') return { startBeat: target.startBeat, mix };
+    if (target.mode === 'song') {
+        const range = target.loop && target.loop.end <= song.score.total_beats + 0.00002
+            ? { ...target.loop, repeat: true } : undefined;
+        return { startBeat: target.startBeat, range, mix };
+    }
     const calls = trackCalls(song.placements);
     const lane = target.mode === 'audition' ? target.lane : target.call.lane;
     const named = calls.filter(call => call.lane === lane && call.end > call.start);

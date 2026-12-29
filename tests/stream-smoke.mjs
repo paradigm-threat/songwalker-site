@@ -125,6 +125,9 @@ browserSuite: try {
       track intro(inst) { track.instrument = inst; C4 1 }
       track verse(inst) { track.instrument = inst; E4 1 G4 1 }`;
     const pitchedSong = 'motif()^C4 2; motif()^F4 2; track motif() { A4@0.5 1 E5@0.5 1 }';
+    const arrangedSong = 'intro(); rhythm() 4; chorus() 4; outro(); ' +
+        'track intro() { C4 4 } track rhythm() { C2 12 } track chorus() { keys(); } ' +
+        'track keys() { G4 2; A4 2 } track outro() { E4 4 }';
     const configurationExample = homepageExamples().source;
     const isolatedExample = await readFile(new URL('../src/examples/slow-echo.sw', import.meta.url), 'utf8');
     await send('Page.enable');
@@ -133,6 +136,7 @@ browserSuite: try {
         source: `window.audioChunks = [];
           try {
               if (location.search === '?sample-test') localStorage.setItem(${storageKey}, ${JSON.stringify(homepageChoir().source)});
+              else if (location.search === '?arrange-controls') localStorage.setItem(${storageKey}, ${JSON.stringify(arrangedSong)});
               else if (location.search === '?arrange-test') localStorage.setItem(${storageKey}, ${JSON.stringify(homepageExamples().source)});
               else if (location.search === '?configuration-test') localStorage.setItem(${storageKey}, ${JSON.stringify(configurationExample)});
               else if (location.search === '?isolated-effects-test') localStorage.setItem(${storageKey}, ${JSON.stringify(isolatedExample)});
@@ -167,6 +171,143 @@ browserSuite: try {
           };`,
     });
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+    if (process.env.SONGWALKER_ARRANGE_ONLY === '1') {
+        await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?arrange-controls' });
+        await until(() => evalJs('window.musicPlayAttached'), 'Arrange fixture did not initialize');
+        const key = async (key, code, value, modifiers = 0) => {
+            await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code, windowsVirtualKeyCode: value, modifiers });
+            await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: value, modifiers });
+        };
+        const command = async name => {
+            await key('K', 'KeyK', 75, 9);
+            assert.equal(await evalJs('document.activeElement.id'), 'song-command-query');
+            await evalJs(`(() => { const input = document.querySelector('#song-command-query');
+                input.value = ${JSON.stringify(name)}; input.dispatchEvent(new Event('input')); })()`);
+            await key('Enter', 'Enter', 13);
+            assert.equal(await evalJs('document.querySelector("#song-command-dialog").open'), false);
+        };
+        const setBeat = async beat => {
+            await command('Go to beat');
+            assert.equal(await evalJs('document.activeElement.id'), 'arrange-position');
+            await evalJs('document.querySelector("#arrange-position").value = ' + beat);
+            await key('Enter', 'Enter', 13);
+            await key('Tab', 'Tab', 9);
+        };
+        const saved = () => evalJs(`localStorage.getItem(${storageKey})`);
+        await command('Show Arrange');
+        await until(() => evalJs('!document.querySelector("#song-arrange").hidden'), 'Arrange did not open');
+        await setBeat(9);
+        assert.equal(await saved(), arrangedSong, 'Setting the playhead changed code');
+        await command('Choose phrase to place');
+        assert.equal(await evalJs('document.activeElement.id'), 'arrange-phrase');
+        await evalJs(`const picker = document.querySelector('#arrange-phrase');
+            picker.value = 'chorus()'; picker.dispatchEvent(new Event('change'));`);
+        await command('Place phrase at position');
+        await until(() => evalJs('document.querySelector("#arrange-status").textContent.includes("placed at beat 9")'),
+            'A linked Chorus was not placed from the keyboard');
+        const placed = await saved();
+        const start = await evalJs(`(() => {
+            const clip = [...document.querySelectorAll('.arrange-clip')].find(element => element.getAttribute('aria-label').startsWith('chorus, beat 9,'));
+            const rect = clip.getBoundingClientRect();
+            return { x: rect.left + 6, y: rect.top + 10 };
+        })()`);
+        const finish = await evalJs(`(() => {
+            const ruler = document.querySelector('#song-arrange-ruler');
+            const box = ruler.querySelector('.arrange-rail').getBoundingClientRect();
+            return {x: box.left + box.width * 10 / Number(ruler.dataset.beats) + 6, y: ${start.y}};
+        })()`);
+        await evalJs('document.querySelector("#arrange-snap").value = "1"');
+        await mouse('mousePressed', start);
+        await mouse('mouseMoved', finish);
+        await until(() => evalJs('document.querySelector(".arrange-drag-marker")?.textContent.includes("beat 11")'),
+            'Dragging did not show the proposed position');
+        assert.equal(await saved(), placed, 'Drag wrote to Code before drop');
+        await key('Escape', 'Escape', 27);
+        await mouse('mouseReleased', finish);
+        assert.equal(await saved(), placed, 'Canceling a drag edited Code');
+        await mouse('mousePressed', start);
+        await mouse('mouseMoved', finish);
+        await mouse('mouseReleased', finish);
+        await until(() => evalJs('document.querySelector("#arrange-status").textContent.includes("moved at beat 11")'),
+            'Dragging did not move the selected section');
+        assert.ok(await evalJs(`[...document.querySelectorAll('.arrange-clip')].some(node => node.getAttribute('aria-label').startsWith('outro, beat 9,'))`),
+            'Moving Chorus moved the neighboring outro');
+        await command('Undo');
+        assert.equal(await saved(), placed, 'Move was not one Undo step');
+        const tap = await evalJs(`(() => {
+            const ruler = document.querySelector('#song-arrange-ruler');
+            const rect = ruler.querySelector('.arrange-scrub').getBoundingClientRect();
+            return {x: rect.left + rect.width * 0.2, y: rect.top + rect.height / 2};
+        })()`);
+        await mouse('mousePressed', tap);
+        await mouse('mouseReleased', tap);
+        assert.ok(await evalJs('document.querySelector("#song-seek").valueAsNumber') > 1, 'Clicking the ruler did not set playback position');
+        await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+        await until(() => evalJs('document.querySelector("#song-workspace").classList.contains("single-panel")'),
+            'Touch layout did not activate');
+        const touchOrigin = await evalJs(`(() => {
+            const rect = document.querySelector('#arrange-place').getBoundingClientRect();
+            return {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2};
+        })()`);
+        const touchTarget = await evalJs(`(() => {
+            const ruler = document.querySelector('#song-arrange-ruler');
+            const rect = ruler.querySelector('.arrange-rail').getBoundingClientRect();
+            return {x: rect.left + rect.width * 10 / Number(ruler.dataset.beats), y: rect.bottom + 8};
+        })()`);
+        await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touchOrigin] });
+        await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [touchTarget] });
+        await until(() => evalJs('document.querySelector(".arrange-drag-marker")?.textContent.includes("beat 11")'),
+            'Touch drag did not show the target beat');
+        await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await until(() => evalJs('document.querySelector("#arrange-status").textContent.includes("placed at beat 11")'),
+            'Dragging a phrase from the picker with touch did not create a placement').catch(async error => {
+                throw Error(error.message + ': ' + await evalJs('document.querySelector("#arrange-status").textContent'));
+            });
+        await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+        await until(() => evalJs('!document.querySelector("#song-workspace").classList.contains("single-panel")'),
+            'Desktop layout did not restore after the touch drop');
+        await command('Undo');
+        assert.equal(await saved(), placed, 'Undo did not remove the placement made by touch');
+        await setBeat(4);
+        await evalJs('document.querySelector(".song-arrange").focus()');
+        await key('[', 'BracketLeft', 219, 9);
+        assert.equal(await evalJs('document.querySelector("#arrange-loop-start").valueAsNumber'), 4);
+        await setBeat(6);
+        await evalJs('document.querySelector(".song-arrange").focus()');
+        await key(']', 'BracketRight', 221, 9);
+        assert.equal(await evalJs('document.querySelector("#arrange-loop-end").valueAsNumber'), 6);
+        await setBeat(1);
+        await evalJs('document.querySelector(".song-arrange").focus()');
+        await key('L', 'KeyL', 76, 9);
+        assert.equal(await evalJs('document.querySelector("#arrange-loop").getAttribute("aria-pressed")'), 'true',
+            await evalJs('document.querySelector("#arrange-status").textContent'));
+        await evalJs('document.querySelector(".song-arrange").focus()');
+        await key(' ', 'Space', 32);
+        await until(() => evalJs('document.querySelector("#song-play-label").textContent === "Pause"'), 'Space did not start Arrange playback');
+        const at = () => evalJs('document.querySelector("#song-seek").valueAsNumber');
+        assert.ok(await at() >= 3 && await at() < 5, 'Play did not jump to A from outside the range');
+        await until(async () => await at() > 4, 'Playback did not advance within the loop');
+        await until(async () => await at() < 4, 'Playback did not wrap from B to A');
+        await command('Stop');
+        assert.equal(await saved(), placed, 'Loop points changed the song source');
+        await evalJs('document.querySelector("#song-commands").focus()');
+        await key('K', 'KeyK', 75, 9);
+        await key('Escape', 'Escape', 27);
+        assert.equal(await evalJs('document.activeElement.id'), 'song-commands');
+        await command('Show Settings');
+        assert.match(await evalJs('document.querySelector("#song-shortcuts").textContent'), /Toggle loop range.*Shift\+L/);
+        assert.match(await evalJs('document.querySelector("#tracker-shortcuts").textContent'), /shortcuts/);
+        const userAgent = await evalJs('navigator.userAgent');
+        await send('Emulation.setUserAgentOverride', { userAgent, platform: 'Linux x86_64' });
+        await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?arrange-controls' });
+        await until(() => evalJs('document.querySelector("#song-commands").title === "Alt+Shift+K"'), 'The non-Mac binding was not displayed');
+        await command('Show Arrange');
+        await setBeat(5);
+        assert.equal(await evalJs('document.querySelector("#arrange-position").valueAsNumber'), 5);
+        assert.deepEqual(pageErrors, []);
+        console.log('Chrome verified keyboard placement, pointer drag/cancel, atomic Undo, playhead, looping, and shortcut discovery.');
+        break browserSuite;
+    }
     if (process.env.SONGWALKER_MIDI_ONLY === '1') {
         const fixture = 'song.beatsPerMinute = 120; part() 8; track part() { track.instrument = "saw"; C4@1 1 E4@1 1 G4@1 1 5 } const spare = Oscillator({type:"triangle", cutoff:64}); const alias = spare;';
         await send('Page.addScriptToEvaluateOnNewDocument', {

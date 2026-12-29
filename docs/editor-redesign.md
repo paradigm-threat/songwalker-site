@@ -143,3 +143,14 @@ and exports use the song's original instrument assignments and mix.
 A committed edit updates the song in memory. While stopped, choose **Play
 from here** or **Loop call** to hear the edit in context. A playing loop
 updates to the latest valid song revision.
+
+
+## Arrange timeline and shortcuts
+
+Open **Arrange** from the Editor’s **View** picker. Choose a phrase or section, type a starting beat, and use **Place phrase**. You can also drag the Place button onto the timeline. Drag an existing clip or choose **Move selected here** to relocate it. Ruler labels count bars in groups of four beats. Position and loop fields use one-based beats.
+
+A new placement shares its source definition. Use **Make Unique** before editing one occurrence separately. A section moves with its children. Arrange validates source and playback positions before applying an edit in one Undo step. Nested or generated calls remain available for inspection. If a scheduled state change makes a move unsafe, Arrange explains why and leaves the source intact.
+
+Click the ruler or use **Set playhead** to choose where the full mix starts. **Rewind** returns to beat 1. In **Loop range**, set A and B using the fields or the playhead buttons. With the loop on, playback wraps from B to A and starts at A if the cursor is outside the range. **Loop Call** remains available for repeating one selected call.
+
+Press **Option+Shift+K** on macOS or **Alt+Shift+K** elsewhere to open searchable **Commands**. Settings shows the active bindings alongside the Tracker profile. For example, use Option/Alt+Shift+A to open Arrange, Option/Alt+Shift+G to focus Position, and Option/Alt+Shift+L to toggle the loop. Space starts or pauses playback outside text, note-entry, and native activation controls.

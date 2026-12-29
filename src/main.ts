@@ -12,6 +12,8 @@ import { enableRemoteNavigation } from './tv-navigation';
 import { mountLocalLibrary } from './local-library';
 import { mountTabs, mountWorkspaceTabs } from './workspace-tabs';
 import { mountMidiRecorder } from './midi-recorder';
+import { mountSongCommands } from './song-commands';
+import type { LoopRange } from './arrangement-controls';
 
 interface NoteEvent {
     time: number;
@@ -283,8 +285,16 @@ async function main() {
     let workspacePlayback = (_song: Inspection | undefined, _call: TrackCall | undefined) => {};
     let workspaceRevision = (_snapshot: Snapshot | undefined) => {};
     let refreshInstruments = (_song?: Inspection, _localSpans?: boolean) => {};
+    let arrangeLoop: LoopRange | undefined;
+    let arrangeCursor = 0;
+    let setTimelinePosition = (_beat: number) => {};
     const workspace = mountSongWorkspace(editor, {
         showTab,
+        arrangeSeek: beat => setTimelinePosition(beat),
+        arrangeLoop: range => {
+            arrangeLoop = range;
+            if (player.isPlaying) void compileAndPlay({ mode: 'song', loop: range }, player.getCurrentBeat());
+        },
         readChipFile: (path, signal) => chipReader(signal)(path),
         playbackSource: source => openedArchive ? openedArchive.playbackSource(source) : source,
         soundChanged: () => sampleControls?.refresh(),
@@ -1157,6 +1167,8 @@ async function main() {
     }
 
     function stop(commitRecording = true) {
+        const inArrange = workspace.isArranging();
+        const at = inArrange && (player.isPlaying || paused) ? player.getCurrentBeat() : arrangeCursor;
         if (recorder.isBusy()) recorder.finish(commitRecording);
         pendingPreparation?.abort();
         pendingAudition?.abort();
@@ -1168,8 +1180,10 @@ async function main() {
         previewPresets = '';
         activeTarget = undefined;
         activeSnapshot = undefined;
-        seek.value = '0';
         player.stop();
+        arrangeCursor = inArrange ? at : 0;
+        seek.value = String(arrangeCursor);
+        workspace.setArrangeHead(arrangeCursor);
         updateMonitorControls();
         highlighter.stop();
     }
@@ -1183,6 +1197,10 @@ async function main() {
         workspace.closeConfiguration();
         workspace.resetTracker();
         stop(false);
+        workspace.clearArrangeLoop();
+        arrangeCursor = 0;
+        seek.value = '0';
+        workspace.setArrangeHead(0);
         muted.clear();
         instrumentControlsKey = '';
         instrumentSong = undefined;
@@ -1350,7 +1368,8 @@ async function main() {
         if (player.isPlaying) {
             paused = true;
             player.pause();
-        } else if (paused && editor.getValue() === playingSource) {
+        } else if (paused && editor.getValue() === playingSource &&
+            (!workspace.isArranging() || activeTarget?.mode !== 'song' || activeTarget.loop === arrangeLoop)) {
             paused = false;
             player.resume().then(() => {
                 if (activeSnapshot && activeSnapshot.source === activeSnapshot.playbackSource) highlighter.start();
@@ -1358,11 +1377,14 @@ async function main() {
                 stop();
                 showStatusError(String(error));
             });
+        } else if (workspace.isArranging()) {
+            void compileAndPlay({ mode: 'song', loop: arrangeLoop, startBeat: paused ? player.getCurrentBeat() : arrangeCursor });
         } else void compileAndPlay();
     });
     fromBtn.addEventListener('click', () => {
         closePlaybackOptions();
-        void compileAndPlay(activeTarget ?? { mode: 'song' }, seek.valueAsNumber);
+        if (workspace.isArranging()) void compileAndPlay({ mode: 'song', loop: arrangeLoop }, arrangeCursor);
+        else void compileAndPlay(activeTarget ?? { mode: 'song' }, seek.valueAsNumber);
     });
     fullMixBtn.addEventListener('click', () => {
         closePlaybackOptions();
@@ -1443,15 +1465,45 @@ async function main() {
         id: 'songwalker.play',
         label: 'Play Song',
         keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],
-        run: () => compileAndPlay(),
+        run: () => { playBtn.click(); },
     });
 
     // Display playback state + stop visualisers when done
     let bpmForSeek = 120;
+    setTimelinePosition = beat => {
+        if (!Number.isFinite(beat) || beat < 0) return;
+        arrangeCursor = beat;
+        seek.value = String(beat);
+        workspace.setArrangeHead(beat);
+        if (player.isPlaying && activeTarget?.mode !== 'song') {
+            void compileAndPlay({ mode: 'song', loop: arrangeLoop }, beat);
+            return;
+        }
+        if (paused || player.isPlaying) {
+            void player.seekToSeconds(beat * 60 / bpmForSeek)
+                .then(() => {
+                    if (!player.isPlaying) {
+                        const resumed = player.getCurrentBeat();
+                        arrangeCursor = resumed;
+                        workspace.setArrangeHead(resumed);
+                        workspace.setPlayhead(resumed);
+                    }
+                })
+                .catch(error => showStatusError(String(error)));
+        }
+    };
     seek.addEventListener('change', () => {
-        void player.seekToSeconds(seek.valueAsNumber * 60 / bpmForSeek)
+        if (workspace.isArranging()) setTimelinePosition(seek.valueAsNumber);
+        else void player.seekToSeconds(seek.valueAsNumber * 60 / bpmForSeek)
             .then(() => { if (!player.isPlaying) workspace.setPlayhead(seek.valueAsNumber); })
             .catch(error => showStatusError(String(error)));
+    });
+    mountSongCommands({
+        arranging: workspace.isArranging,
+        recording: recorder.isBusy,
+        showTab,
+        showView: workspace.showView,
+        showCode: workspace.focusCode,
     });
     let playheadFrame: number | undefined;
     function refreshPlayhead() {
