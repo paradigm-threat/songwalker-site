@@ -16,6 +16,9 @@ if (typeof coreBindings.supports_single_timing_model !== 'function') {
 if (typeof coreBindings.supports_vocal_instrument !== 'function') {
     throw Error('Build with the Voice-enabled Songwalker SDK. Set SONGWALKER_JS_DIST to its dist directory.');
 }
+if (typeof coreBindings.supports_chip_instrument !== 'function') {
+    throw Error('Build with the Chip-enabled Songwalker SDK. Set SONGWALKER_JS_DIST to its dist directory.');
+}
 
 const modern = await addModernEssentials(examples.assets,
     process.env.SONGWALKER_MODERN_CATALOG || process.env.SONGWALKER_EXAMPLE_CATALOG);

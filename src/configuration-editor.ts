@@ -136,7 +136,7 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
             return;
         }
         const sounds = site.kind === 'oscillator' || site.kind === 'kit';
-        const tab = sounds || site.kind === 'voice' ? 'instruments' : 'library';
+        const tab = sounds || site.kind === 'voice' || site.kind === 'chip' ? 'instruments' : 'library';
         const panel = element('panel-' + tab);
         const active = { site, source: current.source, text: model.getValue(), libraries: current.libraries ?? [], panel };
         session = active;
@@ -152,6 +152,8 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
             getEdits = async () => ({ edits: host.soundEdits() });
         } else if (site.kind === 'voice') {
             setupVoice(active);
+        } else if (site.kind === 'chip') {
+            setupChip(active);
         } else if (site.library) {
             setupLibrary(active, site.library);
         } else {
@@ -159,6 +161,19 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
         }
         refreshLayout();
         title.focus({ preventScroll: true });
+    }
+
+    function setupChip(active: Session) {
+        const fields = new Map(active.site.expression?.FunctionCall?.args.find(arg => arg.ObjectLit)?.ObjectLit ?? []);
+        const file = fields.get('file')?.StringLit ?? '';
+        const mode = fields.get('mode')?.StringLit ?? 'song';
+        const sample = fields.get('sample')?.StringLit ?? '';
+        const note = document.createElement('p');
+        note.textContent = file
+            ? `Chip ${mode} render from ${file}${sample ? ` · ${sample}` : ''}. Edit mute, sample, and enhancement settings in the source.`
+            : 'Chip instruments play an SPC or NSF render. Set the file path in the source.';
+        body.append(note);
+        getEdits = async () => ({ edits: [] });
     }
 
     function setupVoice(active: Session) {

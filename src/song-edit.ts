@@ -32,7 +32,18 @@ export type VoiceConfig = {
     formant_scale: number;
     breath: number;
 };
+export type ChipConfig = {
+    file: string;
+    mode?: string;
+    track?: number;
+    mute?: string[];
+    sample?: string;
+    overlap?: string;
+    release?: string;
+    enhance?: Record<string, unknown>;
+};
 export type Instrument = {
+    chip?: ChipConfig;
     voice?: VoiceConfig;
     voice_cue?: { text: string; pitched: boolean; call: number };
     waveform: string;

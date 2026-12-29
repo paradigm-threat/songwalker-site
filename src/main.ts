@@ -586,6 +586,22 @@ async function main() {
         return state;
     }
 
+    function chipReader(signal: AbortSignal) {
+        return async (path: string) => {
+            if (openedArchive) {
+                try { return openedArchive.embeddedFile(path); } catch { /* try the pinned reader */ }
+                const options = openedArchive.assetOptions(signal);
+                if (options.readAsset) return new Uint8Array(await options.readAsset(path, 5_000_000, undefined));
+            }
+            if (/^https:\/\//.test(path)) {
+                const response = await fetch(path, { signal });
+                if (!response.ok) throw Error(`Could not download chip file ${path}`);
+                return new Uint8Array(await response.arrayBuffer());
+            }
+            throw Error(`Chip file '${path}' is not in the open archive`);
+        };
+    }
+
     async function preparePresets(snapshot: Snapshot, request: AbortController) {
         const song = snapshot.song;
         if (openedArchive && openedArchive === builtInArchive) {
@@ -732,6 +748,8 @@ async function main() {
             configureOutput();
             if (request.signal.aborted) return;
             const presetsJson = await preparePresets(snapshot, request);
+            if (request.signal.aborted) return;
+            player.chipReader = chipReader(request.signal);
             if (request.signal.aborted) return;
             if (!workspace.isCurrent(snapshot)) {
                 showStatusWarning('The song changed while loading. Press Play to hear the current version.');
@@ -940,7 +958,8 @@ async function main() {
         try {
             const snapshot = workspace.playbackSnapshot();
             const presetsJson = await preparePresets(snapshot, request);
-            if (!request.signal.aborted) player.exportWav(snapshot.playbackSource, 'song.wav', presetsJson);
+            player.chipReader = chipReader(request.signal);
+            if (!request.signal.aborted) await player.exportWav(snapshot.playbackSource, 'song.wav', presetsJson);
         } catch (error) {
             if (!request.signal.aborted) showStatusError(String(error));
         }
