@@ -62,6 +62,7 @@ export type Note = {
     state?: { tuning_pitch: number; beats_per_minute: number; gain: number; effect_route?: number };
 };
 export type EffectNode = {
+    Compressor?: unknown;
     Delay?: { seconds: number; feedback: number; mix: number };
     Reverb?: { room_size: number; damping: number; mix: number };
 };

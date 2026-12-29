@@ -473,6 +473,12 @@
     </section>
     <section class="workspace-panel" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
         <div class="roll-tools">
+            <label>
+                <input id="song-listening-limiter" type="checkbox" checked aria-describedby="song-listening-limiter-help">
+                Limit playback and live audition
+            </label>
+            <span id="song-listening-limiter-help">Protects the combined listening output. WAV export uses the song’s master settings.</span>
+            <span id="song-listening-limiter-status" role="status"></span>
             <label class="advanced-editor-setting">
                 <input id="song-advanced" type="checkbox" aria-controls="song-advanced-visual song-advanced-tracker song-advanced-code">
                 Show advanced editor controls
@@ -815,6 +821,15 @@
                                 <fieldset id="song-effect-fields" class="roll-tools note-edit-tools">
                                     <legend>Song effects</legend>
                                     <div id="song-effect-controls" class="sound-controls"></div>
+                                </fieldset>
+                                <fieldset class="roll-tools note-edit-tools">
+                                    <legend>Master loudness</legend>
+                                    <div class="sound-actions">
+                                        <button id="song-master-preset" type="button">Apply gentle master compression</button>
+                                        <button id="song-master-analyze" type="button" aria-describedby="song-master-help">Analyze &amp; apply gain</button>
+                                    </div>
+                                    <p id="song-master-help">Targets −16 LUFS with peak headroom. Dynamic songs may stay quieter.</p>
+                                    <p id="song-master-status" role="status"></p>
                                 </fieldset>
                                 <fieldset id="song-track-effect-fields" class="roll-tools note-edit-tools" hidden>
                                     <legend>Track effects</legend>

@@ -1,3 +1,6 @@
+song.masterGainDb = 7.75;
+song.peakCeilingDbtp = -1;
+
 song.beatsPerMinute = 96;
 song.tuningPitch = 440;
 song.endMode = "tail";

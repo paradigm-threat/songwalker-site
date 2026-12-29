@@ -17,7 +17,7 @@ function initialChain(track: Track) {
 function definitions(song: Inspection) {
     return song.program.statements.flatMap(({ ConstDecl }) => {
         const type = ConstDecl?.value.FunctionCall?.function;
-        return ConstDecl && (type === 'Delay' || type === 'Reverb') ? [{ name: ConstDecl.name, type }] : [];
+        return ConstDecl && (type === 'Delay' || type === 'Reverb' || type === 'Compressor') ? [{ name: ConstDecl.name, type }] : [];
     });
 }
 
@@ -84,7 +84,7 @@ export function mountTrackEffects(host: Host) {
         const stages = route === undefined ? undefined : current.song.score.events.find(({ kind }) =>
             kind.EffectRoute?.id === route)?.kind.EffectRoute?.effects;
         playing.textContent = current.note
-            ? 'Selected note · ' + (stages?.map(effect => effect.Delay ? 'Delay' : 'Reverb').join(' → ') || 'Dry')
+            ? 'Selected note · ' + (stages?.map(effect => effect.Compressor ? 'Compressor' : effect.Delay ? 'Delay' : 'Reverb').join(' → ') || 'Dry')
             : '';
 
         if (previousSource === current.source && previousTrack === current.track.name) return;
@@ -102,7 +102,7 @@ export function mountTrackEffects(host: Host) {
         status.textContent = !editable
             ? 'Edit this chain in Code. The visual editor accepts chains of named effects.'
             : saved.length === 0 && !available.length
-                ? 'Define a named Delay or Reverb in Code to add it here.'
+                ? 'Define a named Compressor, Delay, or Reverb in Code to add it here.'
                 : '';
         render();
     }

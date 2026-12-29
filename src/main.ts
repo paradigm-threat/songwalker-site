@@ -17,6 +17,7 @@ import { mountMidiRecorder } from './midi-recorder';
 import { mountInstrumentEditor, type InstrumentEditorTarget, type InstrumentDraft } from './instrument-editor';
 import type { EditorValues } from './instrument-hook';
 import { instrumentFields, type InstrumentKey } from './sound-edit';
+import { MasteringMeter, normalizationGain, targetLufs, ceilingDbtp } from './mastering';
 import { mountSongCommands } from './song-commands';
 import type { LoopRange } from './arrangement-controls';
 
@@ -393,6 +394,36 @@ async function main() {
         if (loaded !== null) volume.value = loaded;
     } catch { /* Session only. */ }
     let mixAnalyser: AnalyserNode | undefined;
+    let listeningBus: GainNode | undefined;
+    const listeningLimiter = document.querySelector<HTMLInputElement>('#song-listening-limiter')!;
+    const limiterStatus = document.querySelector<HTMLElement>('#song-listening-limiter-status')!;
+    const limiterPreference = STORAGE_KEY + '_listening_limiter';
+    let limiterParameter: AudioParam | undefined;
+    try {
+        listeningLimiter.checked = localStorage.getItem(limiterPreference) !== 'off';
+    } catch { /* Session only. */ }
+    listeningLimiter.onchange = () => {
+        if (limiterParameter) limiterParameter.value = Number(listeningLimiter.checked);
+        try {
+            localStorage.setItem(limiterPreference, listeningLimiter.checked ? 'on' : 'off');
+        } catch { /* Session only. */ }
+    };
+
+    async function connectListeningLimiter(bus: GainNode, analyser: AnalyserNode, context: AudioContext) {
+        try {
+            if (!context.audioWorklet) throw Error('AudioWorklet unavailable');
+            await context.audioWorklet.addModule(import.meta.env.BASE_URL + 'listening-limiter.js');
+            const limiter = new AudioWorkletNode(context, 'songwalker-listening-limiter', {
+                outputChannelCount: [2],
+                parameterData: { enabled: Number(listeningLimiter.checked) },
+            });
+            limiterParameter = limiter.parameters.get('enabled');
+            bus.disconnect(analyser);
+            bus.connect(limiter).connect(analyser);
+        } catch {
+            limiterStatus.textContent = 'The listening limiter is unavailable in this browser.';
+        }
+    }
     function configureOutput(target = player) {
         const analyser = target.getAnalyser();
         if (!analyser) return;
@@ -407,8 +438,11 @@ async function main() {
                 mixAnalyser = context.createAnalyser();
                 mixAnalyser.fftSize = 1024;
                 mixAnalyser.connect(context.destination);
+                listeningBus = context.createGain();
+                listeningBus.connect(mixAnalyser);
+                void connectListeningLimiter(listeningBus, mixAnalyser, context);
             }
-            analyser.connect(output).connect(mixAnalyser);
+            analyser.connect(output).connect(listeningBus!);
             outputs.set(target, output);
         } else {
             output.gain.setTargetAtTime(level, context.currentTime, 0.025);
@@ -678,6 +712,105 @@ async function main() {
         showStatusWarning(instruments.length ? `Using fallback for ${instruments.join(', ')}.` : '');
         return result.json;
     }
+
+    const masterAnalyze = document.querySelector<HTMLButtonElement>('#song-master-analyze')!;
+    const masterStatus = document.querySelector<HTMLElement>('#song-master-status')!;
+    const masterPreset = document.querySelector<HTMLButtonElement>('#song-master-preset')!;
+    let pendingMastering: AbortController | undefined;
+    let measuredRevision: number | undefined;
+    editor.onDidChangeModelContent(() => {
+        if (measuredRevision === undefined || measuredRevision === editVersion()) return;
+        measuredRevision = undefined;
+        if (!pendingMastering) masterStatus.textContent = 'The saved loudness measurement is stale. Analyze the current mix to update it.';
+    });
+
+    masterPreset.onclick = () => {
+        const applied = workspace.applyFactoryMix({
+            'song.masterThreshold': -18, 'song.masterRatio': 2, 'song.masterKnee': 6,
+            'song.masterAttack': 0.02, 'song.masterRelease': 0.15, 'song.masterMakeup': 0,
+        });
+        masterStatus.textContent = applied ? 'Gentle master compression applied. Reanalyze to update the saved gain.'
+            : 'A valid, editable song is required.';
+    };
+
+    masterAnalyze.onclick = async () => {
+        if (pendingMastering) {
+            pendingMastering.abort();
+            return;
+        }
+        const request = new AbortController();
+        const archive = openedArchive;
+        const revision = editVersion();
+        pendingMastering = request;
+        masterAnalyze.textContent = 'Cancel loudness scan';
+        masterStatus.textContent = 'Preparing the song for loudness analysis…';
+        try {
+            if (workspace.recordingLocked()) throw Error('Stop recording before analyzing the song.');
+            const snapshot = workspace.playbackSnapshot();
+            const presets = snapshot.song.required_presets.length
+                ? (await readPresets(snapshot.song, request.signal, archive, true)).json
+                : '[]';
+            const checkCurrent = () => {
+                request.signal.throwIfAborted();
+                if (editVersion() !== revision || openedArchive !== archive || workspace.recordingLocked()) {
+                    throw Error('The song changed during the scan. Analyze it again to save gain.');
+                }
+            };
+            checkCurrent();
+            const rate = player.sampleRate;
+            await prepareChipRenders(snapshot.song.score, rate, chipReader(request.signal), false);
+            checkCurrent();
+            type MasteringStream = ReturnType<SongDocument['stream']> & { peak_reduction_db(): number };
+            const song = snapshot.document as SongDocument & {
+                mastering_stream(rate: number, presets: string, gain: number, ceiling?: number): MasteringStream;
+            };
+
+            async function scan(gain: number, ceiling?: number) {
+                const stream = song.mastering_stream(rate, presets, gain, ceiling);
+                const meter = new MasteringMeter(rate);
+                try {
+                    while (stream.position < stream.frames) {
+                        meter.push(stream.next_stereo(4096));
+                        await new Promise(resolve => window.setTimeout(resolve, 0));
+                        checkCurrent();
+                    }
+                    return { ...meter.finish(), reduction: stream.peak_reduction_db() };
+                } finally {
+                    stream.free();
+                }
+            }
+
+            masterStatus.textContent = 'Analyzing stereo loudness and peaks…';
+            const measured = await scan(0);
+            let gain = normalizationGain(measured);
+            masterStatus.textContent = 'Checking the mastered output…';
+            let finished = await scan(gain, ceilingDbtp);
+            if (finished.dbtp > ceilingDbtp || finished.reduction > 1.05) {
+                gain = Math.floor((gain - Math.max(finished.dbtp - ceilingDbtp, finished.reduction - 1, 0.1)) * 100) / 100;
+                finished = await scan(gain, ceilingDbtp);
+            }
+            if (finished.dbtp > ceilingDbtp || !Number.isFinite(finished.lufs)) {
+                throw Error('The mastered result did not pass the loudness and peak checks.');
+            }
+            const hasSetting = (target: string, value: number) => snapshot.song.score.events.some(({ kind }) =>
+                kind.SetProperty?.target === target && Number(kind.SetProperty.value) === value);
+            const unchanged = hasSetting('song.masterGainDb', gain) && hasSetting('song.peakCeilingDbtp', ceilingDbtp);
+            if (!unchanged && !workspace.applyFactoryMix({ 'song.masterGainDb': gain, 'song.peakCeilingDbtp': ceilingDbtp })) {
+                throw Error('The measured gain could not be saved to the song.');
+            }
+            measuredRevision = editVersion();
+            const note = finished.lufs < targetLufs - 0.2 ? ' This mix stays quieter to preserve dynamics.' : '';
+            masterStatus.textContent = 'Saved ' + gain.toFixed(2) + ' dB. Measured '
+                + finished.lufs.toFixed(1) + ' LUFS, ' + finished.dbtp.toFixed(1) + ' dBTP. Limiter reduction '
+                + finished.reduction.toFixed(1) + ' dB.' + note;
+        } catch (error) {
+            masterStatus.textContent = request.signal.aborted ? 'Loudness scan canceled.'
+                : error instanceof Error ? error.message : String(error);
+        } finally {
+            pendingMastering = undefined;
+            masterAnalyze.textContent = 'Analyze & apply gain';
+        }
+    };
 
     let pendingAudition: AbortController | undefined;
     async function auditionPreset(reference: string, libraries?: PreparePresetOptions['libraries'],

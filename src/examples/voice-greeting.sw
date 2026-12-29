@@ -1,3 +1,6 @@
+song.masterGainDb = 0.43;
+song.peakCeilingDbtp = -1;
+
 // One English pronunciation library serves all three voices.
 const soft = Voice({ preset: "soft", overlap: "hold" });
 const bright = Voice({ preset: "bright", release: "gate" });

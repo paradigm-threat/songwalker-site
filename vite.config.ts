@@ -24,6 +24,10 @@ if (typeof coreBindings.MidiVoice !== 'function') {
     throw Error('Build with the MIDI-enabled Songwalker SDK and set SONGWALKER_JS_DIST to its dist directory.');
 }
 
+if (typeof coreBindings.SongDocument.prototype.mastering_stream !== 'function') {
+    throw Error('Build the Songwalker SDK with the mastering-enabled Core and set SONGWALKER_JS_DIST to its dist directory.');
+}
+
 const modern = await addModernEssentials(examples.assets,
     process.env.SONGWALKER_MODERN_CATALOG || process.env.SONGWALKER_EXAMPLE_CATALOG);
 
@@ -39,7 +43,7 @@ const exampleList = [
     ['voice-greeting', 'Voice Greeting'],
     ['chiptune-march', 'Chiptune March'],
     ['piano-ballad', 'Piano Ballad', true],
-    ['rock-beat', 'Rock Beat', true],
+    ['rock-beat', 'Rock Beat'],
     ['jazz-cafe', 'Jazz Café', true],
     ['funk-slap', 'Funk Slap', true],
     ['latin-groove', 'Latin Groove', true],

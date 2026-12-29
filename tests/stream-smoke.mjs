@@ -155,6 +155,7 @@ browserSuite: try {
               else if (location.search === '?arrange-test') localStorage.setItem(${storageKey}, ${JSON.stringify(homepageExamples().source)});
               else if (location.search === '?chip-editor') localStorage.setItem(${storageKey}, ${JSON.stringify(chipSource)});
               else if (location.search === '?configuration-test') localStorage.setItem(${storageKey}, ${JSON.stringify(configurationExample)});
+              else if (location.search === '?mastering-test') localStorage.setItem(${storageKey}, 'song.beatsPerMinute = 120; C4@2 2; E4@2 2;');
               else if (location.search === '?isolated-effects-test') localStorage.setItem(${storageKey}, ${JSON.stringify(isolatedExample)});
               else if (location.search === '?sample-new') localStorage.removeItem(${storageKey});
               else if (location.search === '?drag-test') localStorage.setItem(${storageKey}, ${JSON.stringify(denseSong)});
@@ -187,6 +188,85 @@ browserSuite: try {
           };`,
     });
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+    if (process.env.SONGWALKER_MASTERING_ONLY === '1') {
+        const address = 'http://127.0.0.1:' + server.address().port + '/?mastering-test#song-editor';
+        await send('Page.navigate', { url: address });
+        await until(() => evalJs('window.musicPlayAttached'), 'Mastering fixture did not initialize');
+        await evalJs('document.querySelector("#tab-settings").click(); document.querySelector("#song-listening-limiter").focus();');
+        for (const type of ['rawKeyDown', 'keyUp']) {
+            await send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+        }
+        const pref = 'localStorage.getItem(' + storageKey + ' + "_listening_limiter")';
+        assert.equal(await evalJs(pref), 'off');
+        await evalJs('document.querySelector("#tab-editor").click(); document.querySelector("#song-view").value = "instruments";'
+            + 'document.querySelector("#song-view").dispatchEvent(new Event("change"));');
+        await evalJs('document.querySelector("#sound-tab-effects").click(); document.querySelector("#song-master-analyze").focus();');
+        for (const type of ['rawKeyDown', 'keyUp']) {
+            await send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+        }
+        const state = await evalJs('[document.activeElement.id, document.querySelector("#song-master-analyze").closest("[hidden]")?.id, document.querySelector("#song-master-status").textContent]');
+        assert.equal(state[1], null, JSON.stringify(state));
+        const result = await until(async () => {
+            const status = await evalJs('document.querySelector("#song-master-status").textContent');
+            return status && !/Preparing|Analyzing|Checking/.test(status) ? status : null;
+        }, 'Analyze & apply did not finish (initial state ' + JSON.stringify(state) + ')');
+        assert.match(result, /^Saved/);
+        assert.equal(await evalJs('document.activeElement.id'), 'song-master-analyze');
+        const saved = await until(async () => {
+            const draft = await evalJs('localStorage.getItem(' + storageKey + ')');
+            return draft?.includes('song.masterGainDb = ') ? draft : null;
+        }, 'The analyzed gain was not persisted in source');
+        assert.match(saved, /song.peakCeilingDbtp = -1/);
+        assert.equal(await evalJs(pref), 'off');
+        await evalJs(`(async () => {
+            window.wavBlobs = [];
+            const create = URL.createObjectURL;
+            URL.createObjectURL = function (blob) {
+                if (blob.type === 'audio/wav') window.wavBlobs.push(blob);
+                return create.call(this, blob);
+            };
+            document.querySelector('#tab-library').click();
+            document.querySelector('.song-file-tools').open = true;
+            document.querySelector('#export-btn').click();
+        })()`);
+        await until(() => evalJs('window.wavBlobs.length === 1'), 'No WAV exported with the listening limiter off');
+        await evalJs(`(() => {
+            document.querySelector('#tab-settings').click();
+            document.querySelector('#song-listening-limiter').click();
+            document.querySelector('#tab-library').click();
+            document.querySelector('.song-file-tools').open = true;
+            document.querySelector('#export-btn').click();
+        })()`);
+        await until(() => evalJs('window.wavBlobs.length === 2'), 'No WAV exported with the listening limiter on');
+        const equalWaves = await evalJs(`(async () => {
+            const [off, on] = await Promise.all(window.wavBlobs.map(async blob => new Uint8Array(await blob.arrayBuffer())));
+            return off.length === on.length && off.every((byte, index) => byte === on[index]);
+        })()`);
+        assert.equal(equalWaves, true, 'Listening protection must stay outside the WAV export');
+        const monitored = await evalJs(`(async () => {
+            async function peak(enabled) {
+                const audio = new OfflineAudioContext(2, 4800, 48000);
+                await audio.audioWorklet.addModule('/listening-limiter.js');
+                const limiter = new AudioWorkletNode(audio, 'songwalker-listening-limiter', {
+                    outputChannelCount: [2], parameterData: { enabled },
+                });
+                limiter.connect(audio.destination);
+                for (let index = 0; index < 2; index++) {
+                    const signal = audio.createConstantSource();
+                    signal.offset.value = 0.7;
+                    signal.connect(limiter);
+                    signal.start();
+                }
+                const result = await audio.startRendering();
+                return result.getChannelData(0)[1200];
+            }
+            return [await peak(1), await peak(0)];
+        })()`);
+        assert.ok(monitored[0] < 0.8 && monitored[0] > 0.78);
+        assert.ok(monitored[1] > 1.39);
+        console.log('Chrome verified keyboard operation, saved gain, and combined listening protection with the limiter on and off.');
+        break browserSuite;
+    }
     if (process.env.SONGWALKER_FULL_WINDOW_ONLY === '1') {
         await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?full-window-test&fixture=other#song-editor' });
         await until(() => evalJs('window.musicPlayAttached'), 'Full-window fixture did not initialize');

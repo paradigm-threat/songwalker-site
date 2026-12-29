@@ -760,8 +760,10 @@ test('Synth Waves reuses one in-key chord and routes real effects only to the sy
     assert.deepEqual([...new Set(routedNotes.map(note => note.track))].sort(), ['leadPhrase', 'warmChord']);
     for (const note of routedNotes) {
         const chain = effects.get(note.state.effect_route);
-        assert.equal(chain.length, 2);
-        assert.ok(chain[0].Delay.mix > 0 && chain[1].Reverb.mix > 0);
+        const lead = note.track === 'leadPhrase';
+        assert.equal(chain.length, lead ? 3 : 2);
+        if (lead) assert.equal(chain[0].Compressor.ratio, 2);
+        assert.ok(chain.at(-2).Delay.mix > 0 && chain.at(-1).Reverb.mix > 0);
     }
     assert.deepEqual(song.required_presets, ['Electro/Electro Kit']);
     assert.deepEqual(song.kit_bindings.map(voice => voice.voice_id).sort(), ['clap', 'hat.closed', 'hat.open', 'kick']);

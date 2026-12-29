@@ -149,7 +149,15 @@ export const effectFields = [
     { key: 'song.delayBeats', label: 'Delay length (beats)', min: 0.03125, max: 4, value: 0.5 },
     { key: 'song.delayFeedback', label: 'Delay feedback', min: 0, max: 0.85, value: 0.25 },
     { key: 'song.roomMix', label: 'Room mix', min: 0, max: 1, value: 0 },
-    { key: 'song.compressorThreshold', label: 'Compressor threshold (dBFS)', min: -60, max: 0, value: -24 },
+    { key: 'song.masterThreshold', label: 'Master threshold (dBFS)', min: -60, max: 0, value: -18 },
+    { key: 'song.masterRatio', label: 'Master ratio', min: 1, max: 20, value: 2 },
+    { key: 'song.masterKnee', label: 'Master knee (dB)', min: 0, max: 24, value: 6 },
+    { key: 'song.masterAttack', label: 'Master attack (seconds)', min: 0.0001, max: 1, value: 0.02 },
+    { key: 'song.masterRelease', label: 'Master release (seconds)', min: 0.001, max: 5, value: 0.15 },
+    { key: 'song.masterMakeup', label: 'Master compressor makeup (dB)', min: -24, max: 24, value: 0 },
+    { key: 'song.peakCeilingDbtp', label: 'Peak ceiling (dBTP)', min: -12, max: -0.1, value: -1 },
+    { key: 'song.masterGainDb', label: 'Saved loudness gain (dB)', min: -36, max: 24, value: 0 },
+    { key: 'song.compressorThreshold', label: 'Legacy compressor threshold (dBFS)', min: -60, max: 0, value: -24 },
 ] as const;
 
 export type InstrumentKey = typeof instrumentFields[number]['key'];
@@ -659,8 +667,9 @@ export class SoundSource {
     }
 
     effectsValue(key: EffectKey): number | undefined {
-        return this.song.score.events.find(event => event.time === 0 && event.kind.SongWrite?.property === key)
-            ?.kind.SongWrite?.value;
+        const entry = this.song.score.events.find(event => event.time === 0
+            && (event.kind.SongWrite?.property === key || event.kind.SetProperty?.target === key));
+        return entry?.kind.SetProperty ? Number(entry.kind.SetProperty.value) : entry?.kind.SongWrite?.value;
     }
 
     addPinnedPreset(binding: SoundBinding, library: SampleLibrary, preset: string): Edit[] {

@@ -1,3 +1,7 @@
+song.masterGainDb = 5.76;
+song.peakCeilingDbtp = -1;
+
+const partCompressor = Compressor({threshold: -24, ratio: 2.5, knee: 6, attack: 0.015, release: 0.12});
 // Chiptune March — a relaxed four-bar lead, bass, and sampled retro backbeat.
 library("Retro", "./snesology-retro/v1/index.json", "@RETRO_INDEX_SHA256@");
 const kit = loadPreset("Retro/Retro Kit");
@@ -43,6 +47,7 @@ track melody() {
 
 track bass() {
     track.instrument = pulse;
+    track.effects = [partCompressor];
     C3@1.4 2 G2@1.35 2
     F2@1.4 2 C3@1.35 2
     G2@1.4 2 D3@1.35 2

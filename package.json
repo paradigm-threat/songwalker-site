@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "indexnow": "node scripts/submit-indexnow.mjs",
     "build:webos": "node scripts/package-webos.mjs",
-    "test:source": "node --test tests/source-edit.test.mjs",
+    "test:source": "node --test tests/source-edit.test.mjs tests/mastering.test.mjs",
     "test:browser": "node tests/stream-smoke.mjs",
     "build:source-panel": "vite build --config vite.source-panel.config.ts",
     "build:instrument-hooks": "bash scripts/instrument-hooks.sh build",
