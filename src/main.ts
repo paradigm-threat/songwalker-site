@@ -288,6 +288,7 @@ async function main() {
     const archiveRevisions = new Map<string, Uint8Array | undefined>();
     let sampleControls: ReturnType<typeof mountArchiveSampleControls> | undefined;
     let workspacePlayback = (_song: Inspection | undefined, _call: TrackCall | undefined) => {};
+    let workspaceMidiSelection = () => {};
     let workspaceRevision = (_snapshot: Snapshot | undefined) => {};
     let refreshInstruments = (_song?: Inspection, _localSpans?: boolean) => {};
     let arrangeLoop: LoopRange | undefined;
@@ -303,6 +304,7 @@ async function main() {
         readChipFile: (path, signal) => chipReader(signal)(path),
         playbackSource: source => openedArchive ? openedArchive.playbackSource(source) : source,
         soundChanged: () => sampleControls?.refresh(),
+        midiSelectionChanged: () => workspaceMidiSelection(),
         playbackChanged: (song, call) => workspacePlayback(song, call),
         revisionChanged: snapshot => workspaceRevision(snapshot),
         startInArrange: editor.getValue() === EXAMPLE_SONG && !new URLSearchParams(location.search).has('example'),
@@ -882,6 +884,44 @@ async function main() {
         preparedPreview = undefined;
         auditionPlayer.clearNotePreview();
         instrumentStatus.textContent = '';
+        previewKeys.clear();
+    }
+
+    let midiSound: PreviewSound | undefined;
+    let midiTuning: number | undefined;
+    const previewKeys = new Map<number, symbol>();
+
+    function selectMidiSound(sound?: PreviewSound, tuning?: number) {
+        if (!sound?.config) return;
+        if (midiSound?.id !== sound.id || midiTuning !== tuning ||
+            JSON.stringify(midiSound?.config) !== JSON.stringify(sound.config)) {
+            clearInstrumentPreview();
+            midiSound = sound;
+            midiTuning = tuning;
+        }
+    }
+
+    function followMidiSelection() {
+        if (auditionVisible()) {
+            selectMidiSound(selectedSound());
+            return;
+        }
+        const selection = workspace.midiAuditionSelection();
+        if (!selection) return;
+        const declaration = selection.caret === undefined ? undefined : previewSounds.find(sound =>
+            sound.span && selection.caret! >= sound.span.start && selection.caret! < sound.span.end);
+        const before = selection.caret === undefined ? '' : editor.getValue().slice(0, selection.caret);
+        const after = selection.caret === undefined ? '' : editor.getValue().slice(selection.caret);
+        const identifier = (before.match(/[\p{L}\p{N}_$]+$/u)?.[0] ?? '') + (after.match(/^[\p{L}\p{N}_$]+/u)?.[0] ?? '');
+        const named = declaration ?? previewSounds.find(sound => sound.id === 'project:' + identifier) ??
+            previewSounds.find(sound => sound.id === 'project:' + selection.name);
+        if (named?.config) {
+            instrumentPicker.value = named.id;
+            updatePreviewControls();
+            selectMidiSound(named, selection.tuning);
+        } else if (selection.config) {
+            selectMidiSound({ id: 'inline', name: selection.name ?? 'Track instrument', config: selection.config }, selection.tuning);
+        }
     }
 
     function selectedSound() {
@@ -937,6 +977,7 @@ async function main() {
         if (previous?.id !== current?.id || JSON.stringify(previous?.config) !== JSON.stringify(current?.config)) clearInstrumentPreview();
         updatePreviewControls();
         refreshSelectedEditor();
+        followMidiSelection();
     }
 
     function updatePreviewControls() {
@@ -955,7 +996,8 @@ async function main() {
     }
     instrumentPicker.addEventListener('pointerup', unlockPreviewFromSelection);
     instrumentPicker.onchange = event => {
-        clearInstrumentPreview();
+        selectMidiSound(selectedSound());
+        workspaceMidiSelection();
         updatePreviewControls();
         refreshSelectedEditor();
         unlockPreviewFromSelection(event);
@@ -1098,14 +1140,21 @@ async function main() {
     renderInstruments(latestSong);
 
     async function auditionInstrument(pitch: number, velocity: number, on: boolean, tap = false) {
-        if (!on) { auditionPlayer.releaseMidiNote(pitch); return; }
-        const sound = selectedSound();
+        if (!on) {
+            previewKeys.delete(pitch);
+            auditionPlayer.releaseMidiNote(pitch);
+            return;
+        }
+        const useEditor = auditionVisible() || tap;
+        const sound = useEditor ? selectedSound() : midiSound ?? selectedSound();
+        const key = Symbol();
+        if (!tap) previewKeys.set(pitch, key);
         const original = sound?.config;
         if (!original) return;
         const signal = auditionRequest.signal;
-        const tuning = workspace.samplePreviewTuning();
+        const tuning = (useEditor ? undefined : midiTuning) ?? workspace.samplePreviewTuning();
         try {
-            const draft = instrumentEditor.draft();
+            const draft = useEditor ? instrumentEditor.draft() : undefined;
             const config = updateDraftSound(original, draft?.fields ?? {});
             const opening = auditionPlayer.unlock();
             configureOutput(auditionPlayer);
@@ -1148,7 +1197,7 @@ async function main() {
                 await opening;
             } else {
                 const [presets] = await Promise.all([preparedPreview, opening]);
-                if (signal.aborted) return;
+                if (signal.aborted || !tap && previewKeys.get(pitch) !== key) return;
                 await auditionPlayer.playNote(pitchName(pitch), velocity, JSON.stringify(config), presets, tuning);
             }
             if (!signal.aborted) instrumentStatus.textContent = '';
@@ -1162,7 +1211,7 @@ async function main() {
     previewButton.onclick = () => { void auditionInstrument(60, 90, true, true); };
     document.addEventListener('workspacechange', () => {
         if (auditionVisible()) refreshSelectedEditor();
-        else clearInstrumentPreview();
+        workspaceMidiSelection();
     });
 
     let recordClock = { at: 0, beat: 0, tempo: 120 };
@@ -1179,6 +1228,9 @@ async function main() {
         }).catch(error => showStatusWarning(String(error)));
     }
     const recorder = mountMidiRecorder({
+        editTarget: workspace.midiEditTarget,
+        editChord: workspace.editMidiChord,
+        auditionName: () => (midiSound ?? selectedSound())?.name,
         showMidiSettings() {
             showTab('settings');
             const control = document.querySelector<HTMLSelectElement>('#song-midi-input')!;
@@ -1254,6 +1306,11 @@ async function main() {
         recording: workspace.setRecording,
         preview: workspace.showRecording,
     });
+    workspaceMidiSelection = () => {
+        followMidiSelection();
+        recorder.refreshDestination();
+    };
+    workspaceMidiSelection();
 
     function openSource(source: string) {
         new SongDocument(source).free();

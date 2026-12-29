@@ -664,6 +664,100 @@ browserSuite: try {
         console.log('Chrome verified keyboard placement, pointer drag/cancel, atomic Undo, playhead, looping, and shortcut discovery.');
         break browserSuite;
     }
+    if (process.env.SONGWALKER_MIDI_EDIT_ONLY === '1') {
+        const fixture = [
+            'const lead = Oscillator({type:"triangle"});',
+            'const alias = lead;',
+            'C4@1 2;',
+            'E4@1;',
+        ].join('\n');
+        await send('Page.addScriptToEvaluateOnNewDocument', {
+            source: `localStorage.setItem(${storageKey}, ${JSON.stringify(fixture)});
+                const port = {id:'edit-fixture', name:'MIDI Edit test', state:'connected', type:'input'};
+                Object.defineProperty(navigator, 'requestMIDIAccess', {value: async () => ({inputs: new Map([[port.id, port]])})});
+                window.editMidi = (data, timeStamp) => port.onmidimessage({data:Uint8Array.from(data), timeStamp});`,
+        });
+        await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?midi-edit' });
+        await until(() => evalJs('window.musicPlayAttached'), 'MIDI Edit fixture did not initialize');
+        await evalJs('document.querySelector("#song-midi-quick-connect").click()');
+        await until(() => evalJs('document.querySelector("#song-midi-input").value === "edit-fixture"'),
+            'MIDI Edit fixture did not connect');
+        const source = () => evalJs(`localStorage.getItem(${storageKey})`);
+        async function caret(text) {
+            await until(() => evalJs('[...document.querySelectorAll("#song-code .view-line")].some(el => el.textContent.includes(' +
+                JSON.stringify(text) + '))'), 'Code did not render ' + text);
+            const box = await evalJs(`(() => {
+                const line = [...document.querySelectorAll('#song-code .view-line')].find(el => el.textContent.includes(${JSON.stringify(text)}));
+                line.scrollIntoView({block:'nearest'});
+                const token = [...line.firstElementChild.children].find(el => el.textContent.includes(${JSON.stringify(text)}));
+                const rect = (token ?? line.firstElementChild).getBoundingClientRect();
+                return {x:rect.left + 3, y:rect.top + rect.height / 2};
+            })()`);
+            await send('Input.dispatchMouseEvent', {type:'mousePressed', button:'left', clickCount:1, ...box});
+            await send('Input.dispatchMouseEvent', {type:'mouseReleased', button:'left', clickCount:1, ...box});
+        }
+        await evalJs(`const editorView = document.querySelector('#song-view'); editorView.value='piano';
+            editorView.dispatchEvent(new Event('change'));`);
+        await caret('alias');
+        const target = () => evalJs('document.querySelector("#song-midi-target").textContent');
+        await until(async () => /Audition: alias/i.test(await target()), 'Code caret did not select the alias for audition')
+            .catch(async error => {
+                throw Error(error.message + ': ' + await target() + ' · ' + JSON.stringify(pageErrors) +
+                    ' · ' + JSON.stringify(await evalJs(`({
+                        view: document.querySelector('#song-view').value,
+                        options: [...document.querySelector('#song-preview-instrument').options].map(o => o.value),
+                        cursor: document.querySelector('.cursors-layer .cursor')?.getAttribute('style'),
+                        lines: [...document.querySelectorAll('#song-code .view-line')].map(l => [l.textContent, l.style.top])
+                    })`)));
+            });
+        const chunks = await evalJs('window.audioChunks.length');
+        await evalJs('window.editMidi([0x90, 69, 90], 100)');
+        await until(() => evalJs('window.audioChunks.length > ' + chunks), 'Unarmed Code audition did not render audio');
+        await evalJs('window.editMidi([0x80, 69, 0], 300)');
+        assert.equal(await source(), fixture, 'Audition wrote to the song');
+        await caret('C4');
+        const edit = 'document.querySelector("#song-midi-edit")';
+        await evalJs(edit + '.focus()');
+        for (const type of ['rawKeyDown', 'keyUp']) {
+            await send('Input.dispatchKeyEvent', {type, key:' ', code:'Space', windowsVirtualKeyCode:32});
+        }
+        assert.equal(await evalJs(edit + '.getAttribute("aria-pressed")'), 'true');
+        await until(async () => /Song root.*Beat 1/.test(await target()), 'Code destination was lost when the toggle received focus');
+        await evalJs(`window.editMidi([0x90,62,85], 1000); window.editMidi([0x90,65,96], 1050);
+            window.editMidi([0xb0,64,127], 1100); window.editMidi([0x80,62,0], 1175);`);
+        assert.equal(await source(), fixture, 'MIDI Edit wrote an incomplete chord');
+        await evalJs('window.editMidi([0x90,65,0], 1310)');
+        await until(async () => /D4\*85@0\.35;[\s\S]*F4\*96@0\.52;/.test(await source()),
+            'MIDI Edit did not commit different physical hold lengths while sustain was down').catch(async error => {
+                throw Error(error.message + ': ' + await source() + ' · ' + await evalJs('document.querySelector("#song-record-status").textContent'));
+            });
+        await evalJs('window.editMidi([0xb0,64,0], 2000); document.querySelector("#song-undo").click()');
+        assert.equal(await source(), fixture, 'One Undo did not remove the entire MIDI chord');
+        await caret('E4');
+        await evalJs(`const grid = document.querySelector('#song-midi-length'); grid.value = '0.25'; grid.dispatchEvent(new Event('change'));
+            window.editMidi([0x90,67,80], 2000); window.editMidi([0x80,67,0], 2070);`);
+        await until(async () => /G4\*80@0\.25/.test(await source()), 'Quantize Length did not snap the note')
+            .catch(async error => {
+                throw Error(error.message + ': ' + await source() + ' · ' + await target() +
+                    ' · ' + await evalJs('document.querySelector("#song-record-status").textContent'));
+            });
+        assert.match(await source(), /C4@1 2;/);
+        await until(async () => /Song root.*Beat 3/.test(await target()), 'MIDI Edit moved away from the edited beat');
+        assert.equal(await evalJs('localStorage.getItem("songwalker.midi.edit.length")'), '0.25');
+        assert.equal(await evalJs('document.querySelector("#song-record-quantize").getAttribute("aria-pressed")'), 'false');
+        await caret('C4');
+        await evalJs('window.editMidi([0x90,60,88], 2200)');
+        await caret('G4');
+        await evalJs('window.editMidi([0x80,60,0], 2300)');
+        assert.match(await evalJs('document.querySelector("#song-record-status").textContent'), /destination changed/);
+        await evalJs(`const view = document.querySelector('#song-view'); view.value='instruments'; view.dispatchEvent(new Event('change'));`);
+        const preview = await source();
+        await evalJs('window.editMidi([0x90,64,89], 2400); window.editMidi([0x80,64,0], 2500)');
+        assert.equal(await source(), preview, 'Instruments wrote to the song with MIDI Edit armed');
+        assert.deepEqual(pageErrors, []);
+        console.log('Chrome verified Code audition, MIDI Edit focus, independent held chords with sustain, length quantization and Undo.');
+        break browserSuite;
+    }
     if (process.env.SONGWALKER_MIDI_ONLY === '1') {
         const fixture = 'song.beatsPerMinute = 120; part() 8; track part() { track.instrument = "saw"; C4@1 1 E4@1 1 G4@1 1 5 } const spare = Oscillator({type:"triangle", cutoff:64}); const alias = spare;';
         await send('Page.addScriptToEvaluateOnNewDocument', {

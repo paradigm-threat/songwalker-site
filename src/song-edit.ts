@@ -1,7 +1,7 @@
 import type { KitAlias, KitBinding, SampleLibrary } from 'songwalker-js';
 
 export type Span = { span_start: number; span_end: number };
-export type Track = Span & { name: string; params: string[]; defaults?: Array<[string, Expression]>; body: Statement[] };
+export type Track = Span & { name: string; params: string[]; body_start?: number; defaults?: Array<[string, Expression]>; body: Statement[] };
 export type Expression = {
     Identifier?: string; StringLit?: string; Number?: number;
     FunctionCall?: { function: string; args: Expression[] };
@@ -14,6 +14,8 @@ export type Call = Span & {
 };
 export type Declaration = Span & { name: string; value: Expression };
 export type Statement = {
+    Root?: Statement;
+    SpokenOrSung?: Span & { step_duration?: Duration };
     TrackDef?: Track;
     TrackCall?: Call;
     NoteEvent?: Span & { step_duration?: Duration };
@@ -72,7 +74,11 @@ export type Placement = {
     track: string; source_start: number; source_end: number; beat: number; end_beat: number;
     parent?: number; generated: boolean; pitch_shift?: number;
 };
+export type SourceTiming = Span & {
+    placement?: number; beat: number; end: number; tempo: number; tuning: number; instrument?: number; generated: boolean;
+};
 export type Inspection = {
+    source_timing?: SourceTiming[];
     program: { statements: Statement[] };
     kit_bindings?: KitBinding[];
     score: { events: Array<{ time: number; kind: { Note?: Note; SetProperty?: { target: string; value: string };

@@ -395,6 +395,16 @@
                 aria-label="Quantize recorded note starts" title="Snap recorded note starts to the nearest sixteenth note">
                 Quantize <span data-quantize-state aria-hidden="true">Off</span>
             </button>
+            <button id="song-midi-edit" type="button" aria-pressed="false" aria-describedby="song-midi-target">MIDI Edit</button>
+            <label id="song-midi-length-control" hidden>Quantize Length
+                <select id="song-midi-length">
+                    <option value="0">Off</option>
+                    <option value="0.125">1/32</option>
+                    <option value="0.25">1/16</option>
+                    <option value="0.5">1/8</option>
+                    <option value="1">1/4</option>
+                </select>
+            </label>
             <button id="song-midi-settings" type="button" aria-label="MIDI settings">MIDI</button>
         </div>
         <div class="transport-sliders">
@@ -418,6 +428,7 @@
             </div>
             <span id="status" role="status" data-idle>Ready</span>
         </div>
+        <span id="song-midi-target" aria-live="polite" aria-atomic="true" hidden></span>
         <span id="song-record-status" role="status"></span>
         <button id="song-record-apply" type="button" hidden>Apply recording to shared function</button>
         <button id="song-record-destination" type="button" hidden>Use selected track</button>

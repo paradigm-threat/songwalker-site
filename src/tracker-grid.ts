@@ -646,5 +646,7 @@ export function mountTrackerGrid(host: Host) {
     }
 
     return { draw, playhead, codeCursor, preview, jump, keyPitch, chordInput, resetMidi, armReplacement, setRecording: (value: boolean) => { recording = value; draft = undefined; },
-        activeLane: () => laneAt(current.column) };
+        activeLane: () => laneAt(current.column),
+        currentBeat: () => rows.beatAt(current.row),
+        currentNote: () => notesAt(current)[0] };
 }

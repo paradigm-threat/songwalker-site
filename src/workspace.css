@@ -312,7 +312,12 @@ html.songwalker-expanded .editor-statusbar {
 .song-volume-label { display: inline-flex; align-items: center; gap: .35rem; font-size: .85rem; }
 .song-volume-label input { inline-size: min(7rem, 32vw); accent-color: var(--accent); }
 #song-record[data-recording] { background: #a32948; color: white; }
-#song-record-status { font-size: .83rem; color: var(--subtext); }
+#song-midi-edit[aria-pressed="true"] {
+    background: var(--accent);
+    color: var(--accent-text, #171120);
+}
+#song-midi-length-control:not([hidden]) { display: inline-flex; align-items: center; gap: .35rem; }
+#song-midi-target, #song-record-status { font-size: .83rem; color: var(--subtext); }
 .shortcut-reference { padding: .3rem .75rem; max-inline-size: 72rem; }
 
 #tracker-grid { --tracker-row-rem: 1.875; inline-size: max-content; table-layout: fixed; border-collapse: separate; border-spacing: 0; font: .82rem var(--font-mono); }

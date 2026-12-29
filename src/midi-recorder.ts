@@ -1,3 +1,5 @@
+import { midiHoldLength, type MidiEditTarget } from './midi-edit';
+import { displayBeat } from './song-edit';
 import { recordedNoteStart, type RecordingTarget, type TimedNote } from './song-recording-edit';
 import { mountMidiMonitor } from './midi-monitor';
 import { midiSignal, parameters, simplifyCurve, standardParameter, targetValue, type Curves, type Parameter, type Signal } from './midi-automation';
@@ -6,6 +8,9 @@ type Target = RecordingTarget & { version: number; placementBeat: number };
 type Mode = 'audition' | 'step' | 'replace';
 type Binding = { port: string; channel: number; kind: Signal['kind']; number: number; target: Parameter; pad?: number; silent: boolean };
 type Host = {
+    editTarget: (refreshNow?: boolean) => MidiEditTarget | undefined;
+    editChord: (target: MidiEditTarget, chord: TimedNote[], failure: (message: string) => void) => boolean;
+    auditionName: () => string | undefined;
     showMidiSettings: () => void;
     findTarget: (beat?: number) => Target | undefined;
     start: () => Promise<void>;
@@ -31,6 +36,21 @@ type Host = {
 type Held = { group: string; note: TimedNote; released?: boolean };
 
 export function mountMidiRecorder(host: Host) {
+    const edit = document.querySelector<HTMLButtonElement>('#song-midi-edit')!;
+    const lengthControl = document.getElementById('song-midi-length-control')!;
+    const lengthGrid = document.querySelector<HTMLSelectElement>('#song-midi-length')!;
+    const editDestination = document.getElementById('song-midi-target')!;
+    const lengthPreference = 'songwalker.midi.edit.length';
+    try {
+        const value = localStorage.getItem(lengthPreference);
+        if ([...lengthGrid.options].some(option => option.value === value)) lengthGrid.value = value!;
+    } catch { /* Session preference. */ }
+    lengthGrid.onchange = () => {
+        try { localStorage.setItem(lengthPreference, lengthGrid.value); } catch { /* Session preference. */ }
+    };
+    let editing = false;
+    let chord: { target: MidiEditTarget; grid: number; notes: TimedNote[];
+        held: Map<string, { pitch: number; velocity: number; at: number }> } | undefined;
     const record = document.querySelector<HTMLButtonElement>('#song-record')!;
     const recordLabel = document.getElementById('song-record-label')!;
     const apply = document.querySelector<HTMLButtonElement>('#song-record-apply')!;
@@ -108,9 +128,74 @@ export function mountMidiRecorder(host: Host) {
     let startedAt = 0;
     let startBeat = 0;
 
+    let destinationFrame: number | undefined;
+    function refreshDestination() {
+        if (destinationFrame !== undefined) return;
+        destinationFrame = requestAnimationFrame(() => {
+            destinationFrame = undefined;
+            const sound = host.auditionName();
+            const target = editing && !audition ? host.editTarget() : undefined;
+            let text = sound ? 'MIDI audition: ' + sound : '';
+            if (editing && audition) {
+                text = 'MIDI Edit paused in Instruments. Audition: ' + (sound ?? 'default instrument');
+            } else if (editing && (!target || target.blocked)) {
+                text = target?.blocked ?? 'Choose an editable position in the song.';
+            } else if (target) {
+                const scope = target.track ?? 'Song root';
+                const shared = target.shared > 1 ? ' · ' + target.shared + ' calls' : '';
+                text = scope + ' · Beat ' + displayBeat(target.beat + 1) + shared + (sound ? ' · Audition: ' + sound : '');
+            }
+            editDestination.hidden = !text;
+            if (editDestination.textContent !== text) editDestination.textContent = text;
+        });
+    }
+
+    function setEditing(value: boolean) {
+        if (value === editing) return;
+        chord = undefined;
+        editing = value;
+        edit.setAttribute('aria-pressed', String(value));
+        lengthControl.hidden = !value;
+        if (value) {
+            mode.value = 'audition';
+            host.mode('audition');
+        }
+        refreshDestination();
+    }
+
+    function editNote(key: string, pitch: number, velocity: number, on: boolean, at: number) {
+        if (on) {
+            if (!chord) {
+                const target = host.editTarget(true);
+                if (!target || target.blocked) {
+                    status.textContent = target?.blocked ?? 'Choose an editable position in the song.';
+                    return;
+                }
+                chord = { target, grid: Number(lengthGrid.value), notes: [], held: new Map() };
+            }
+            if (!chord.held.has(key)) chord.held.set(key, { pitch, velocity, at });
+            return;
+        }
+        const held = chord?.held.get(key);
+        if (!chord || !held) return;
+        chord.held.delete(key);
+        chord.notes.push({ pitch: held.pitch, velocity: held.velocity, beat: chord.target.beat,
+            length: midiHoldLength(held.at, at, chord.target.tempo, chord.grid) });
+        if (chord.held.size) return;
+        const finished = chord;
+        chord = undefined;
+        if (host.editChord(finished.target, finished.notes, message => { status.textContent = message; })) {
+            status.textContent = finished.notes.length === 1 ? 'MIDI note updated.' : 'MIDI chord updated.';
+        }
+    }
+
+    edit.onclick = () => setEditing(!editing);
+
     function updateButton() {
         recordLabel.textContent = active ? 'Finish recording' : pending ? 'Cancel count-in' : 'Record';
         record.disabled = audition && !active && !pending;
+        edit.disabled = active || pending;
+        refreshDestination();
         record.toggleAttribute('data-recording', Boolean(active || pending));
         host.recording(active || pending);
         apply.hidden = discard.hidden = destination.hidden = active || pending || !hasTake();
@@ -176,6 +261,7 @@ export function mountMidiRecorder(host: Host) {
             return;
         }
         host.automate(destination, value, target);
+        if (!active && !pending) host.auditionControl(destination, value);
         if (!active || !target || !write.checked || at < startedAt) return;
         const beat = Math.round((host.position(at) - target.placementBeat) * 1e6) / 1e6;
         if (beat < 0) return;
@@ -200,6 +286,7 @@ export function mountMidiRecorder(host: Host) {
     }
 
     function clearInput() {
+        chord = undefined;
         for (const pitch of new Set(monitored.values())) monitor(pitch, 0, false);
         monitored.clear();
         sustainedMonitorKeys.clear();
@@ -211,7 +298,12 @@ export function mountMidiRecorder(host: Host) {
         setLearn(false);
     }
 
-    mode.onchange = () => { if (!audition && !active && !pending) host.mode(modeValue()); };
+    mode.onchange = () => {
+        if (!audition && !active && !pending) {
+            setEditing(false);
+            host.mode(modeValue());
+        }
+    };
     learn.onclick = () => {
         if (!input.value) { learnStatus.textContent = 'Connect and select a MIDI input first.'; return; }
         setLearn(!learning);
@@ -240,13 +332,14 @@ export function mountMidiRecorder(host: Host) {
     }
 
     function monitor(pitch: number, velocity: number, on: boolean) {
-        if (audition) host.auditionNote(pitch, velocity, on);
+        if (audition || !active) host.auditionNote(pitch, velocity, on);
         else host.monitor(pitch, velocity, on, target);
     }
 
     function setAudition() {
         const next = host.auditionVisible();
-        if (next === audition) return;
+        if (next === audition) { refreshDestination(); return; }
+        chord = undefined;
         if (active && next) {
             flush(currentBeat(performance.now()));
             draw();
@@ -265,7 +358,7 @@ export function mountMidiRecorder(host: Host) {
     document.addEventListener('workspacechange', setAudition);
 
     function noteOn(key: string, group: string, pitch: number, velocity: number, timestamp: number) {
-        if (!audition && target?.voice !== undefined) {
+        if (!audition && active && target?.voice !== undefined) {
             if (group === 'computer') pitch = target.voice;
             else if (pitch !== target.voice) return;
         }
@@ -337,13 +430,13 @@ export function mountMidiRecorder(host: Host) {
         }
         const beat = Math.max(lastBeat, host.position(endedAt));
         flush(beat);
-        active = false;
         if (!audition) {
             for (const pitch of new Set(monitored.values())) monitor(pitch, 0, false);
             monitored.clear();
             sustainedMonitorKeys.clear();
             keyboard.clear();
         }
+        active = false;
         host.resetAutomation();
         const count = take.length;
         const curves = curveCount();
@@ -370,6 +463,10 @@ export function mountMidiRecorder(host: Host) {
         }
         target = host.findTarget();
         if (!target) { status.textContent = 'Choose an editable track at the current position.'; return; }
+        clearInput();
+        setEditing(false);
+        mode.value = 'audition';
+        host.mode('audition');
         const request = ++generation;
         pending = true;
         updateButton();
@@ -398,6 +495,9 @@ export function mountMidiRecorder(host: Host) {
             lastBeat = -1;
             startedAt = performance.now();
             startBeat = host.position(startedAt);
+            for (const pitch of new Set(monitored.values())) host.auditionNote(pitch, 0, false);
+            monitored.clear();
+            sustainedMonitorKeys.clear();
             active = true;
             status.textContent = `Recording into ${target.track}.`;
         } catch (error) {
@@ -516,6 +616,7 @@ export function mountMidiRecorder(host: Host) {
                     }
                     if (bindings.some(binding => binding.port === port.id && binding.channel === channel &&
                         binding.pad === pitch && binding.silent)) return;
+                    if (editing && !active && !pending) editNote(key, pitch, velocity, on, at);
                     const inputMode = modeValue();
                     if (!active && !pending && inputMode !== 'audition' &&
                         host.stepInput(key, pitch, velocity, on, inputMode)) return;
@@ -629,6 +730,7 @@ export function mountMidiRecorder(host: Host) {
         noteOff('computer:' + event.code, pitch, event.timeStamp);
     });
     window.addEventListener('blur', () => {
+        chord = undefined;
         for (const [code, pitch] of keyboard) noteOff('computer:' + code, pitch, performance.now());
         keyboard.clear();
         if (audition || active || pending) return;
@@ -637,5 +739,5 @@ export function mountMidiRecorder(host: Host) {
             host.mode('audition');
         } else host.mode(modeValue());
     });
-    return { finish, tick: (at: number) => { if (active) currentBeat(at); }, isBusy: () => active || pending };
+    return { finish, refreshDestination, tick: (at: number) => { if (active) currentBeat(at); }, isBusy: () => active || pending };
 }

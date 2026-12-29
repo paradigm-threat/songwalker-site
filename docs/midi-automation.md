@@ -2,7 +2,9 @@
 
 Use a browser with Web MIDI on the Mac. Select **Connect MIDI** beside Settings and allow access in your browser. Once it says **MIDI connected**, select it to change the input. Songwalker remembers your input on this browser and reconnects on reload when the current site still has permission. If the browser asks whether to remember the permission, choose its persistent option. Temporary grants expire and require another click. The SMK25 candidate is **SINCO SMK25-Master**. The controller preset determines which port, pad, or knob messages actually arrive.
 
-- **Audition** plays notes without editing the song. Built-in oscillators sound until you release them. Other instruments use their existing short preview.
+- **Audition** follows the last instrument you select in Code, the note editors, Arrange, or Instruments. It plays notes without editing the song. Built-in oscillators sound until you release them. Other instruments use their existing short preview.
+- **MIDI Edit** is beside Record and in Commands. Press **Option+Shift+D** on macOS or **Alt+Shift+D** elsewhere while focus is outside the Code editor and form fields. Place the caret or select a beat first. Overlapping key presses form a chord. Releasing the last key adds or replaces that chord in one Undo step, at the same beat. The status beside the transport shows the target and number of calls. The top-level Code caret writes directly into the song. Inside a track definition, Code edits affect all calls. In visual views, use **Make Unique** before editing a shared call.
+- **Quantize Length** sets the rhythm grid for MIDI Edit note lengths. **Off** preserves each key’s physical hold time. Sustain affects audition while MIDI Edit uses the key release. Recording’s **Quantize** control applies to recorded note starts.
 - **Step Entry** puts a chord at the Tracker cursor when you release the keys and advances once.
 - **Replace** advances through the selected positions in one Tracker column. Each chord replaces that position and retains its timing. Use **Make Unique** before MIDI edits that would change a shared phrase.
 - **Record** uses the existing transport, count-in and Sustain behavior. Use **Quantize** beside Record to switch between original note-start timing and the nearest sixteenth note for newly recorded MIDI or computer-key notes. To record mapped controls with a take, enable **Record automation with the take**.
@@ -38,7 +40,9 @@ Each note starts its own cutoff envelope. The current channel value is multiplie
 
 Check out matching Core, JS SDK, and web revisions from GitLab. Install Rust with the `wasm32-unknown-unknown` target, wasm-pack, and Node. From the SDK checkout run `npm ci --ignore-scripts` and `npm run build:with-core -- ../core`. The command generates the local runtime and builds the SDK.
 
-From the web checkout, install npm dependencies and set `SONGWALKER_JS_DIST` to the absolute path of that SDK's `dist` directory when running the dev server or build. The web build requires the MIDI-enabled runtime. Keep the generated WASM out of source commits.
+From the web checkout, install npm dependencies and set `SONGWALKER_JS_DIST` to the absolute path of that SDK's `dist` directory when running the dev server or build. MIDI Edit needs the Core revision with source timing and root notes. Build the web app against that locally generated SDK. Keep the generated WASM out of source commits.
+
+Run the source tests with the same SDK. After building the web app, run the focused MIDI Edit browser check with `SONGWALKER_MIDI_EDIT_ONLY=1 npm run test:browser`.
 
 
 ### Preview instruments while recording
