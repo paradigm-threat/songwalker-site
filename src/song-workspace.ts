@@ -15,7 +15,7 @@ import { recordedTrackNames, recordNotes, validateOverdub, type RecordingTarget,
 import {
     addNote, applyEdits, beatText, codeLocationAt, displayBeat, displayNoteName, insertPhrase, makeUnique, midiPitch, movePlacement, noteEdit,
     pitchName, pitchSpan, plottedNotes, removeNote, rootPlacement, sourceOffsets, tracksOf, tuningForSamplePreview,
-    type CodeLocation, type Edit, type Inspection, type PlottedNote,
+    type CodeLocation, type Edit, type Inspection, type PlottedNote, type VoiceConfig,
 } from './song-edit';
 
 const beatsPerPage = 8;
@@ -98,6 +98,8 @@ type WorkspaceOptions = {
     listLibrary: (library: SampleLibrary, path: string[], editedIndex?: boolean) => Promise<IndexEntry[]>;
     browseCatalog: (choose: (name: string) => void) => void;
     closeCatalog: () => void;
+    previewVoice: (settings: VoiceConfig, reference: number) => Promise<void>;
+    stopVoice: () => void;
 };
 
 export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, options: WorkspaceOptions) {
@@ -396,7 +398,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         renderControls();
         if (!editAllowed()) return;
         try {
-            const [start, end] = note.origin.generated && jump
+            const [start, end] = note.instrument.voice_cue || note.origin.generated && jump
                 ? [offset(note.source_start), offset(note.source_end)]
                 : pitchSpan(source, offset, note);
             if (jump && narrow()) { narrowCode = true; showCode(); }
@@ -414,7 +416,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         const clip = placement === undefined ? undefined : song?.placements[placement];
         const showCell = view.value === 'tracker' && Boolean(trackerLayout?.columns.length);
         const focused = document.activeElement;
-        noteTools.hidden = !note || note.origin.generated;
+        noteTools.hidden = !note || note.origin.generated || Boolean(note.instrument.voice_cue);
         noteTools.disabled = !canEdit || noteTools.hidden;
         reference.disabled = !note || !canEdit;
         noteActions.hidden = !note;
@@ -562,7 +564,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         el.style.width = Math.max(24, (Math.min(end, note.time + note.gate) - Math.max(start, note.time)) * beatWidth) + 'px';
         el.onpointerdown = event => {
             suppressClick = false;
-            if (event.button !== 0 || !event.isPrimary || note.origin.generated || !snapshot || !editAllowed()) return;
+            if (event.button !== 0 || !event.isPrimary || note.origin.generated || note.instrument.voice_cue || !snapshot || !editAllowed()) return;
             clearDrag();
             try {
                 el.setPointerCapture(event.pointerId);
@@ -614,7 +616,10 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     function render() {
         clearDrag();
         const { start, end } = visibleRange();
-        const displayed = activeNotes().filter(note => note.time < end && note.time + Math.max(note.gate, .01) > start);
+        const visual = view.value;
+        const displayed = activeNotes().filter(note =>
+            note.time < end && note.time + Math.max(note.gate, .01) > start &&
+            (visual !== 'piano' || note.instrument.voice_cue?.pitched !== false));
         if (followPitch && displayed.length && !displayed.some(note => {
             const midi = midiPitch(note.pitch);
             return midi <= topPitch && midi > topPitch - pitchesPerPage;
@@ -626,7 +631,6 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
             const midi = midiPitch(note.pitch);
             return midi <= topPitch && midi > topPitch - pitchesPerPage;
         });
-        const visual = view.value;
         viewport.hidden = visual !== 'piano';
         tracker.hidden = visual !== 'tracker';
         eventsList.hidden = visual !== 'events';
@@ -859,6 +863,12 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
 
     function editTrackerNotes(items: PlottedNote[], change: 'delete' | number | { velocity: number }) {
         if (!items.length) return;
+        const voiceCue = items.find(note => note.instrument.voice_cue);
+        if (voiceCue) {
+            selectNote(voiceCue, true);
+            say('Edit quoted voice cues in Code.');
+            return;
+        }
         if (change === 'delete' && view.value === 'tracker') {
             applyTrackerEdit(undefined, [], items);
             return;
@@ -890,7 +900,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         const note = notes.find(item => item.index === index);
         if (!note) return;
         event.preventDefault();
-        if (note.origin.generated || event.key === 'F2') { selectNote(note, true); return; }
+        if (note.instrument.voice_cue || note.origin.generated || event.key === 'F2') { selectNote(note, true); return; }
         if (event.key === 'Delete') { editTrackerNotes([note], 'delete'); return; }
         const vertical = event.key === 'ArrowUp' || event.key === 'ArrowDown';
         const direction = event.key === 'ArrowUp' || event.key === 'ArrowRight' ? 1 : -1;
@@ -1242,6 +1252,13 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         current: soundContext, reveal: revealSource, choosePreset: options.choosePreset,
         describePreset: options.describePreset,
         canUpgrade: options.canUpgradeKit,
+        editVoice: () => {
+            const context = soundContext();
+            const start = context?.binding?.resolved?.range.start;
+            const site = context?.source.configurations().find(site =>
+                site.kind === 'voice' && site.binding?.resolved?.range.start === start);
+            if (site) configuration?.open(site);
+        },
         inlineMode: () => {
             const kind = configuration?.currentSession()?.site.kind;
             return kind === 'kit' || kind === 'oscillator' ? kind : undefined;
@@ -1285,6 +1302,8 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         browseCatalog: options.browseCatalog,
         closeCatalog: options.closeCatalog,
         canEditLibrary: options.canUpgradeKit,
+        previewVoice: settings => options.previewVoice(settings, samplePreviewTuning()),
+        stopVoice: options.stopVoice,
     });
 
     clipInstrument.onclick = () => options.showTab('instruments', true);

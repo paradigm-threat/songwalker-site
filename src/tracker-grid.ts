@@ -493,6 +493,11 @@ export function mountTrackerGrid(host: Host) {
 
     function copy() {
         const notes = activeNotes();
+        if (notes.some(note => note.instrument.voice_cue)) {
+            pasted = undefined;
+            host.notice('Copy quoted voice cues in Code.');
+            return;
+        }
         const first = Math.min(...notes.map(note => note.time));
         pasted = { laneCount: new Set(notes.map(note => rendered.lookup(note))).size, notes: notes.map(note => ({
             beat: note.time - first, pitch: midiPitch(note.pitch), velocity: note.velocity, length: note.gate, alias: note.origin.alias,

@@ -13,6 +13,9 @@ const coreBindings = await import(/* @vite-ignore */ pathToFileURL(resolve(sdkDi
 if (typeof coreBindings.supports_single_timing_model !== 'function') {
     throw Error('Build with a Songwalker SDK that supports the current timing model. Set SONGWALKER_JS_DIST to its dist directory.');
 }
+if (typeof coreBindings.supports_vocal_instrument !== 'function') {
+    throw Error('Build with the Voice-enabled Songwalker SDK. Set SONGWALKER_JS_DIST to its dist directory.');
+}
 
 const modern = await addModernEssentials(examples.assets,
     process.env.SONGWALKER_MODERN_CATALOG || process.env.SONGWALKER_EXAMPLE_CATALOG);
@@ -26,6 +29,7 @@ const exampleList = [
     ['sleep-choir', 'Evening Choir'],
     ['synth-waves', 'Synth Waves'],
     ['slow-echo', 'Slow Echo'],
+    ['voice-greeting', 'Voice Greeting'],
     ['chiptune-march', 'Chiptune March'],
     ['piano-ballad', 'Piano Ballad', true],
     ['rock-beat', 'Rock Beat', true],
@@ -42,6 +46,9 @@ const exampleList = [
 
 async function examplePlugin(build: boolean) {
     const slugs = exampleList.map(([slug]) => slug);
+    examples.assets.set('licenses/CMUDICT-LICENSE.txt', [
+        'text/plain; charset=utf-8', readFileSync(resolve(sdkDirectory, 'wasm/CMUDICT-LICENSE')),
+    ]);
     if (sampleCatalog) await addReleaseSampleCatalog(examples, sampleCatalog, exampleDirectory, sdkDirectory);
     for (const slug of slugs) {
         const key = `songs/${slug}.sw`;

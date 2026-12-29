@@ -24,7 +24,17 @@ export type Statement = {
     ForLoop?: Span & { body: Statement[] };
 };
 export type Assignment = Span & { target: string; value: Expression };
+export type VoiceConfig = {
+    preset: 'soft' | 'bright' | 'robot';
+    overlap: 'polyphonic' | 'hold' | 'retrigger';
+    release: 'natural' | 'gate';
+    gain: number;
+    formant_scale: number;
+    breath: number;
+};
 export type Instrument = {
+    voice?: VoiceConfig;
+    voice_cue?: { text: string; pitched: boolean; call: number };
     waveform: string;
     preset_ref?: string;
     partials?: number[]; brightness?: number; lowpass?: number; highpass?: number;
@@ -120,7 +130,8 @@ export function displayBeat(beat: number): string {
 }
 
 export function displayNoteName(note: PlottedNote): string {
-    return note.origin.alias ?? note.pitch;
+    const cue = note.instrument.voice_cue;
+    return cue ? `${cue.text}${cue.pitched ? ' · ' + note.pitch : ''}` : note.origin.alias ?? note.pitch;
 }
 
 export function midiPitch(value: string): number {
@@ -178,6 +189,7 @@ export function rootPlacement(inspection: Inspection, index: number | undefined)
 export function pitchSpan(source: string, offset: (byte: number) => number, note: PlottedNote): [number, number] {
     const [memberStart, memberEnd] = note.origin.member_span ?? [note.source_start, note.source_end];
     const start = offset(memberStart), end = offset(memberEnd);
+    if (note.instrument.voice_cue) return [start, end];
     let from = start;
     if (!note.origin.member_span && note.origin.chord_member !== undefined) {
         from++;

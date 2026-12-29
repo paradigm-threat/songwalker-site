@@ -1,7 +1,7 @@
 import type { KitAlias, SampleLibrary } from 'songwalker-js';
 import {
     instrumentSource, pitchSpan, plottedNotes, sourceOffsets, tracksOf, type Assignment, type Call, type Declaration, type Edit,
-    type Expression, type Inspection, type Instrument, type PlottedNote, type Span, type Statement,
+    type Expression, type Inspection, type Instrument, type PlottedNote, type Span, type Statement, type VoiceConfig,
 } from './song-edit.ts';
 
 type Range = { start: number; end: number };
@@ -15,7 +15,7 @@ export type SoundBinding = {
     config: Instrument;
 };
 export type SoundConfiguration = Range & {
-    kind: 'oscillator' | 'kit' | 'preset' | 'library';
+    kind: 'oscillator' | 'voice' | 'kit' | 'preset' | 'library';
     label: string;
     binding?: SoundBinding;
     library?: SampleLibrary;
@@ -65,7 +65,7 @@ export function configurationFoldDelimiters(source: string, site: SoundConfigura
     if (!outer) return { opening: '', closing: '' };
 
     const pairs = [{ open: parts[index], close: outer.close }];
-    if (site.kind === 'oscillator' || site.kind === 'preset') {
+    if (site.kind === 'oscillator' || site.kind === 'voice' || site.kind === 'preset') {
         const object = outer.entries.find(entry => entry[0].text === '{');
         const fields = object && delimited(object, 0);
         if (object && fields) pairs.push({ open: object[0], close: fields.close });
@@ -79,7 +79,7 @@ export function configurationFoldDelimiters(source: string, site: SoundConfigura
 
 /** Keep the real braces in Code and fold only the contents of a single-line instrument object. */
 export function inlineInstrumentFold(source: string, site: SoundConfiguration): Range | undefined {
-    if (site.kind !== 'oscillator' && site.kind !== 'preset') return undefined;
+    if (site.kind !== 'oscillator' && site.kind !== 'voice' && site.kind !== 'preset') return undefined;
     const parts = tokens(source, site);
     const call = delimited(parts, parts.findIndex(token => token.text === '('));
     const object = call?.entries.find(entry => entry[0].text === '{');
@@ -300,13 +300,34 @@ export class SoundSource {
         return binding.resolved ? this.usageBySource.get(binding.resolved.range.start) ?? [] : [];
     }
 
+    voiceEdits(site: SoundConfiguration, values: Partial<VoiceConfig>): Edit[] {
+        const range = site.binding?.resolved?.range;
+        if (!range || site.kind !== 'voice') throw Error('Select a Voice declaration.');
+        const parts = tokens(this.source, range);
+        const call = delimited(parts, parts.findIndex(token => token.text === '('));
+        if (!call) throw Error('The Voice declaration changed.');
+        const object = call.entries[0];
+        const fields = object?.[0].text === '{' ? delimited(object, 0) : undefined;
+        const edits: Edit[] = [];
+        const additions: string[] = [];
+        for (const [key, value] of Object.entries(values)) {
+            const name = key === 'formant_scale' ? 'formantScale' : key;
+            const field = fields?.entries.find(entry => propertyName(entry) === name);
+            if (field) edits.push(literalEdit(field.slice(2), JSON.stringify(value)));
+            else additions.push(`${name}: ${JSON.stringify(value)}`);
+        }
+        const insert = fields ? addToList(this.source, fields, additions) :
+            additions.length ? { start: call.close.start, end: call.close.start, text: `{${additions.join(', ')}}` } : undefined;
+        return insert ? [...edits, insert] : edits;
+    }
+
     configurations(): SoundConfiguration[] {
         if (this.configurationSites) return this.configurationSites;
         const result: SoundConfiguration[] = [];
         const makeBinding = (statement: Declaration | Assignment, name?: string): SoundBinding | undefined => {
             const range = assignmentValue(this.source, this.range(statement));
             const call = statement.value.FunctionCall;
-            if (!range || !call || !['Oscillator', 'loadPreset'].includes(call.function)) return;
+            if (!range || !call || !['Oscillator', 'Voice', 'loadPreset'].includes(call.function)) return;
             const fields = new Map(call.args.find(arg => arg.ObjectLit)?.ObjectLit ?? []);
             const waveform = fields.get('type')?.StringLit ?? 'triangle';
             const preset = call.function === 'loadPreset' && call.args[0]?.StringLit !== 'Oscillator'
@@ -317,6 +338,14 @@ export class SoundSource {
                     attack: fields.get('attack')?.Number, decay: fields.get('decay')?.Number,
                     sustain: fields.get('sustain')?.Number, release: fields.get('release')?.Number,
                     detune: fields.get('detune')?.Number,
+                    voice: call.function === 'Voice' ? {
+                        preset: (fields.get('preset')?.StringLit ?? 'soft') as VoiceConfig['preset'],
+                        overlap: (fields.get('overlap')?.StringLit ?? 'polyphonic') as VoiceConfig['overlap'],
+                        release: (fields.get('release')?.StringLit ?? 'natural') as VoiceConfig['release'],
+                        gain: fields.get('gain')?.Number ?? 0.7,
+                        formant_scale: fields.get('formantScale')?.Number ?? 1,
+                        breath: fields.get('breath')?.Number ?? 1,
+                    } : undefined,
                 } };
         };
         walk(this.song.program.statements, statement => {
@@ -327,7 +356,8 @@ export class SoundSource {
                 const binding = makeBinding(value, declaration?.name);
                 if (!binding) return;
                 const call = value.value.FunctionCall!;
-                const kind = call.function === 'Oscillator' || call.args[0]?.StringLit === 'Oscillator' ? 'oscillator' : 'preset';
+                const kind = call.function === 'Voice' ? 'voice' :
+                    call.function === 'Oscillator' || call.args[0]?.StringLit === 'Oscillator' ? 'oscillator' : 'preset';
                 result.push({ ...this.range(value), kind, binding, expression: value.value,
                     label: `${declaration?.name ?? 'track instrument'} ${kind}` });
             } else if (assignment?.value.ObjectLit && assignment.target.endsWith('.noteNames')) {
