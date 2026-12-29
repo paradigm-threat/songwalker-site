@@ -269,12 +269,6 @@ async function main() {
     const presetLoader = new PresetLoader(import.meta.env.VITE_LIBRARY_URL);
     const preparation = new SongPresetPreparation(presetLoader);
     const { activate: showTab, restore: restoreWorkspaceTab } = mountWorkspaceTabs();
-    document.getElementById('song-midi-settings')?.addEventListener('click', () => {
-        showTab('settings');
-        const button = document.getElementById('song-midi-connect');
-        button?.scrollIntoView({ block: 'nearest' });
-        button?.focus({ preventScroll: true });
-    });
     const showSounds = mountTabs(document.querySelector('.sound-mode-tabs')!, 'sound-tab-', () =>
         document.dispatchEvent(new Event('workspacechange')));
 
@@ -1785,7 +1779,7 @@ async function main() {
             .catch(error => showStatusError(String(error)));
     });
     mountSongCommands({
-        arranging: workspace.isArranging,
+        arranging: () => document.querySelector<HTMLSelectElement>('#song-view')?.value === 'arrange',
         recording: recorder.isBusy,
         showTab,
         showView: workspace.showView,

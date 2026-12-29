@@ -377,9 +377,8 @@
             <button type="button" role="tab" id="tab-editor" aria-controls="panel-editor" aria-selected="true">Editor</button>
             <button type="button" role="tab" id="tab-library" aria-controls="panel-library" aria-selected="false" tabindex="-1">Songs</button>
             <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
+            <button type="button" role="tab" id="tab-commands" aria-controls="panel-commands" aria-selected="false" tabindex="-1">Commands</button>
         </div>
-        <button id="song-commands" type="button" aria-haspopup="dialog">Commands</button>
-        <button id="song-midi-quick-connect" type="button">Connect MIDI</button>
         <button id="full-window-btn" type="button" aria-controls="song-editor">Full window</button>
     </div>
     <div class="workspace-scroll">
@@ -418,7 +417,6 @@
                     <option value="1">1/4</option>
                 </select>
             </label>
-            <button id="song-midi-settings" type="button" aria-label="MIDI settings">MIDI</button>
         </div>
         <div class="transport-sliders">
             <label class="song-seek-label">Position <input id="song-seek" type="range" min="0" max="1" value="0" step="0.25" disabled></label>
@@ -863,16 +861,13 @@
             </section>
         </div>
     </div>
-    </div>
-    <dialog id="song-command-dialog" aria-labelledby="song-command-title">
-        <div class="workspace-heading">
-            <h2 id="song-command-title">Commands</h2>
-            <button id="song-command-close" type="button">Close commands</button>
-        </div>
-        <label>Find a command <input id="song-command-query" type="search" autofocus></label>
+    <section class="workspace-panel" id="panel-commands" role="tabpanel" aria-labelledby="tab-commands" hidden>
+        <label for="song-command-query">Find a command</label>
+        <input id="song-command-query" type="search">
         <p id="song-command-status" role="status"></p>
         <ul id="song-command-results"></ul>
-    </dialog>
+    </section>
+    </div>
     <div class="editor-statusbar">
         <div class="status-left">
             <span id="status-errors" class="status-errors" role="alert"></span>

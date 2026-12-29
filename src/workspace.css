@@ -290,21 +290,16 @@ body > .site-header, body > .footer, .workspace-navigation { flex-shrink: 0; }
 body > .footer { padding-block: .45rem; padding-block-end: max(.45rem, env(safe-area-inset-bottom)); }
 html.songwalker-expanded .site-header, html.songwalker-expanded body > .footer { display: none; }
 html.songwalker-expanded #song-editor { block-size: 100%; }
-#full-window-btn { margin-inline-start: auto; min-block-size: 32px; padding: .35rem .55rem; }
-#full-window-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 #song-editor .editor-statusbar { max-block-size: 35dvh; overflow: auto; }
 html.songwalker-expanded .editor-statusbar {
     padding-block-end: max(.2rem, env(safe-area-inset-bottom));
 }
-.workspace-navigation { display: flex; flex-wrap: wrap; align-items: center; column-gap: .4rem; padding-inline: .75rem; border-block-end: 1px solid var(--border); }
+.workspace-navigation { display: flex; flex-wrap: wrap; align-items: center; column-gap: .2rem; padding-inline: .75rem; border-block-end: 1px solid var(--border); }
 .workspace-navigation > .workspace-tabs { padding-inline: 0; border-block-end: 0; }
-#song-commands, #song-midi-quick-connect { min-block-size: 32px; padding: .35rem .55rem; }
-#song-midi-quick-connect[data-connected] { color: var(--accent); }
-#song-commands:focus-visible, #song-midi-quick-connect:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .workspace-tabs { display: flex; flex-wrap: wrap; gap: .2rem; padding-inline: .75rem; border-block-end: 1px solid var(--border); }
-.workspace-tabs button { flex: none; padding: .5rem .8rem; min-block-size: 36px; border: 0; border-block-end: 2px solid transparent; border-radius: 4px 4px 0 0; }
-.workspace-tabs button[aria-selected="true"] { color: var(--accent); background: var(--surface); border-block-end-color: var(--accent); }
-.workspace-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.workspace-tabs button, .workspace-navigation > #full-window-btn { flex: none; padding: .5rem .8rem; min-block-size: 36px; border: 0; border-block-end: 2px solid transparent; border-radius: 4px 4px 0 0; }
+.workspace-tabs button[aria-selected="true"], html.songwalker-expanded .workspace-navigation > #full-window-btn { color: var(--accent); background: var(--surface); border-block-end-color: var(--accent); }
+.workspace-tabs button:focus-visible, .workspace-navigation > #full-window-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .workspace-panel { padding: .4rem .75rem; }
 .workspace-panel input, .workspace-panel select { color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: .25rem; }
 .workspace-panel :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -505,7 +500,7 @@ html.songwalker-expanded .editor-statusbar {
     .transport-options #status[data-idle] { display: none; }
     #tracker-scroll { max-block-size: clamp(12rem, calc(100vh - 22rem), 48rem); }
     .workspace-tabs { padding-inline: .35rem; }
-    .workspace-tabs button { padding-inline: .65rem; }
+    .workspace-tabs button, .workspace-navigation > #full-window-btn { padding-inline: .65rem; }
     .selection-tools .roll-tools { gap: .45rem; }
 }
 
@@ -579,16 +574,8 @@ html.songwalker-expanded .editor-statusbar {
     white-space: nowrap;
 }
 [data-arrange-movable], #arrange-place:not(:disabled) { touch-action: none; cursor: grab; }
-#song-command-dialog {
-    inline-size: min(37rem, calc(100% - 2rem));
-    max-block-size: min(42rem, calc(100% - 2rem));
-    color: var(--text);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: .5rem;
-}
-#song-command-dialog::backdrop { background: #0008; }
-#song-command-dialog input { inline-size: 100%; }
+#panel-commands { max-inline-size: 42rem; }
+#song-command-query { display: block; inline-size: 100%; margin-block-start: .35rem; }
 #song-command-results { list-style: none; padding: 0; }
 #song-command-results button { display: flex; justify-content: space-between; gap: .75rem; inline-size: 100%; min-block-size: 32px; text-align: start; }
 #song-command-results button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

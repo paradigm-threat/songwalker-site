@@ -15,6 +15,7 @@ export function enableRemoteNavigation() {
     )).filter(element => element.getClientRects().length && getComputedStyle(element).visibility === 'visible');
     document.querySelector<HTMLElement>('#play-btn')?.focus({ preventScroll: true });
     document.addEventListener('keydown', event => {
+        if (event.defaultPrevented) return;
         const active = document.activeElement;
         if (!(active instanceof HTMLElement) || active.closest('.monaco-editor')) return;
         if (event.key === 'Back' || event.key === 'BrowserBack' || event.keyCode === 461) {

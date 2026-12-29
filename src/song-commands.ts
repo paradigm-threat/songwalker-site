@@ -18,13 +18,15 @@ type Command = {
 
 export function mountSongCommands(host: Host) {
     const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-    const dialog = get<HTMLDialogElement>('song-command-dialog');
+    const panel = get('panel-commands');
     const query = get<HTMLInputElement>('song-command-query');
     const results = get('song-command-results');
-    const launcher = get<HTMLButtonElement>('song-commands');
+    const launcher = get<HTMLButtonElement>('tab-commands');
     const reference = get('song-shortcuts');
     const status = get('song-command-status');
     let opener: HTMLElement | undefined;
+    let previousTab = 'editor';
+    const arranging = () => previousTab === 'editor' && host.arranging();
 
     function available(id: string) {
         const control = get(id);
@@ -50,8 +52,8 @@ export function mountSongCommands(host: Host) {
     function arrange(label: string, id: string, key?: string, edit = false): Command {
         return {
             label, group: 'Arrange', key, scope: 'arrange', control: id,
-            enabled: () => !edit || host.arranging() && available(id) && !host.recording(),
-            run: () => { if (!host.arranging()) host.showView('arrange'); click(id)(); },
+            enabled: () => !edit || arranging() && available(id) && !host.recording(),
+            run: () => { if (!arranging()) host.showView('arrange'); click(id)(); },
         };
     }
     function setting(label: string, id: string, act = click(id)): Command {
@@ -66,7 +68,7 @@ export function mountSongCommands(host: Host) {
         control('Transport', 'Stop', 'stop-btn', 'S'),
         arrange('Rewind', 'arrange-rewind', 'Home'),
         { label: 'Go to beat', group: 'Transport', key: 'G', run: () => {
-            if (!host.arranging()) host.showView('arrange');
+            if (!arranging()) host.showView('arrange');
             focus('arrange-position')();
         } },
         control('Transport', 'Play from beginning', 'song-play-start'),
@@ -86,7 +88,11 @@ export function mountSongCommands(host: Host) {
             enabled: () => !get('song-midi-length-control').hidden },
         setting('Toggle recording count-in', 'song-record-countin'),
         setting('Toggle automation recording', 'song-midi-write'),
-        setting('Connect MIDI device', 'song-midi-connect'),
+        setting('Connect MIDI device', 'song-midi-connect', () => {
+            focus('song-midi-connect')();
+            click('song-midi-connect')();
+        }),
+        setting('Open MIDI settings', 'song-midi-connect', () => get('song-midi-connect').focus()),
         setting('Select MIDI device', 'song-midi-input', focus('song-midi-input')),
         setting('MIDI Learn', 'song-midi-learn'),
         ...[['audition', 'MIDI Audition'], ['step', 'MIDI Step Entry'], ['replace', 'MIDI Replace']]
@@ -101,14 +107,14 @@ export function mountSongCommands(host: Host) {
         { label: 'Show Songs', group: 'Views', run: () => host.showTab('library', true) },
         { label: 'Show Settings', group: 'Views', run: () => host.showTab('settings', true) },
         { label: 'Choose phrase to place', group: 'Arrange', run: () => {
-            if (!host.arranging()) host.showView('arrange');
+            if (!arranging()) host.showView('arrange');
             focus('arrange-phrase')();
         } },
         arrange('Place phrase at position', 'arrange-place', 'Enter', true),
         arrange('Move selected clip to position', 'arrange-move', 'M', true),
         arrange('Set playhead at position', 'arrange-seek'),
         { label: 'Choose snap', group: 'Arrange', run: () => {
-            if (!host.arranging()) host.showView('arrange');
+            if (!arranging()) host.showView('arrange');
             focus('arrange-snap')();
         } },
         arrange('Set loop start at playhead', 'arrange-set-a', '['),
@@ -177,7 +183,7 @@ export function mountSongCommands(host: Host) {
             }
             button.onclick = () => {
                 if (command.enabled?.() === false) return;
-                dialog.close('run');
+                host.showTab(previousTab, true);
                 command.run();
             };
             row.append(button);
@@ -187,24 +193,26 @@ export function mountSongCommands(host: Host) {
     }
 
     function open() {
-        if (dialog.open) return;
-        opener = document.activeElement instanceof HTMLElement ? document.activeElement : launcher;
-        query.value = '';
-        dialog.returnValue = '';
-        render();
-        dialog.showModal();
+        opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+        host.showTab('commands');
         query.focus();
     }
-    launcher.onclick = open;
-    get('song-command-close').onclick = () => dialog.close('cancel');
-    dialog.addEventListener('close', () => {
-        const active = document.activeElement;
-        if (dialog.returnValue !== 'run' && (!active || active === document.body || dialog.contains(active))) {
-            (opener && opener.isConnected && !opener.closest('[hidden]') ? opener : launcher).focus();
-        }
-    });
+    function leave() {
+        host.showTab(previousTab, true);
+        if (opener?.isConnected && !opener.closest('[hidden]')) opener.focus();
+        opener = undefined;
+    }
+    function workspaceChanged() {
+        const tab = document.querySelector('.workspace-navigation [aria-selected="true"]');
+        if (tab === launcher) render();
+        else if (tab) previousTab = tab.id.slice('tab-'.length);
+    }
+    document.addEventListener('workspacechange', workspaceChanged);
+    workspaceChanged();
+    launcher.addEventListener('click', () => { opener = undefined; query.focus(); });
     query.oninput = render;
-    dialog.addEventListener('keydown', event => {
+    panel.addEventListener('keydown', event => {
+        if (event.key === 'Escape') { event.preventDefault(); leave(); return; }
         if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' &&
             !(event.key === 'Enter' && document.activeElement === query)) return;
         const buttons = [...results.querySelectorAll<HTMLButtonElement>('button:enabled')];
@@ -221,15 +229,15 @@ export function mountSongCommands(host: Host) {
         const modified = event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey;
         if (modified && event.code === 'KeyK') {
             event.preventDefault();
-            if (dialog.open) dialog.close('cancel');
+            if (!panel.hidden) leave();
             else if (!(target?.closest('dialog'))) open();
             return;
         }
-        if (dialog.open || isFormShortcut(target)) return;
+        if (!panel.hidden || isFormShortcut(target)) return;
         const space = event.code === 'Space' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
         if (space && (host.recording() || target?.closest('button, summary, a, [role=tab], #tracker-grid, #song-grid'))) return;
         const command = (modified || space) && direct.get(event.code);
-        if (!command || command.enabled?.() === false || command.scope === 'arrange' && !host.arranging() ||
+        if (!command || command.enabled?.() === false || command.scope === 'arrange' && !arranging() ||
             command.scope === 'visual' && !target?.closest('#song-editor')) return;
         event.preventDefault();
         command.run();

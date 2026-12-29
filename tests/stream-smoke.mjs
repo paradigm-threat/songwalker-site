@@ -96,6 +96,13 @@ browserSuite: try {
         if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
         return result.result.value;
     };
+    const findCommand = label => evalJs('(() => { document.querySelector("#tab-commands").click(); ' +
+        'const query = document.querySelector("#song-command-query"); query.value = ' + JSON.stringify(label) +
+        '; query.dispatchEvent(new Event("input")); })()');
+    const chooseCommand = async label => {
+        await findCommand(label);
+        await evalJs('document.querySelector("#song-command-results button:enabled").click()');
+    };
     const mouse = (type, point) => send('Input.dispatchMouseEvent', {
         type, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, ...point,
     });
@@ -251,21 +258,22 @@ browserSuite: try {
         });
         await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?midi-connection' });
         await until(() => evalJs('window.musicPlayAttached && window.midiPermissionChecked'), 'MIDI permission was not checked');
-        const quick = 'document.querySelector("#song-midi-quick-connect")';
-        assert.equal(await evalJs(quick + '.textContent'), 'Connect MIDI');
-        assert.equal(await evalJs(quick + '.closest("[role=tablist]")'), null);
+        const connection = 'document.querySelector("#song-midi-connect")';
+        assert.equal(await evalJs(connection + '.textContent'), 'Connect MIDI');
+        assert.equal(await evalJs('document.querySelector("#song-midi-quick-connect")'), null);
+        await findCommand('Connect MIDI device');
         assert.equal(await evalJs('window.midiRequests'), 0);
-        await evalJs(quick + '.focus()');
+        await evalJs('document.querySelector("#song-command-results button:enabled").focus()');
         for (const type of ['rawKeyDown', 'keyUp']) {
             await send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
         }
-        await until(() => evalJs(quick + '.textContent === "MIDI connected"'),  'One keypress did not connect MIDI').catch(async error => {
+        await until(() => evalJs(connection + '.textContent === "MIDI connected"'),  'One keypress did not connect MIDI').catch(async error => {
             const diagnostic = await evalJs('JSON.stringify({requests: window.midiRequests, focus: document.activeElement.id, status: document.getElementById("song-midi-connection").textContent})');
             throw Error(error.message + ': ' + diagnostic);
         });
         assert.equal(await evalJs('window.midiRequests'), 1);
-        assert.equal(await evalJs('document.querySelector("#panel-settings").hidden'), true);
-        await evalJs(quick + '.click()');
+        assert.equal(await evalJs('document.querySelector("#panel-settings").hidden'), false);
+        await evalJs(connection + '.click()');
         assert.equal(await evalJs('document.activeElement.id'), 'song-midi-input');
         await evalJs(`const input = document.querySelector('#song-midi-input');
             input.value = 'second';
@@ -286,7 +294,7 @@ browserSuite: try {
         await evalJs("localStorage.removeItem('fixture.midi.permission')");
         await reload();
         assert.equal(await evalJs('window.midiRequests'), 0);
-        assert.equal(await evalJs(quick + '.textContent'), 'Connect MIDI');
+        assert.equal(await evalJs(connection + '.textContent'), 'Connect MIDI');
         assert.deepEqual(pageErrors, []);
         console.log('Chrome verified keyboard connection, restore without another prompt, preferred-input hotplug, and no request after permission expiry.');
         break browserSuite;
@@ -327,6 +335,8 @@ browserSuite: try {
             for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode });
         }
         await key('End', 'End', 35);
+        assert.equal(await evalJs('document.activeElement.id'), 'tab-commands');
+        await key('ArrowLeft', 'ArrowLeft', 37);
         assert.equal(await evalJs('document.activeElement.id'), 'tab-settings');
         await reload();
         await check('settings', 'tracker');
@@ -339,8 +349,12 @@ browserSuite: try {
         await reload();
         await check('library', 'tracker');
         await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
-        assert.equal(await evalJs(`[...document.querySelectorAll('#song-editor > .workspace-navigation > [role="tablist"] [role="tab"]')]
-            .every(tab => tab.getBoundingClientRect().right <= window.innerWidth)`), true);
+        assert.equal(await evalJs(`(() => {
+            const top = [...document.querySelectorAll('#song-editor > .workspace-navigation button')];
+            const heights = new Set(top.map(button => button.getBoundingClientRect().height));
+            return top.length === 5 && heights.size === 1 &&
+                top.every(button => button.getBoundingClientRect().right <= innerWidth);
+        })()`), true, 'All five controls must have the same height and fit at a narrow width');
         await evalJs(`localStorage.setItem(${storageKey} + '_workspace_tab', 'removed-tab');
             localStorage.setItem(${storageKey} + '_workspace_view', 'removed-view');`);
         await reload();
@@ -436,7 +450,7 @@ browserSuite: try {
         await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?example=first-groove' });
         await until(() => evalJs(`window.musicPlayAttached && document.querySelector('#save-btn').textContent === 'Download .swa'`),
             'The packaged First Groove song did not open');
-        await evalJs(`document.querySelector('#song-midi-settings').click(); document.querySelector('#song-midi-connect').click();`);
+        await chooseCommand('Connect MIDI device');
         await until(() => evalJs('document.querySelector("#song-midi-input").value === "preview-fixture"'),
             'The test MIDI device did not connect');
         await evalJs(`(() => {
@@ -566,7 +580,7 @@ browserSuite: try {
             await evalJs(`(() => { const input = document.querySelector('#song-command-query');
                 input.value = ${JSON.stringify(name)}; input.dispatchEvent(new Event('input')); })()`);
             await key('Enter', 'Enter', 13);
-            assert.equal(await evalJs('document.querySelector("#song-command-dialog").open'), false);
+            assert.equal(await evalJs('document.querySelector("#panel-commands").hidden'), true);
         };
         const setBeat = async beat => {
             await command('Go to beat');
@@ -699,17 +713,17 @@ browserSuite: try {
         await until(async () => await at() < 4, 'Playback did not wrap from B to A');
         await command('Stop');
         assert.equal(await saved(), placed, 'Loop points changed the song source');
-        await evalJs('document.querySelector("#song-commands").focus()');
+        await evalJs('document.querySelector("#tab-editor").focus()');
         await key('K', 'KeyK', 75, 9);
         await key('Escape', 'Escape', 27);
-        assert.equal(await evalJs('document.activeElement.id'), 'song-commands');
+        assert.equal(await evalJs('document.activeElement.id'), 'tab-editor');
         await command('Show Settings');
         assert.match(await evalJs('document.querySelector("#song-shortcuts").textContent'), /Toggle loop range.*Shift\+L/);
         assert.match(await evalJs('document.querySelector("#tracker-shortcuts").textContent'), /shortcuts/);
         const userAgent = await evalJs('navigator.userAgent');
         await send('Emulation.setUserAgentOverride', { userAgent, platform: 'Linux x86_64' });
         await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?arrange-controls' });
-        await until(() => evalJs('document.querySelector("#song-commands").title === "Alt+Shift+K"'), 'The non-Mac binding was not displayed');
+        await until(() => evalJs('document.querySelector("#tab-commands").title === "Alt+Shift+K"'), 'The non-Mac binding was not displayed');
         await command('Show Arrange');
         await setBeat(5);
         assert.equal(await evalJs('document.querySelector("#arrange-position").valueAsNumber'), 5);
@@ -735,7 +749,8 @@ browserSuite: try {
         async function connect(url) {
             await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?' + url });
             await until(() => evalJs('window.musicPlayAttached'), 'Audition fixture did not initialize');
-            await evalJs('document.querySelector("#song-midi-quick-connect").click()');
+            await chooseCommand('Connect MIDI device');
+            await evalJs('document.querySelector("#tab-editor").click()');
             await until(() => evalJs('document.querySelector("#song-midi-input").value === "default-audition"'),
                 'Audition MIDI input did not connect');
         }
@@ -784,7 +799,8 @@ browserSuite: try {
         });
         await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?midi-edit' });
         await until(() => evalJs('window.musicPlayAttached'), 'MIDI Edit fixture did not initialize');
-        await evalJs('document.querySelector("#song-midi-quick-connect").click()');
+        await chooseCommand('Connect MIDI device');
+        await evalJs('document.querySelector("#tab-editor").click()');
         await until(() => evalJs('document.querySelector("#song-midi-input").value === "edit-fixture"'),
             'MIDI Edit fixture did not connect');
         const source = () => evalJs(`localStorage.getItem(${storageKey})`);
@@ -939,7 +955,7 @@ browserSuite: try {
         await evalJs(quantizeToggle + '.click()');
         assert.equal(await evalJs(quantizeToggle + '.getAttribute("aria-pressed")'), 'false');
         assert.equal(await evalJs('localStorage.getItem("songwalker.record.quantize")'), 'off');
-        await evalJs(`document.querySelector('#song-midi-settings').click()`);
+        await chooseCommand('Open MIDI settings');
         assert.equal(await evalJs('document.activeElement.id'), 'song-midi-connect');
         await evalJs(`document.querySelector('#song-midi-connect').click()`);
         await until(() => evalJs('document.querySelector("#song-midi-input").value === "usb-fixture"'), 'SMK25 Master was not selected');
@@ -1597,28 +1613,26 @@ browserSuite: try {
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
     assert.equal(await evalJs('document.activeElement.id'), 'tab-library');
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
-    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    assert.equal(await evalJs('document.activeElement.id'), 'song-commands', 'Tab should move from workspace tabs to Commands');
-    assert.equal(await evalJs('document.activeElement.parentElement.matches(".workspace-navigation") && ' +
-        '!document.activeElement.closest("[role=tablist]")'), true);
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'End', code: 'End', windowsVirtualKeyCode: 35 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'End', code: 'End', windowsVirtualKeyCode: 35 });
+    assert.equal(await evalJs('document.activeElement.id'), 'tab-commands');
+    assert.equal(await evalJs('document.activeElement.getAttribute("aria-selected")'), 'true');
+    assert.equal(await evalJs('document.querySelector(".workspace-navigation").querySelectorAll("button").length'), 5);
+    assert.equal(await evalJs('document.querySelector("#song-midi-settings")'), null);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-    await until(() => evalJs('document.querySelector("#song-command-dialog").open && document.activeElement.id === "song-command-query"'),
-        'Enter on Commands should open the dialog and focus search');
+    await until(() => evalJs('!document.querySelector("#panel-commands").hidden && document.activeElement.id === "song-command-query"'),
+        'Enter on Commands should focus search');
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-    await until(() => evalJs('!document.querySelector("#song-command-dialog").open && document.activeElement.id === "song-commands"'),
-        'Escape should close Commands and restore focus to the top row');
+    await until(() => evalJs('document.querySelector("#panel-commands").hidden && document.activeElement.id === "tab-library"'),
+        'Escape should return to the previous workspace');
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    assert.equal(await evalJs('document.activeElement.id'), 'song-midi-quick-connect', 'Tab should move from Commands to MIDI');
+    assert.equal(await evalJs('document.activeElement.id'), 'full-window-btn', 'Tab should move from the workspace tabs to Full window');
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    assert.equal(await evalJs('document.activeElement.id'), 'full-window-btn', 'Tab should move from MIDI to full window');
-    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    assert.equal(await evalJs('document.activeElement.id'), 'play-btn', 'Tab should move from full window to playback');
+    assert.equal(await evalJs('document.activeElement.id'), 'play-btn', 'Tab should move from Full window to playback');
     await evalJs(`document.querySelector('#tab-editor').click();
         const view = document.querySelector('#song-view');
         view.value = 'tracker'; view.dispatchEvent(new Event('change'));
@@ -1818,7 +1832,7 @@ browserSuite: try {
     assert.equal(await tabsAboveTransport(), true, 'Workspace tabs must appear above playback on narrow screens');
     await evalJs('document.querySelector("#tab-editor").focus()');
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'End', code: 'End', windowsVirtualKeyCode: 35 });
-    assert.equal(await evalJs('document.activeElement.id'), 'tab-settings');
+    assert.equal(await evalJs('document.activeElement.id'), 'tab-commands');
     assert.equal(await evalJs(`(() => {
         const tabs = document.querySelector('.workspace-tabs').getBoundingClientRect();
         const focusedTab = document.activeElement.getBoundingClientRect();
