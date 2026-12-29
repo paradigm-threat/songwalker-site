@@ -1,12 +1,12 @@
 {
-  "editor": "9385179509841835d9549823b73cc7c91c476f29",
-  "sdk": "ccdf0bf76f6b28e3739eead1be1c3ac7cd6a2a05",
+  "editor": "9375a48fac61bd646cd1836064436e74f71af15b",
+  "sdk": "0495be6d5634dcb0e42009262d70d7eaa5cfe7f1",
   "site": "songwalker-web",
   "archiveFormat": 1,
   "sampleEditor": 1,
   "restMigration": false,
   "legacyRestPlayback": false,
-  "coreWasmSha256": "fb48139bc96ac40aa026afec7412a4f0069f6c48d39c8d46edc6ff8f911da5be",
+  "coreWasmSha256": "3d86f54316597b31f9d00e240a3c4e5b01084eeb0768153ab0f3c9bf14d11170",
   "codeCursor": 1,
   "firstGrooveSha256": "ce6920127b4e92932aa71f6234b0be1181680bcc7e052fc569dc627c8b326207",
   "tvAdjacentFocus": 1,
@@ -14,11 +14,11 @@
   "sleepChoirSha256": "a6aa3435091cfdd18d5f55183235e50775e5f8a1e20915cb2dbdc24e4ead9240",
   "continuousTracker": true,
   "editorDensityControls": true,
-  "core": "6dd620835bde9450ddc9dc63935c09cd37b7d3ce",
+  "core": "6a836338606f2cd829462b0278a4095d678a70d9",
   "modernCatalog": "2196b3ace302abe5c429ac555b5251fc10ae6e7e",
   "modernEssentials": true,
   "pitchAndFilterModulation": true,
-  "offlineExampleCount": 18,
+  "offlineExampleCount": 19,
   "exampleArchives": {
     "432hz-meditation": "48672f2f07c45ccb85f5bed6720c042d35481538d486e8b3210fb96a545f177a",
     "additive-keys": "a70e2570fc6807a609d487a36a8300a4977a78bae1ea6858df342f67d1f5e463",
@@ -37,7 +37,8 @@
     "sleep-choir": "a6aa3435091cfdd18d5f55183235e50775e5f8a1e20915cb2dbdc24e4ead9240",
     "slow-echo": "7719ef1776786fa00c1b70a780abfc3963a194959a2dd9dda103e5e9da31a43c",
     "synth-waves": "f7994a3d5b517a1f0d23f41469703d5af5abeca406370b41aad2b95d847c64d7",
-    "tidal-sleep": "74e4daee5855a4acfc329886417dddc34f3c564849f342a996fc626b8d3e074d"
+    "tidal-sleep": "74e4daee5855a4acfc329886417dddc34f3c564849f342a996fc626b8d3e074d",
+    "voice-greeting": "52d578118d45fb111cba2a3a451b02351e2d2ba525aa64a833b150a0f927b3a9"
   },
   "versionedExampleArchives": {
     "432hz-meditation": "songs/432hz-meditation-48672f2f07c45ccb.swa",
@@ -57,20 +58,26 @@
     "sleep-choir": "songs/sleep-choir-a6aa3435091cfdd1.swa",
     "slow-echo": "songs/slow-echo-7719ef1776786fa0.swa",
     "synth-waves": "songs/synth-waves-f7994a3d5b517a1f.swa",
-    "tidal-sleep": "songs/tidal-sleep-74e4daee5855a4ac.swa"
+    "tidal-sleep": "songs/tidal-sleep-74e4daee5855a4ac.swa",
+    "voice-greeting": "songs/voice-greeting-52d578118d45fb11.swa"
   },
   "pitchedTrackCalls": true,
   "trackEffects": true,
-  "editorBundle": "assets/main-UuOsyBQs.js",
-  "coreWasm": "assets/songwalker_core_bg-BnuzmFVP.wasm",
+  "editorBundle": "assets/main-CkYcSRVm.js",
+  "coreWasm": "assets/songwalker_core_bg-CfW9WJ_i.wasm",
   "sampleWorkspace": true,
   "pitchAnalysis": true,
   "sampleRanges": true,
   "singleTimingModel": true,
   "isolatedTrackState": true,
   "retroDrumKit": "snesology-retro/v1",
-  "sdkPin": "eb0d831fb8ed87bcb14b14ed9eb59bd68da7625c",
+  "sdkPin": "05297554d3d22ecb4d0f54e99b38cc572b8bf74a",
   "catalog": "68253d4543995fcf8353000419153694cc21a80c",
   "samplePreviewTrackTuning": true,
-  "silentUnmappedKeys": true
+  "silentUnmappedKeys": true,
+  "voiceInstrument": true,
+  "voiceDemoSha256": "52d578118d45fb111cba2a3a451b02351e2d2ba525aa64a833b150a0f927b3a9",
+  "preservedExamplePaths": {
+    "brinstar-overgrown": "songs/brinstar-overgrown-95e9df30752b1e8e.swa"
+  }
 }
