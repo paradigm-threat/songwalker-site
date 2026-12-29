@@ -10,6 +10,7 @@ import { mountSoundInspector } from './sound-inspector';
 import { mountTrackEffects } from './track-effects';
 import { mountConfigurationEditor } from './configuration-editor';
 import { mountPanelResize } from './panel-resize';
+import { readWorkspacePreference, saveWorkspacePreference } from './workspace-tabs';
 import { mountTrackerGrid } from './tracker-grid';
 import { planTrackerEdit, validateTrackerEdit } from './tracker-edit';
 import { automationSource, parameters, sourceDifference, type Curves, type Parameter, type Point } from './midi-automation';
@@ -118,7 +119,9 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         required<HTMLInputElement>('song-panel-width'), required('song-panel-width-label'));
     const trackList = required<HTMLSelectElement>('song-track');
     const view = required<HTMLSelectElement>('song-view');
-    if (options.startInArrange) view.value = 'arrange';
+    const savedView = readWorkspacePreference('view');
+    if (savedView && [...view.options].some(option => option.value === savedView)) view.value = savedView;
+    else if (options.startInArrange) view.value = 'arrange';
     const instrumentPanel = required('panel-instruments');
     const undo = required<HTMLButtonElement>('song-undo');
     const redo = required<HTMLButtonElement>('song-redo');
@@ -1003,6 +1006,8 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     trackList.onchange = () => { codeLocation = undefined; selected = noPosition; placement = undefined; laneScope = undefined; followPitch = true; render(); };
     let previousView = view.value;
     view.onchange = () => {
+        if (!view.value) return;
+        if (view.value !== previousView) saveWorkspacePreference('view', view.value);
         if (previousView !== 'tracker' && view.value === 'tracker' && trackerReset && !codeLocation && placement === undefined) {
             trackerPosition = page * beatsPerPage;
         }
@@ -1504,7 +1509,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         page = Math.floor(clip.beat / beatsPerPage);
         followPitch = true;
         view.value = 'piano';
-        render();
+        view.dispatchEvent(new Event('change'));
         viewport.focus({ preventScroll: true });
     };
     copyCall.onclick = async () => {

@@ -267,7 +267,7 @@ async function main() {
 
     const presetLoader = new PresetLoader(import.meta.env.VITE_LIBRARY_URL);
     const preparation = new SongPresetPreparation(presetLoader);
-    const showTab = mountWorkspaceTabs();
+    const { activate: showTab, restore: restoreWorkspaceTab } = mountWorkspaceTabs();
     document.getElementById('song-midi-settings')?.addEventListener('click', () => {
         showTab('settings');
         const button = document.getElementById('song-midi-connect');
@@ -1726,8 +1726,7 @@ async function main() {
             highlighter.stop();
         }
     });
-
-
+    restoreWorkspaceTab();
 }
 
 main().catch(console.error);

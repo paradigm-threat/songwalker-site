@@ -136,7 +136,12 @@ browserSuite: try {
     await send('Runtime.enable');
     await send('Page.addScriptToEvaluateOnNewDocument', {
         source: `window.audioChunks = [];
+          window.workspaceNavigation = Math.random();
           try {
+              if (location.search !== '?workspace-persistence') {
+                  localStorage.removeItem(${storageKey} + '_workspace_tab');
+                  localStorage.removeItem(${storageKey} + '_workspace_view');
+              }
               if (location.search === '?sample-test') localStorage.setItem(${storageKey}, ${JSON.stringify(homepageChoir().source)});
               else if (location.search === '?arrange-controls') localStorage.setItem(${storageKey}, ${JSON.stringify(arrangedSong)});
               else if (location.search === '?arrange-test') localStorage.setItem(${storageKey}, ${JSON.stringify(homepageExamples().source)});
@@ -174,6 +179,64 @@ browserSuite: try {
           };`,
     });
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+    if (process.env.SONGWALKER_WORKSPACE_ONLY === '1') {
+        const before = await evalJs('window.workspaceNavigation');
+        await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?workspace-persistence' });
+        const ready = previous => until(() => evalJs(`window.musicPlayAttached && window.workspaceNavigation !== ${JSON.stringify(previous)}`),
+            'Songwalker did not initialize after navigation');
+        await ready(before);
+        const reload = async () => {
+            const previous = await evalJs('window.workspaceNavigation');
+            await send('Page.reload', {});
+            await ready(previous);
+        };
+        const check = async (tab, view) => {
+            const state = await evalJs(`(() => {
+                const tabs = [...document.querySelectorAll('#song-editor > [role="tablist"] [role="tab"]')];
+                return {
+                    selected: tabs.filter(item => item.getAttribute('aria-selected') === 'true').map(item => item.id),
+                    tabStops: tabs.filter(item => item.tabIndex === 0).map(item => item.id),
+                    panels: tabs.filter(item => !document.getElementById(item.getAttribute('aria-controls')).hidden)
+                        .map(item => item.getAttribute('aria-controls')),
+                    view: document.querySelector('#song-view').value,
+                    editorToolsHidden: document.querySelector('.editor-tools').hidden,
+                };
+            })()`);
+            assert.deepEqual(state, {
+                selected: ['tab-' + tab], tabStops: ['tab-' + tab], panels: ['panel-' + tab],
+                view, editorToolsHidden: tab !== 'editor'
+            });
+        };
+        await check('editor', 'piano');
+        await evalJs(`const view = document.querySelector('#song-view');
+            view.value = 'tracker'; view.dispatchEvent(new Event('change'));
+            document.querySelector('#tab-editor').focus();`);
+        async function key(key, code, windowsVirtualKeyCode) {
+            for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode });
+        }
+        await key('End', 'End', 35);
+        assert.equal(await evalJs('document.activeElement.id'), 'tab-settings');
+        await reload();
+        await check('settings', 'tracker');
+        assert.equal(await evalJs('document.activeElement === document.body'), true);
+        await evalJs(`document.querySelector('#tab-settings').focus()`);
+        await key('Home', 'Home', 36);
+        await check('editor', 'tracker');
+        assert.equal(await evalJs(`document.querySelector('#tracker-grid').closest('[hidden]') === null`), true);
+        await key('ArrowRight', 'ArrowRight', 39);
+        await reload();
+        await check('library', 'tracker');
+        await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
+        assert.equal(await evalJs(`[...document.querySelectorAll('#song-editor > [role="tablist"] [role="tab"]')]
+            .every(tab => tab.getBoundingClientRect().right <= window.innerWidth)`), true);
+        await evalJs(`localStorage.setItem(${storageKey} + '_workspace_tab', 'removed-tab');
+            localStorage.setItem(${storageKey} + '_workspace_view', 'removed-view');`);
+        await reload();
+        await check('editor', 'piano');
+        assert.deepEqual(pageErrors, []);
+        console.log('Chrome verified workspace reload, neutral focus, accessible keyboard navigation, narrow tabs and invalid preference fallback.');
+        break browserSuite;
+    }
     if (process.env.SONGWALKER_VISUALIZER_ONLY === '1') {
         const spc = Buffer.alloc(0x10200);
         spc.write('SNES-SPC700 Sound File Data v0.30\x1a\x1a');
