@@ -14,7 +14,7 @@ import { instrumentKey, trackerAlias, trackerCallAt, trackerColumns, type Tracke
 import { recordedTrackNames, recordNotes, validateOverdub, type RecordingTarget, type TimedNote } from './song-recording-edit';
 import {
     addNote, applyEdits, beatText, codeLocationAt, displayBeat, displayNoteName, insertPhrase, makeUnique, midiPitch, movePlacement, noteEdit,
-    pitchName, pitchSpan, plottedNotes, removeNote, rootPlacement, sourceOffsets, tracksOf,
+    pitchName, pitchSpan, plottedNotes, removeNote, rootPlacement, sourceOffsets, tracksOf, tuningForSamplePreview,
     type CodeLocation, type Edit, type Inspection, type PlottedNote,
 } from './song-edit';
 
@@ -1220,6 +1220,13 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         return { source: sounds, libraries: song.libraries };
     }
 
+    function samplePreviewTuning() {
+        const { song: previewSong } = playbackSnapshot();
+        const focused = playbackCall();
+        const callIndex = focused ? calls.indexOf(focused) : -1;
+        return tuningForSamplePreview(previewSong, notes, currentNote(), callIndex < 0 ? undefined : callIndex);
+    }
+
     function soundContext() {
         const session = configuration?.currentSession();
         if (session && (session.site.kind === 'oscillator' || session.site.kind === 'kit')) {
@@ -1318,6 +1325,6 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     });
     return { setPlayhead, refresh, playbackSnapshot, playbackCall, isCurrent, configurationFolds, restoreFolding,
         resetTracker: () => { trackerReset = true; trackerPosition = 0; trackerFollowPaused = false; },
-        closeConfiguration: () => configuration?.close(false), assignTrackPreset, factoryPresetEdits, applyFactoryPreset, applyFactoryMix, soundContext, recordingTarget, commitRecording,
+        closeConfiguration: () => configuration?.close(false), assignTrackPreset, factoryPresetEdits, applyFactoryPreset, applyFactoryMix, soundContext, samplePreviewTuning, recordingTarget, commitRecording,
         trackerKeyPitch: trackerGrid.keyPitch, trackerMidiStep: trackerGrid.chordInput, setTrackerRecording: trackerGrid.setRecording, showRecording, recordingInstrument };
 }

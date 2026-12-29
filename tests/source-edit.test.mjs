@@ -13,7 +13,7 @@ import { arrangeLanes } from '../src/arrangement.ts';
 import { playbackOptions, trackCalls } from '../src/track-playback.ts';
 import test from 'node:test';
 import {
-    applyEdits, codeLocationAt, DEFAULT_SONG, displayBeat, displayNoteName, makeUnique, midiPitch, movePlacement, noteEdit, plottedNotes, removeNote, sourceOffsets,
+    applyEdits, codeLocationAt, DEFAULT_SONG, displayBeat, displayNoteName, makeUnique, midiPitch, movePlacement, noteEdit, plottedNotes, removeNote, sourceOffsets, tuningForSamplePreview,
 } from '../src/song-edit.ts';
 
 import { recordedTrackNames, recordNotes, validateOverdub } from '../src/song-recording-edit.ts';
@@ -71,6 +71,23 @@ test('sample mapping detects an inclusive overlap and preserves packed sample by
     assert.ok('embedded' in file.storage);
     assert.equal(zone.sample().bytes.length, 44 + 2*pcm.length);
 
+});
+
+test('sample preview follows the focused note, then the selected call, then the song tuning', () => {
+    const song = inspect_song(`
+        song.tuningPitch = 440;
+        wrapper();
+        track wrapper() { low(); high(); }
+        track low() { track.tuningPitch = 432; A3 1; track.tuningPitch = 434; B3 1 }
+        track high() { track.tuningPitch = 444; E4 1 }
+    `);
+    const notes = plottedNotes(song);
+    const selected = notes.find(note => note.pitch === 'B3');
+    assert.ok(selected);
+    assert.equal(tuningForSamplePreview(song, notes, selected), 434);
+    assert.equal(tuningForSamplePreview(song, notes, undefined, song.placements.findIndex(call => call.track === 'wrapper')), 432);
+    assert.equal(tuningForSamplePreview(song, notes, undefined, song.placements.findIndex(call => call.track === 'high')), 444);
+    assert.equal(tuningForSamplePreview(song, notes), 440);
 });
 
 test('beat and pitch labels use fractions and standard note names without changing the score', () => {

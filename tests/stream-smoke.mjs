@@ -1207,6 +1207,14 @@ browserSuite: try {
     await until(() => evalJs('document.querySelector("[data-sample=analysis]").textContent.includes("Hz")'), 'The worker did not detect a steady imported tone');
     assert.equal(await evalJs('document.querySelector("[data-sample=root]").valueAsNumber'), 69);
     assert.ok(Math.abs((await evalJs('document.querySelector("[data-sample=cents]").valueAsNumber')) + 11) < 3);
+    const pitchedPreviewBefore = await evalJs('window.audioChunks.length');
+    await evalJs('document.querySelector("#song-sample-draft-preview").focus()');
+    for (const type of ["rawKeyDown", "keyUp"]) {
+        await send("Input.dispatchKeyEvent", { type, key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+    }
+    await until(() => evalJs(`window.audioChunks.length > ${pitchedPreviewBefore}
+        && document.querySelector('#song-sample-status').textContent.includes('A4 = 440 Hz.')`),
+        'The pitched sample draft did not preview with the song tuning');
     await evalJs(`const low = document.querySelector('[data-sample=low]');
         const high = document.querySelector('[data-sample=high]');
         high.value = 40; low.value = 60; low.dispatchEvent(new Event('input'));`);

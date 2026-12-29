@@ -10,14 +10,22 @@ We checked the published original Soft Choir, Workshop Kit, and SNESology Retro 
 
 The higher register exposed the old 2 kHz search limit. Expanding the search, refining high notes across repeated periods, and requiring agreement across four windows reduced discrepancies greater than three semitones from ten to two. The remaining octave flags are nylon guitar E2 and orchestral harp C♯3. Both recordings contain energy at the stored root, while the octave harmonic is 16–20 dB louder in the checked windows. Retain the stored roots until a listening check establishes a correction.
 
-The largest confirmed same-note offset was FluidR3’s Acoustic Grand Piano C8 at about +26 cents relative to its stored calibration. Consider adjusting that zone or other piano zones for a project that needs tighter tuning. This rollout leaves the existing catalog revisions intact.
+The largest confirmed same-note offsets came from three upper zones of FluidR3’s Acoustic Grand Piano. The calibration below adjusts their recorded pitch metadata.
 
 ## Rendered harmony checks
 
 We rendered an A-major chord with a sampled A3 and synthesized C♯4 and E4 at both tuning references. With the sample correctly calibrated, each voice matched its target. At A4 = 432 Hz the three measured frequencies were 216.000, 272.143, and 323.634 Hz. Removing the sample’s calibration made A3 about 11 cents flat. Mixing 432 Hz and 440 Hz track references produced both 216 Hz and 220 Hz in an A3 unison, causing four beats per second.
 
-FluidR3 piano C8 measured about 27 cents sharp in both the attack and sustained loop. A♭7 measured about 20 cents sharp in the attack and 22 cents in the loop. Those zones are candidates for individual calibration. The nylon guitar E2 still rendered close to its stored root despite its stronger octave harmonic.
+We verified the piano sample digests, then measured the same samples through Songwalker before and after calibration. Measurements were the same at both reference pitches. Positive source offsets tell the sampler that the recording is sharp and lower its playback rate.
 
-Two playback behaviors need follow-up. The sample preview uses the song’s initial tuning when a track uses its own tuning. An open sampler can also fall back to an oscillator when a note lands outside every mapped zone. Make preview follow the selected track and give unmapped keys explicit behavior distinct from missing-sample fallback.
+| FluidR3 piano zone | Source offset | Attack and sustain before | Attack and sustain after |
+| --- | ---: | ---: | ---: |
+| E♭7 | +16.0 cents | +13.50, +15.88 cents | −2.50, −0.13 cents |
+| A♭7 | +21.7 cents | +19.50, +21.63 cents | −2.13, 0.00 cents |
+| C8 | +26.7 cents | +27.00, +26.75 cents | +0.25, 0.00 cents |
+
+Rebuild archives that embed this preset when adopting the revised catalog. The nylon guitar E2 still rendered close to its stored root despite its stronger octave harmonic.
+
+Sample preview follows the selected note’s tuning or the first note in the selected call. With no note or call tuning to use, preview uses the song reference. Fixed-pitch hits play at their recorded pitch. A loaded sampler leaves unmapped keys silent. An unavailable preset still uses the configured fallback.
 
 Songwalker uses equal temperament at either tuning reference. An equal-tempered major third is about 14 cents sharper than a pure 5:4 third. An explicit pure-interval option would let sustained pads use those ratios without changing the tuning of existing songs.

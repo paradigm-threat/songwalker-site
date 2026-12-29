@@ -64,6 +64,24 @@ export type Inspection = {
 export type PlottedNote = Note & {
     index: number; time: number; track: string; origin: Origin;
 };
+export function tuningForSamplePreview(
+    song: Inspection, notes: readonly PlottedNote[], selected?: PlottedNote, placement?: number,
+): number {
+    if (selected?.state) return selected.state.tuning_pitch;
+    if (placement !== undefined) {
+        for (const note of notes) {
+            if (!note.state) continue;
+            let call = note.origin.placement;
+            while (call !== undefined) {
+                if (call === placement) return note.state.tuning_pitch;
+                call = song.placements[call]?.parent;
+            }
+        }
+    }
+    return Number(song.score.events.find(event =>
+        event.kind.SetProperty?.target === 'song.tuningPitch')?.kind.SetProperty?.value ?? 440);
+}
+
 export type Edit = { start: number; end: number; text: string };
 export const DEFAULT_SONG = `const melodyTone = Oscillator({ type: "triangle" });
 song.beatsPerMinute = 100;

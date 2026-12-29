@@ -976,9 +976,7 @@ async function main() {
     }
 
     function samplePreviewTarget(mapping?: SampleMapping) {
-        const song = workspace.playbackSnapshot().song;
-        const tuning = Number(song.score.events.find(event =>
-            event.kind.SetProperty?.target === 'song.tuningPitch')?.kind.SetProperty?.value ?? 440);
+        const tuning = workspace.samplePreviewTuning();
         const pitch = mapping && pitchName(Math.min(mapping.high, Math.max(mapping.low, mapping.root)));
         return { tuning, pitch };
     }
@@ -1026,7 +1024,8 @@ async function main() {
             try {
                 const song = doc.inspection() as Inspection;
                 const { pitch, tuning } = samplePreviewTarget(mapping);
-                await auditionPreset(change.reference, song.libraries, signal, archive, pitch, tuning);
+                const status = await auditionPreset(change.reference, song.libraries, signal, archive, pitch, tuning);
+                return status && !mapping?.fixedPitch ? `${status} A4 = ${tuning} Hz.` : status;
             } finally {
                 doc.free();
                 archive.free();
@@ -1042,7 +1041,8 @@ async function main() {
             if (!archive) return;
             const snapshot = workspace.playbackSnapshot();
             const { pitch, tuning } = samplePreviewTarget(mapping);
-            await auditionPreset(reference, snapshot.song.libraries, undefined, archive, pitch, tuning);
+            const status = await auditionPreset(reference, snapshot.song.libraries, undefined, archive, pitch, tuning);
+            return status && !mapping?.fixedPitch ? `${status} A4 = ${tuning} Hz.` : status;
         },
     });
     sampleControls.refresh();

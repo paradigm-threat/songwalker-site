@@ -7,8 +7,8 @@ type Context = { source: string; archive?: OpenSongArchive; libraries: SampleLib
 type Hooks = {
     current: () => Context;
     publish: (change: SampleArchiveChange) => void;
-    preview: (reference: string, mapping?: SampleMapping) => Promise<void>;
-    previewDraft: (change: SampleArchiveChange, mapping: SampleMapping, signal: AbortSignal) => Promise<void>;
+    preview: (reference: string, mapping?: SampleMapping) => Promise<string | undefined>;
+    previewDraft: (change: SampleArchiveChange, mapping: SampleMapping, signal: AbortSignal) => Promise<string | undefined>;
     stopPreview: () => void;
     assign: (reference: string) => void;
     copyLinked: (context: Context, reference: string) => Promise<SampleArchiveChange>;
@@ -240,7 +240,10 @@ export function mountArchiveSampleControls(root: HTMLElement, hooks: Hooks) {
     preview.onclick = () => {
         const current = hooks.current();
         const mapping = sampleZones(current.archive, current.libraries, list.value)[0]?.mapping;
-        void run(() => hooks.preview(list.value, mapping));
+        void run(async () => {
+            const status = await hooks.preview(list.value, mapping);
+            if (status) output.textContent = status;
+        });
     };
     assign.onclick = () => {
         hooks.assign(list.value);
@@ -315,7 +318,8 @@ export function mountArchiveSampleControls(root: HTMLElement, hooks: Hooks) {
         void run(async () => {
             const candidate = await build(draft, true);
             if (!request.signal.aborted && current(draft.context, draft.kind === 'append')) {
-                await hooks.previewDraft(candidate, draft.mappings[draft.index], request.signal);
+                const status = await hooks.previewDraft(candidate, draft.mappings[draft.index], request.signal);
+                if (!request.signal.aborted && status) output.textContent = status;
             }
         });
     };
