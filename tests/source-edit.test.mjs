@@ -395,6 +395,38 @@ test('inline instrument folds cover only the object contents', () => {
         'meta: {name: "}"}, gain: 0.5');
     assert.equal(fields('const kit = loadPreset("Drums/Kit");', 'preset'), undefined);
     assert.equal(fields('const pad = Oscillator({});', 'oscillator'), undefined);
+    assert.equal(fields('const chip = Chip({file: "tone.nsf"});', 'chip'), 'file: "tone.nsf"');
+});
+
+test('Chip controls update only the selected options and keep computed settings in Code', () => {
+    const text = `const subtune = 1;
+const synth = Chip({
+    file: "tone.nsf",
+    "track": subtune, // keep this expression
+    mute: ["Noise"],
+    echo: true,
+});
+play(); track play() { track.instrument = synth; C4@1 1 }`;
+    const song = inspect_song(text);
+    const source = new SoundSource(text, song, plottedNotes(song, text));
+    const site = source.configurations().find(item => item.kind === 'chip');
+    assert.ok(site);
+    assert.throws(() => source.chipEdits(site, { track: 2 }), /computed track/);
+    const edited = applyEdits(text, source.chipEdits(site, {
+        mute: ['Square 1', 'DMC'], mode: 'sample', sample: 'DMC',
+    }));
+    assert.match(edited, /"track": subtune, \/\/ keep this expression/);
+    assert.match(edited, /echo: true/);
+    const chip = inspect_song(edited).score.events.find(event => event.kind.Note).kind.Note.instrument.chip;
+    assert.equal(chip.mode, 'sample');
+    assert.equal(chip.sample, 'DMC');
+    assert.deepEqual(chip.mute, ['Square 1', 'DMC']);
+    const withoutTrack = text.replace(/    "track":[^\n]*\n/, '');
+    const otherSong = inspect_song(withoutTrack);
+    const other = new SoundSource(withoutTrack, otherSong, plottedNotes(otherSong, withoutTrack));
+    const added = applyEdits(withoutTrack, other.chipEdits(other.configurations()[0], { track: 2 }));
+    assert.match(added, /"track": 2/);
+    assert.equal(inspect_song(added).score.events.find(event => event.kind.Note).kind.Note.instrument.chip.track, 2);
 });
 
 test('configuration edits target declarations and preserve comments, computed fields, and unused instruments', () => {

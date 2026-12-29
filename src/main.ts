@@ -278,6 +278,7 @@ async function main() {
     let workspaceRevision = (_snapshot: Snapshot | undefined) => {};
     const workspace = mountSongWorkspace(editor, {
         showTab,
+        readChipFile: (path, signal) => chipReader(signal)(path),
         playbackSource: source => openedArchive ? openedArchive.playbackSource(source) : source,
         soundChanged: () => sampleControls?.refresh(),
         playbackChanged: (song, call) => workspacePlayback(song, call),
@@ -587,11 +588,16 @@ async function main() {
     }
 
     function chipReader(signal: AbortSignal) {
+        const archive = openedArchive;
         return async (path: string) => {
-            if (openedArchive) {
-                try { return openedArchive.embeddedFile(path); } catch { /* try the pinned reader */ }
-                const options = openedArchive.assetOptions(signal);
-                if (options.readAsset) return new Uint8Array(await options.readAsset(path, 5_000_000, undefined));
+            signal.throwIfAborted();
+            if (archive) {
+                try { return archive.embeddedFile(path); } catch { /* try the pinned reader */ }
+                const { baseUrl, readAsset } = archive.assetOptions(signal);
+                const reference = new URL(path, baseUrl).href;
+                if (archive.manifest.files.some(asset => asset.reference && new URL(asset.reference, baseUrl).href === reference)) {
+                    return new Uint8Array(await readAsset(path, SONG_ARCHIVE_LIMIT, undefined));
+                }
             }
             if (/^https:\/\//.test(path)) {
                 const response = await fetch(path, { signal });

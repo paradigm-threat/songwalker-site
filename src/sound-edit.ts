@@ -79,7 +79,7 @@ export function configurationFoldDelimiters(source: string, site: SoundConfigura
 
 /** Keep the real braces in Code and fold only the contents of a single-line instrument object. */
 export function inlineInstrumentFold(source: string, site: SoundConfiguration): Range | undefined {
-    if (site.kind !== 'oscillator' && site.kind !== 'voice' && site.kind !== 'preset') return undefined;
+    if (site.kind !== 'oscillator' && site.kind !== 'voice' && site.kind !== 'chip' && site.kind !== 'preset') return undefined;
     const parts = tokens(source, site);
     const call = delimited(parts, parts.findIndex(token => token.text === '('));
     const object = call?.entries.find(entry => entry[0].text === '{');
@@ -301,20 +301,44 @@ export class SoundSource {
     }
 
     voiceEdits(site: SoundConfiguration, values: Partial<VoiceConfig>): Edit[] {
+        if (site.kind !== 'voice') throw Error('Select a Voice declaration.');
+        const { formant_scale, ...fields } = values;
+        return this.configurationEdits(site, formant_scale === undefined ? fields : { ...fields, formantScale: formant_scale });
+    }
+
+    chipEdits(site: SoundConfiguration, values: {
+        file?: string; mode?: string; track?: number; mute?: string[]; sample?: string; overlap?: string; release?: string;
+    }): Edit[] {
+        if (site.kind !== 'chip') throw Error('Select a Chip declaration.');
+        return this.configurationEdits(site, values);
+    }
+
+    private configurationEdits(site: SoundConfiguration, values: Record<string, string | number | string[]>): Edit[] {
         const range = site.binding?.resolved?.range;
-        if (!range || site.kind !== 'voice') throw Error('Select a Voice declaration.');
+        if (!range) throw Error('Select an instrument declaration.');
         const parts = tokens(this.source, range);
         const call = delimited(parts, parts.findIndex(token => token.text === '('));
-        if (!call) throw Error('The Voice declaration changed.');
+        if (!call) throw Error('The instrument declaration changed.');
         const object = call.entries[0];
         const fields = object?.[0].text === '{' ? delimited(object, 0) : undefined;
+        if (object && !fields) throw Error('Edit the computed configuration in Code.');
+        const expressions = new Map(site.expression?.FunctionCall?.args[0]?.ObjectLit ?? []);
         const edits: Edit[] = [];
         const additions: string[] = [];
-        for (const [key, value] of Object.entries(values)) {
-            const name = key === 'formant_scale' ? 'formantScale' : key;
+        for (const [name, value] of Object.entries(values)) {
             const field = fields?.entries.find(entry => propertyName(entry) === name);
-            if (field) edits.push(literalEdit(field.slice(2), JSON.stringify(value)));
-            else additions.push(`${name}: ${JSON.stringify(value)}`);
+            if (!field) {
+                const property = name === 'track' ? '"track"' : name;
+                additions.push(`${property}: ${JSON.stringify(value)}`);
+                continue;
+            }
+            const expression = expressions.get(name);
+            const editable = typeof value === 'string' ? expression?.StringLit !== undefined :
+                typeof value === 'number' ? expression?.Number !== undefined :
+                    expression?.Array?.every(item => item.StringLit !== undefined);
+            if (!editable) throw Error(`Edit the computed ${name} in Code.`);
+            const current = bounds(field.slice(2))!;
+            edits.push({ ...current, text: JSON.stringify(value) });
         }
         const insert = fields ? addToList(this.source, fields, additions) :
             additions.length ? { start: call.close.start, end: call.close.start, text: `{${additions.join(', ')}}` } : undefined;
