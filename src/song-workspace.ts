@@ -1466,8 +1466,10 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         const clipNote = clip && midiOrigin === 'visual' && view.value === 'arrange'
             ? notes.find(note => rootPlacement(song!, note.origin.placement) === rootPlacement(song!, placement)) : undefined;
         const clipSound = clipNote?.origin.instrument === undefined ? undefined : song.instruments[clipNote.origin.instrument];
+        const binding = sound ?? clipSound;
         return { caret: midiOrigin === 'code' && editAllowed() ? midiCaret : undefined,
-            name: sound?.name ?? clipSound?.name, config: sound?.config ?? note?.instrument ?? clipNote?.instrument,
+            name: binding?.name,
+            config: binding?.key === 'default' ? undefined : binding?.config ?? note?.instrument ?? clipNote?.instrument,
             tuning: note?.state?.tuning_pitch ?? clipNote?.state?.tuning_pitch };
     }
 

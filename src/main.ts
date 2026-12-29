@@ -889,6 +889,7 @@ async function main() {
     const bank = __SW_SOUND_BANK__;
     const factory = bank ? factoryLibrary(bank) : undefined;
     type PreviewSound = { id: string; name: string; canonical?: string; config?: Instrument; span?: { start: number; end: number }; factory?: boolean };
+    const sinePreview: PreviewSound = { id: 'fallback:sine', name: 'Sine wave (audition only)', config: { waveform: 'sine' } };
     let previewSounds: PreviewSound[] = [];
     let auditionRequest = new AbortController();
     let preparedPreview: Promise<string> | undefined;
@@ -921,6 +922,7 @@ async function main() {
     }
 
     function followMidiSelection() {
+        if (!midiSound) selectMidiSound(selectedSound());
         if (auditionVisible()) {
             selectMidiSound(selectedSound());
             return;
@@ -944,7 +946,11 @@ async function main() {
     }
 
     function selectedSound() {
-        return previewSounds.find(sound => sound.id === instrumentPicker.value);
+        const selected = previewSounds.find(sound => sound.id === instrumentPicker.value && sound.config);
+        if (selected) return selected;
+        const first = previewSounds.find(sound => sound.config) ?? sinePreview;
+        if (previewSounds.length) instrumentPicker.value = first.id;
+        return first;
     }
 
     function renderInstruments(song?: Inspection, localSpans = !openedArchive || editor.getValue() === openedArchive.playbackSource(editor.getValue())) {
@@ -974,26 +980,35 @@ async function main() {
         }
         const published = bank?.presets.map(preset => ({ id: 'factory:' + preset.name, name: preset.name,
             factory: true, config: { waveform: 'triangle', preset_ref: bank.alias + '/' + preset.name } })) ?? [];
-        const next = [...project, ...published];
-        const previous = selectedSound();
+        const listed = [...project, ...published];
+        const useFallback = !listed.some(sound => sound.config);
+        const next = useFallback ? [...listed, sinePreview] : listed;
+        const previous = previewSounds.find(sound => sound.id === instrumentPicker.value);
         const key = instrumentPicker.value;
-        const names = (sounds: PreviewSound[]) => JSON.stringify(sounds.map(sound => [sound.id, sound.name]));
+        const names = (sounds: PreviewSound[]) => JSON.stringify(sounds.map(sound => [sound.id, sound.name, Boolean(sound.config)]));
         if (names(next) !== names(previewSounds) || !instrumentPicker.options.length) {
             const group = (label: string, sounds: PreviewSound[]) => {
                 const section = document.createElement('optgroup');
                 section.label = label;
-                section.append(...sounds.map(sound => new Option(sound.name, sound.id)));
+                section.append(...sounds.map(sound => {
+                    const option = new Option(sound.name, sound.id);
+                    option.disabled = !sound.config;
+                    return option;
+                }));
                 return section;
             };
             instrumentPicker.replaceChildren(
                 ...[project.length ? group('Song instruments', project) : undefined,
-                    published.length ? group('Factory presets', published) : undefined].filter(item => item !== undefined));
-            instrumentPicker.value = next.some(sound => sound.id === key) ? key
-                : next.find(sound => sound.config)?.id ?? next[0]?.id ?? '';
+                    published.length ? group('Factory presets', published) : undefined,
+                    useFallback ? new Option(sinePreview.name, sinePreview.id) : undefined].filter(item => item !== undefined));
+            instrumentPicker.value = key;
         }
         previewSounds = next;
         const current = selectedSound();
-        if (previous?.id !== current?.id || JSON.stringify(previous?.config) !== JSON.stringify(current?.config)) clearInstrumentPreview();
+        if (previous?.id !== current.id || JSON.stringify(previous?.config) !== JSON.stringify(current.config)) clearInstrumentPreview();
+        if (!midiSound || midiSound.id !== 'inline') {
+            selectMidiSound(next.find(sound => sound.id === midiSound?.id && sound.config) ?? current, midiTuning);
+        }
         updatePreviewControls();
         refreshSelectedEditor();
         followMidiSelection();
@@ -1001,11 +1016,7 @@ async function main() {
 
     function updatePreviewControls() {
         const sound = selectedSound();
-        instrumentPicker.disabled = !previewSounds.length;
-        previewButton.disabled = !sound?.config;
-        previewSource.disabled = !sound?.span;
-        if (!previewSounds.length) instrumentStatus.textContent = 'There are no instruments to preview in this song.';
-        else if (sound && !sound.config) instrumentStatus.textContent = 'Update the Songwalker runtime to preview this definition.';
+        previewSource.disabled = !sound.span;
     }
 
     function unlockPreviewFromSelection(event: Event) {
@@ -1028,8 +1039,9 @@ async function main() {
     function refreshSelectedEditor() {
         if (!auditionVisible()) return;
         const sound = selectedSound();
-        instrumentEditor.select(sound?.config ? sound.id : '', editor.getModel()!.getVersionId(), async signal =>
-            sound?.config ? resolveInstrumentEditor(sound, sound.config, signal) : undefined);
+        const config = sound.id === sinePreview.id ? undefined : sound.config;
+        instrumentEditor.select(config ? sound.id : '', editor.getModel()!.getVersionId(), async signal =>
+            config ? resolveInstrumentEditor(sound, config, signal) : undefined);
     }
 
     let visualizerEnabled = false;
@@ -1173,7 +1185,7 @@ async function main() {
         const signal = auditionRequest.signal;
         const tuning = (useEditor ? undefined : midiTuning) ?? workspace.samplePreviewTuning();
         try {
-            const draft = useEditor ? instrumentEditor.draft() : undefined;
+            const draft = useEditor && sound.id !== sinePreview.id ? instrumentEditor.draft() : undefined;
             const config = updateDraftSound(original, draft?.fields ?? {});
             const opening = auditionPlayer.unlock();
             configureOutput(auditionPlayer);
@@ -1464,6 +1476,9 @@ async function main() {
         workspace.closeConfiguration();
         workspace.resetTracker();
         stop(false);
+        midiSound = undefined;
+        midiTuning = undefined;
+        instrumentPicker.selectedIndex = -1;
         workspace.clearArrangeLoop();
         arrangeCursor = 0;
         seek.value = '0';

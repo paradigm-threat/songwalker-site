@@ -722,6 +722,53 @@ browserSuite: try {
         console.log('Chrome verified keyboard placement, pointer drag/cancel, atomic Undo, playhead, looping, and shortcut discovery.');
         break browserSuite;
     }
+    if (process.env.SONGWALKER_AUDITION_DEFAULT_ONLY === '1') {
+        const withInstruments = 'const firstSound = Oscillator({type:"triangle"});\nconst secondSound = Oscillator({type:"square"});';
+        const empty = '// No instruments';
+        await send('Page.addScriptToEvaluateOnNewDocument', {
+            source: `localStorage.setItem(${storageKey}, location.search.includes('empty-audition') ?
+                    ${JSON.stringify(empty)} : ${JSON.stringify(withInstruments)});
+                const port = {id:'default-audition', name:'Audition test', state:'connected', type:'input'};
+                Object.defineProperty(navigator, 'requestMIDIAccess', {value: async () => ({inputs: new Map([[port.id, port]])})});
+                window.auditionMidi = data => port.onmidimessage({data: Uint8Array.from(data), timeStamp: performance.now()});`,
+        });
+        async function connect(url) {
+            await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?' + url });
+            await until(() => evalJs('window.musicPlayAttached'), 'Audition fixture did not initialize');
+            await evalJs('document.querySelector("#song-midi-quick-connect").click()');
+            await until(() => evalJs('document.querySelector("#song-midi-input").value === "default-audition"'),
+                'Audition MIDI input did not connect');
+        }
+        async function play(name) {
+            const before = await evalJs('window.audioChunks.length');
+            await evalJs('window.auditionMidi([0x90,60,92])');
+            await until(() => evalJs('window.audioChunks.length > ' + before), name + ' did not produce MIDI audio');
+            await evalJs('window.auditionMidi([0x80,60,0])');
+        }
+        const picker = 'document.querySelector("#song-preview-instrument")';
+        await connect('named-audition');
+        await until(() => evalJs(picker + '.value === "project:firstSound"'), 'The first instrument was not selected by default');
+        await play('The default named instrument');
+        await evalJs(`(() => { const view = document.querySelector('#song-view'); view.value = 'instruments';
+            view.dispatchEvent(new Event('change')); })()`);
+        await evalJs(picker + '.selectedIndex = -1; ' + picker + '.dispatchEvent(new Event("change"))');
+        assert.equal(await evalJs(picker + '.value'), 'project:firstSound', 'Clearing the picker did not restore the first instrument');
+        await connect('empty-audition');
+        await until(() => evalJs(picker + '.value === "fallback:sine"'), 'An empty song did not select the sine fallback');
+        await play('The fallback from the Editor');
+        await evalJs(`(() => { const view = document.querySelector('#song-view'); view.value = 'instruments';
+            view.dispatchEvent(new Event('change')); })()`);
+        await play('The fallback from Instruments');
+        assert.match(await evalJs(picker + '.selectedOptions[0].textContent'), /Sine wave/);
+        assert.equal(await evalJs('document.querySelector("#song-preview-source").disabled'), true);
+        const before = await evalJs('window.audioChunks.length');
+        await evalJs('document.querySelector("#song-preview-midi").click()');
+        await until(() => evalJs('window.audioChunks.length > ' + before), 'The sine preview button did not make sound');
+        assert.equal(await evalJs(`localStorage.getItem(${storageKey})`), empty, 'Audition added a fallback instrument to the song');
+        assert.deepEqual(pageErrors, []);
+        console.log('Chrome verified the first instrument default, cleared selection recovery, and audible sine fallback without a source edit.');
+        break browserSuite;
+    }
     if (process.env.SONGWALKER_MIDI_EDIT_ONLY === '1') {
         const fixture = [
             'const lead = Oscillator({type:"triangle"});',
