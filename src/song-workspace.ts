@@ -12,7 +12,7 @@ import { mountConfigurationEditor } from './configuration-editor';
 import { mountPanelResize } from './panel-resize';
 import { readWorkspacePreference, saveWorkspacePreference } from './workspace-tabs';
 import { mountTrackerGrid } from './tracker-grid';
-import { codeMidiDestination, planMidiChord, validateMidiChord, visualMidiDestination, type MidiEditTarget } from './midi-edit';
+import { codeMidiDestination, nextMidiBeat, planMidiChord, referenceTempo, validateMidiChord, visualMidiDestination, type MidiAdvance, type MidiEditTarget } from './midi-edit';
 import { planTrackerEdit, validateTrackerEdit } from './tracker-edit';
 import { automationSource, parameters, sourceDifference, type Curves, type Parameter, type Point } from './midi-automation';
 import { instrumentKey, trackerAlias, trackerCallAt, trackerColumns, type TrackerColumn } from './tracker-columns';
@@ -222,6 +222,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     let arrangeHead = 0;
     let midiOrigin: 'code' | 'visual' = 'visual';
     let midiCaret = 0;
+    let midiAdvance: { beat: number; target: MidiEditTarget } | undefined;
     let pianoBeat = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let offset = sourceOffsets('');
@@ -262,6 +263,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
             render();
         },
         focusCall: index => {
+            midiAdvance = undefined;
             midiOrigin = 'visual';
             selected = noPosition;
             placement = index;
@@ -535,6 +537,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     }
 
     function selectNote(note: PlottedNote, jump = false) {
+        midiAdvance = undefined;
         midiOrigin = 'visual';
         codeLocation = undefined;
         paintCodeCursor();
@@ -859,6 +862,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
             renderArrangement(arrangeList, arrangeRuler, song, placement, collapsedLanes, index => {
                 const clip = song?.placements[index];
                 if (!clip) return;
+                midiAdvance = undefined;
                 midiOrigin = 'visual';
                 codeLocation = undefined;
                 placement = index;
@@ -1014,16 +1018,18 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         followPlayback.focus({ preventScroll: true });
         resumeTrackerFollow();
     };
-    trackList.onchange = () => { midiOrigin = 'visual'; codeLocation = undefined; selected = noPosition; placement = undefined; laneScope = undefined; followPitch = true; render(); };
+    trackList.onchange = () => { midiAdvance = undefined; midiOrigin = 'visual'; codeLocation = undefined; selected = noPosition; placement = undefined; laneScope = undefined; followPitch = true; render(); };
     let previousView = view.value;
     canvas.addEventListener('click', event => {
         if (event.target instanceof Element && event.target.closest('[data-note-index]')) return;
+        midiAdvance = undefined;
         midiOrigin = 'visual';
         selected = noPosition;
         pianoBeat = visibleRange().start + Math.max(0, Math.round((event.clientX - canvas.getBoundingClientRect().left) / beatWidth * 4) / 4);
         renderControls();
     }, { signal: events.signal });
     view.onchange = () => {
+        midiAdvance = undefined;
         midiOrigin = 'visual';
         if (!view.value) return;
         if (view.value !== previousView) saveWorkspacePreference('view', view.value);
@@ -1049,6 +1055,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     }
 
     function seekArrangement(beat: number) {
+        midiAdvance = undefined;
         midiOrigin = 'visual';
         options.arrangeSeek(beat);
         options.midiSelectionChanged?.();
@@ -1384,6 +1391,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     undo.onclick = () => { if (!recordingLocked) editor.trigger('songwalker-visual', 'undo', null); };
     redo.onclick = () => { if (!recordingLocked) editor.trigger('songwalker-visual', 'redo', null); };
     editor.onDidChangeModelContent(() => {
+        midiAdvance = undefined;
         arrange.cancelDrag();
         clearDrag('Move canceled because the source changed.');
         clearTimeout(timer);
@@ -1398,6 +1406,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     });
     editor.onDidChangeCursorPosition(event => {
         if (fromVisual || !editor.hasTextFocus() && event.source !== 'mouse') return;
+        midiAdvance = undefined;
         if (syncCodeCursor(model.getOffsetAt(event.position))) {
             render();
         } else {
@@ -1422,7 +1431,10 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         if (!song?.source_timing || !editAllowed() || recordingLocked) return;
         const fromCode = midiOrigin === 'code';
         let destination;
-        if (fromCode) {
+        if (midiAdvance) {
+            const { beat, target } = midiAdvance;
+            destination = visualMidiDestination(source, song, beat, target.placement, target);
+        } else if (fromCode) {
             destination = codeMidiDestination(source, song, midiCaret, placement);
         } else if (view.value === 'tracker') {
             const lane = trackerGrid.activeLane();
@@ -1459,27 +1471,46 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
             tuning: note?.state?.tuning_pitch ?? clipNote?.state?.tuning_pitch };
     }
 
-    function editMidiChord(target: MidiEditTarget, chord: TimedNote[], failure: (message: string) => void) {
+    function editMidiChord(target: MidiEditTarget, chord: TimedNote[], advance: MidiAdvance, failure: (message: string) => void) {
         const current = midiEditTarget();
         if (!current || current.version !== target.version || current.fromCode !== target.fromCode ||
             current.at !== target.at || current.beat !== target.beat || current.placement !== target.placement) {
             failure('The MIDI destination changed. Play the chord again.');
             return false;
         }
+        const longest = Math.max(...chord.map(note => note.length)) * referenceTempo(song!) / target.tempo;
+        const nextBeat = nextMidiBeat(target.beat, advance, longest);
         let earliest = target.at;
         return run(score => {
             const edits = planMidiChord(source, score, target, chord);
             earliest = Math.min(...edits.map(edit => edit.start));
             return edits;
         }, 'MIDI chord updated.', () => {
-            if (!target.fromCode) return;
-            const first = model.getValue().slice(earliest).search(/\S/);
-            const at = earliest + Math.max(0, first);
-            fromVisual = true;
-            editor.setPosition(model.getPositionAt(at));
-            fromVisual = false;
-            syncCodeCursor(at);
-            renderControls();
+            if (target.fromCode) {
+                const first = model.getValue().slice(earliest).search(/\S/);
+                const destination = nextBeat === undefined || !song
+                    ? earliest + Math.max(0, first)
+                    : visualMidiDestination(source, song, nextBeat, target.placement, target).at;
+                fromVisual = true;
+                try {
+                    const position = model.getPositionAt(destination);
+                    editor.setPosition(position);
+                    editor.revealPositionInCenterIfOutsideViewport(position);
+                } finally { fromVisual = false; }
+                syncCodeCursor(destination);
+            }
+            if (nextBeat === undefined) {
+                if (target.fromCode) renderControls();
+                return;
+            }
+            midiAdvance = { beat: nextBeat, target };
+            selected = noPosition;
+            placement = target.placement;
+            page = Math.floor(nextBeat / beatsPerPage);
+            pianoBeat = trackerPosition = arrangeHead = nextBeat;
+            codeLocation = { beat: nextBeat, placement, notes: [] };
+            if (!target.fromCode && view.value === 'tracker') trackerReset = true;
+            render();
         }, undefined, (before, after) => validateMidiChord(before, after, target, chord), failure);
     }
 

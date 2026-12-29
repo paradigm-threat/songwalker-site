@@ -1390,3 +1390,19 @@ test('MIDI Edit splits visual waits, edits uncalled tracks and quantizes physica
     assert.match(edited, /unused\(\) \{ D4\*80@0\.3;\n2;/);
     assert.equal(uncalled.beat, 0);
 });
+
+
+test('MIDI Edit cursor advancement uses its own grid and can append beyond a root note', async () => {
+    const { nextMidiBeat, visualMidiDestination, planMidiChord, validateMidiChord } = await import('../src/midi-edit.ts');
+    assert.equal(nextMidiBeat(2, { mode: 'stay', grid: .5 }, 1), undefined);
+    assert.equal(nextMidiBeat(2.1, { mode: 'grid', grid: .5 }, 1), 2.5);
+    assert.equal(nextMidiBeat(2.1, { mode: 'length', grid: .5 }, 1), 3.5);
+    assert.equal(nextMidiBeat(2, { mode: 'length', grid: .5 }, .5), 2.5);
+    const source = 'C4@1';
+    const song = inspect_song(source);
+    const target = visualMidiDestination(source, song, .5, undefined, { fromCode: true });
+    const chord = [{ beat: .5, pitch: 62, velocity: 85, length: .25 }];
+    const after = inspect_song(applyEdits(source, planMidiChord(source, song, target, chord)));
+    validateMidiChord(song, after, target, chord);
+    assert.deepEqual(plottedNotes(after).map(note => [note.pitch, note.time, note.gate]), [['C4', 0, 1], ['D4', .5, .25]]);
+});

@@ -507,6 +507,23 @@
                         <option value="replace">Replace</option>
                     </select>
                 </label>
+                <label>After MIDI Edit
+                    <select id="song-midi-advance">
+                        <option value="stay">Stay at beat</option>
+                        <option value="length">Advance by note length</option>
+                        <option value="grid">Advance to next grid line</option>
+                    </select>
+                </label>
+                <label id="song-midi-advance-grid-control" hidden>Advance grid
+                    <select id="song-midi-advance-grid">
+                        <option value="0.125">1/32 note</option>
+                        <option value="0.25" selected>1/16 note</option>
+                        <option value="0.5">1/8 note</option>
+                        <option value="1">1/4 note</option>
+                        <option value="2">1/2 note</option>
+                        <option value="4">Whole note</option>
+                    </select>
+                </label>
                 <span id="song-midi-status" role="status"></span>
                 <details>
                     <summary>MIDI Automation</summary>

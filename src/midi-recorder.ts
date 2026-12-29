@@ -1,4 +1,4 @@
-import { midiHoldLength, type MidiEditTarget } from './midi-edit';
+import { midiHoldLength, type MidiAdvance, type MidiEditTarget } from './midi-edit';
 import { displayBeat } from './song-edit';
 import { recordedNoteStart, type RecordingTarget, type TimedNote } from './song-recording-edit';
 import { mountMidiMonitor } from './midi-monitor';
@@ -9,7 +9,7 @@ type Mode = 'audition' | 'step' | 'replace';
 type Binding = { port: string; channel: number; kind: Signal['kind']; number: number; target: Parameter; pad?: number; silent: boolean };
 type Host = {
     editTarget: (refreshNow?: boolean) => MidiEditTarget | undefined;
-    editChord: (target: MidiEditTarget, chord: TimedNote[], failure: (message: string) => void) => boolean;
+    editChord: (target: MidiEditTarget, chord: TimedNote[], advance: MidiAdvance, failure: (message: string) => void) => boolean;
     auditionName: () => string | undefined;
     showMidiSettings: () => void;
     findTarget: (beat?: number) => Target | undefined;
@@ -40,6 +40,26 @@ export function mountMidiRecorder(host: Host) {
     const lengthControl = document.getElementById('song-midi-length-control')!;
     const lengthGrid = document.querySelector<HTMLSelectElement>('#song-midi-length')!;
     const editDestination = document.getElementById('song-midi-target')!;
+    const advanceMode = document.querySelector<HTMLSelectElement>('#song-midi-advance')!;
+    const advanceGrid = document.querySelector<HTMLSelectElement>('#song-midi-advance-grid')!;
+    const advanceGridControl = document.getElementById('song-midi-advance-grid-control')!;
+    const advancePreference = 'songwalker.midi.edit.advance';
+    const gridPreference = 'songwalker.midi.edit.advanceGrid';
+    try {
+        for (const [control, key] of [[advanceMode, advancePreference], [advanceGrid, gridPreference]] as const) {
+            const saved = localStorage.getItem(key);
+            if (saved && [...control.options].some(option => option.value === saved)) control.value = saved;
+        }
+    } catch { /* Session preferences. */ }
+    function paintAdvance() { advanceGridControl.hidden = advanceMode.value === 'stay'; }
+    advanceMode.onchange = () => {
+        paintAdvance();
+        try { localStorage.setItem(advancePreference, advanceMode.value); } catch { /* Session preference. */ }
+    };
+    advanceGrid.onchange = () => {
+        try { localStorage.setItem(gridPreference, advanceGrid.value); } catch { /* Session preference. */ }
+    };
+    paintAdvance();
     const lengthPreference = 'songwalker.midi.edit.length';
     try {
         const value = localStorage.getItem(lengthPreference);
@@ -49,7 +69,7 @@ export function mountMidiRecorder(host: Host) {
         try { localStorage.setItem(lengthPreference, lengthGrid.value); } catch { /* Session preference. */ }
     };
     let editing = false;
-    let chord: { target: MidiEditTarget; grid: number; notes: TimedNote[];
+    let chord: { target: MidiEditTarget; grid: number; advance: MidiAdvance; notes: TimedNote[];
         held: Map<string, { pitch: number; velocity: number; at: number }> } | undefined;
     const record = document.querySelector<HTMLButtonElement>('#song-record')!;
     const recordLabel = document.getElementById('song-record-label')!;
@@ -171,7 +191,8 @@ export function mountMidiRecorder(host: Host) {
                     status.textContent = target?.blocked ?? 'Choose an editable position in the song.';
                     return;
                 }
-                chord = { target, grid: Number(lengthGrid.value), notes: [], held: new Map() };
+                chord = { target, grid: Number(lengthGrid.value), notes: [], held: new Map(),
+                    advance: { mode: advanceMode.value as MidiAdvance['mode'], grid: Number(advanceGrid.value) } };
             }
             if (!chord.held.has(key)) chord.held.set(key, { pitch, velocity, at });
             return;
@@ -184,7 +205,7 @@ export function mountMidiRecorder(host: Host) {
         if (chord.held.size) return;
         const finished = chord;
         chord = undefined;
-        if (host.editChord(finished.target, finished.notes, message => { status.textContent = message; })) {
+        if (host.editChord(finished.target, finished.notes, finished.advance, message => { status.textContent = message; })) {
             status.textContent = finished.notes.length === 1 ? 'MIDI note updated.' : 'MIDI chord updated.';
         }
     }

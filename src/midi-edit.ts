@@ -20,6 +20,15 @@ export type MidiDestination = {
     wait?: { start: number; end: number; prefix: string; before: number; after: number };
 };
 
+export type MidiAdvance = { mode: 'stay' | 'length' | 'grid'; grid: number };
+
+export function nextMidiBeat(beat: number, mode: MidiAdvance, length: number): number | undefined {
+    if (mode.mode === 'stay') return;
+    const next = Math.floor((beat + epsilon) / mode.grid) + 1;
+    const end = mode.mode === 'length' ? Math.ceil((beat + length - epsilon) / mode.grid) : next;
+    return Math.max(next, end) * mode.grid;
+}
+
 export type MidiEditTarget = MidiDestination & { version: number; fromCode: boolean };
 
 function duration(value: Duration | undefined, length = 1): number {
@@ -33,7 +42,7 @@ function stateAt(timing: SourceTiming | undefined, reference: number) {
         instrument: timing?.instrument ?? undefined };
 }
 
-function referenceTempo(song: Inspection) {
+export function referenceTempo(song: Inspection) {
     return Number(song.score.events.find(event =>
         event.kind.SetProperty?.target === 'song.beatsPerMinute')?.kind.SetProperty?.value) || 120;
 }
@@ -111,20 +120,21 @@ export function codeMidiDestination(source: string, song: Inspection, caret: num
         blocked: inLoop ? 'Move the caret outside the loop to edit a chord.' : undefined };
 }
 
-export function visualMidiDestination(source: string, song: Inspection, beat: number, index?: number): MidiDestination {
+export function visualMidiDestination(source: string, song: Inspection, beat: number, index?: number,
+    advance?: Pick<MidiEditTarget, 'fromCode' | 'track'>): MidiDestination {
     const call = index === undefined ? undefined : song.placements[index];
-    const { boundaries, end, local, trailing, reference, ...base } = scope(source, song, index, call?.track);
+    const { boundaries, end, local, trailing, reference, ...base } = scope(source, song, index, call?.track ?? advance?.track);
     const ancestor = (cursor?: number): boolean => {
         if (cursor === undefined) return false;
         const item = song.placements[cursor];
         return item.generated || song.placements.filter(call => call.track === item.track).length > 1 ||
             ancestor(item.parent ?? undefined);
     };
-    const blocked = ancestor(index) ? 'Use Make Unique before changing this shared occurrence with MIDI.' : undefined;
+    const blocked = !advance?.fromCode && ancestor(index) ? 'Use Make Unique before changing this shared occurrence with MIDI.' : undefined;
     const boundary = boundaries.find(item => item.beat > beat || sameBeat(item.beat, beat) || beat < item.until);
     if (!boundary) {
         const outside = !sameBeat(beat, local);
-        const wait = outside && beat > local && (!call || beat <= call.end_beat + epsilon)
+        const wait = outside && beat > local && (!call || advance || beat <= call.end_beat + epsilon)
             ? { start: end, end, prefix: '', before: (beat - local) * trailing.tempo / reference, after: 0 }
             : undefined;
         return { ...base, ...trailing, beat, at: end, wait,
@@ -141,7 +151,7 @@ export function visualMidiDestination(source: string, song: Inspection, beat: nu
     const current = source.slice(boundary.start, boundary.end);
     const hasStep = statement.NoteEvent?.step_duration ?? statement.Chord?.step_duration ??
         statement.SpokenOrSung?.step_duration ?? statement.TrackCall?.step;
-    const suffix = hasStep && current.match(/(?:\s+)(?:\d+(?:\.\d+)?(?:\s*\/\s*\d+(?:\.\d+)?)?|\/\s*\d+(?:\.\d+)?|\.+)$/);
+    const suffix = hasStep && current.match(/(?:\s+(?:\d+(?:\.\d+)?(?:\s*\/\s*\d+(?:\.\d+)?)?|\/\s*\d+(?:\.\d+)?)|\.+)$/);
     const prefix = statement.Rest ? '' : suffix ? current.slice(0, suffix.index) : undefined;
     const ratio = state.tempo / reference;
     const wait = prefix !== undefined && beat > boundary.beat && beat < boundary.until
@@ -194,8 +204,8 @@ export function planMidiChord(source: string, song: Inspection, target: MidiDest
     }
     if (target.wait) {
         const { start, end, prefix, before, after } = target.wait;
-        return [{ start, end, text: [prefix, beatText(before), tokens, after >= epsilon ? beatText(after) : '']
-            .filter(Boolean).join(';\n') + (start === end ? ';\n' : '') }];
+        const text = [prefix, beatText(before), tokens, after >= epsilon ? beatText(after) : ''].filter(Boolean).join(';\n');
+        return [{ start, end, text: start === end ? '\n' + text + ';\n' : text }];
     }
     return [{ start: target.at, end: target.at, text: '\n' + tokens + ';\n' }];
 }

@@ -751,12 +751,54 @@ browserSuite: try {
         await caret('G4');
         await evalJs('window.editMidi([0x80,60,0], 2300)');
         assert.match(await evalJs('document.querySelector("#song-record-status").textContent'), /destination changed/);
+        async function advanceMode(mode) {
+            await evalJs('(() => { const mode = document.querySelector("#song-midi-advance"); mode.value = ' +
+                JSON.stringify(mode) + '; mode.dispatchEvent(new Event("change")); })()');
+        }
+        assert.equal(await evalJs('document.querySelector("#song-midi-advance").value'), 'stay');
+        assert.ok(await evalJs('document.querySelector("#song-midi-advance-grid-control").hidden'));
+        await advanceMode('grid');
+        assert.equal(await evalJs('document.querySelector("#song-midi-advance-grid-control").hidden'), false);
+        await evalJs('(() => { const step = document.querySelector("#song-midi-advance-grid"); step.value = "0.5"; ' +
+            'step.dispatchEvent(new Event("change")); document.querySelector("#song-midi-length").value = "0"; ' +
+            'window.editMidi([0x90, 69, 92], 3000); window.editMidi([0x80, 69, 0], 3450); })()');
+        await until(async () => (await target()).includes('Beat 3½'), 'Fixed grid did not advance one step despite a longer note').catch(async error => {
+                throw Error(error.message + ': ' + await target() + ' · ' + await source() + ' · ' +
+                    await evalJs('document.querySelector("#song-record-status").textContent'));
+            });
+        assert.match(await source(), /A4[*]92@0[.]9/);
+        await advanceMode('length');
+        await evalJs('window.editMidi([0x90, 71, 85], 4000); window.editMidi([0x90, 72, 81], 4060); ' +
+            'window.editMidi([0x80, 72, 0], 4160); window.editMidi([0x80, 71, 0], 4475);');
+        await until(async () => (await target()).includes('Beat 4½'), 'Length advance did not follow the longest chord note').catch(async error => {
+                throw Error(error.message + ': ' + await target() + ' · ' + await source() + ' · ' +
+                    await evalJs('document.querySelector("#song-record-status").textContent'));
+            });
+        assert.match(await source(), /0[.]5;[\s\S]*B4[*]85@0[.]95/);
+        assert.equal(await evalJs('localStorage.getItem("songwalker.midi.edit.advance")'), 'length');
+        assert.equal(await evalJs('localStorage.getItem("songwalker.midi.edit.advanceGrid")'), '0.5');
         await evalJs(`const view = document.querySelector('#song-view'); view.value='instruments'; view.dispatchEvent(new Event('change'));`);
         const preview = await source();
         await evalJs('window.editMidi([0x90,64,89], 2400); window.editMidi([0x80,64,0], 2500)');
         assert.equal(await source(), preview, 'Instruments wrote to the song with MIDI Edit armed');
+        await evalJs('document.querySelector("#tab-settings").click()');
+        const navigation = await evalJs('window.workspaceNavigation');
+        await send('Page.reload', {});
+        await until(() => evalJs('window.musicPlayAttached && window.workspaceNavigation !== ' + navigation +
+            ' && document.querySelector("#song-midi-advance").value === "length"'), 'Advance mode did not restore after reload');
+        assert.equal(await evalJs('document.querySelector("#song-midi-advance-grid").value'), '0.5');
+        assert.equal(await evalJs('document.querySelector("#song-midi-edit").getAttribute("aria-pressed")'), 'false');
+        await evalJs('document.querySelector("#tab-settings").click()');
+        await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 780, deviceScaleFactor: 1, mobile: true });
+        await until(() => evalJs('[...document.querySelectorAll("#song-midi-advance, #song-midi-advance-grid")].every(select => {' +
+            'const rect = select.getBoundingClientRect(); return select.labels.length === 1 && rect.width > 24 && rect.right <= innerWidth; })'),
+            'MIDI advance settings were unlabeled or overflowed at a narrow width').catch(async error => {
+            const layout = await evalJs('[...document.querySelectorAll("#song-midi-advance, #song-midi-advance-grid")].map(select => ' +
+                '({ labels: select.labels.length, width: select.getBoundingClientRect().width, right: select.getBoundingClientRect().right, viewport: innerWidth }))');
+            throw Error(error.message + ': ' + JSON.stringify(layout));
+        });
         assert.deepEqual(pageErrors, []);
-        console.log('Chrome verified Code audition, MIDI Edit focus, independent held chords with sustain, length quantization and Undo.');
+        console.log('Chrome verified Code audition, MIDI Edit focus, independent held chords with sustain, length quantization, both advance modes and Undo.');
         break browserSuite;
     }
     if (process.env.SONGWALKER_MIDI_ONLY === '1') {
