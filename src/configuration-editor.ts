@@ -1,5 +1,5 @@
 import { KeyCode, KeyMod, editor as monaco } from 'monaco-editor';
-import { kitVoices, type IndexEntry, type PresetDescriptor, type SampleLibrary } from 'songwalker-js';
+import { inspectChipFile, kitVoices, type IndexEntry, type PresetDescriptor, type SampleLibrary } from 'songwalker-js';
 import type { Edit, VoiceConfig } from './song-edit';
 import { configurationFoldDelimiters, inlineInstrumentFold, type SoundConfiguration, type SoundSource } from './sound-edit';
 
@@ -18,6 +18,7 @@ type Host = {
     browseCatalog: (choose: (name: string) => void) => void;
     closeCatalog: () => void;
     canEditLibrary: () => boolean;
+    readChipFile: (path: string, signal: AbortSignal) => Promise<Uint8Array>;
     previewVoice: (settings: VoiceConfig) => Promise<void>;
     stopVoice: () => void;
 };
@@ -67,6 +68,7 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
     shell.append(form);
 
     let session: Session | undefined;
+    let chipInspectionRequest: AbortController | undefined;
     let getEdits: () => Promise<{ edits: Edit[]; renamedLibrary?: string }>;
     type LineFold = { toggle: HTMLButtonElement; delimiters: HTMLSpanElement[]; line: number };
     type InlineFold = { toggle: HTMLButtonElement; range: monaco.IModelDeltaDecoration['range']; key: string };
@@ -103,6 +105,8 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
         if (!session) return;
         const active = session;
         session = undefined;
+        chipInspectionRequest?.abort();
+        chipInspectionRequest = undefined;
         host.closeCatalog();
         if (active.site.kind === 'voice') host.stopVoice();
         busy = false;
@@ -165,15 +169,138 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
 
     function setupChip(active: Session) {
         const fields = new Map(active.site.expression?.FunctionCall?.args.find(arg => arg.ObjectLit)?.ObjectLit ?? []);
-        const file = fields.get('file')?.StringLit ?? '';
-        const mode = fields.get('mode')?.StringLit ?? 'song';
-        const sample = fields.get('sample')?.StringLit ?? '';
-        const note = document.createElement('p');
-        note.textContent = file
-            ? `Chip ${mode} render from ${file}${sample ? ` · ${sample}` : ''}. Edit mute, sample, and enhancement settings in the source.`
-            : 'Chip instruments play an SPC or NSF render. Set the file path in the source.';
-        body.append(note);
-        getEdits = async () => ({ edits: [] });
+        const initial = {
+            file: fields.get('file')?.StringLit ?? '',
+            mode: fields.get('mode')?.StringLit ?? 'song',
+            track: fields.get('track')?.Number ?? active.site.binding?.config.chip?.track ?? 1,
+            mute: fields.get('mute')?.Array?.flatMap(entry => entry.StringLit === undefined ? [] : [entry.StringLit]) ?? [],
+            sample: fields.get('sample')?.StringLit ?? '',
+            overlap: fields.get('overlap')?.StringLit ?? 'polyphonic',
+            release: fields.get('release')?.StringLit ?? 'natural',
+        };
+        const file = field('Chip file', initial.file);
+        file.control.required = true;
+        file.control.maxLength = 512;
+        file.control.readOnly = fields.has('file') && fields.get('file')?.StringLit === undefined;
+        file.control.setAttribute('aria-describedby', 'chip-file-help chip-detection-status');
+        const help = document.createElement('p');
+        help.id = 'chip-file-help';
+        help.textContent = file.control.readOnly ? 'Edit the computed file path in Code.' :
+            'Enter a path inside the open archive or a direct HTTPS link to an SPC or NSF file.';
+        const notice = document.createElement('p');
+        notice.id = 'chip-detection-status';
+        notice.setAttribute('role', 'status');
+        const track = field('Subsong number', String(initial.track));
+        const trackInput = track.control as HTMLInputElement;
+        trackInput.type = 'number';
+        trackInput.min = '1';
+        trackInput.max = '256';
+        trackInput.required = true;
+        trackInput.readOnly = fields.has('track') && fields.get('track')?.Number === undefined;
+
+        function choice(label: string, value: string, choices: Array<[string, string]>) {
+            const control = document.createElement('select');
+            for (const [key, name] of choices) control.add(new Option(name, key));
+            control.value = value;
+            const wrapper = document.createElement('label');
+            wrapper.append(label, control);
+            return { control, wrapper };
+        }
+        const mode = choice('Render mode', initial.mode, [['song', 'Song'], ['sample', 'Sample']]);
+        const overlap = choice('Overlap', initial.overlap, [['polyphonic', 'Polyphonic'], ['retrigger', 'Retrigger']]);
+        const release = choice('End of note', initial.release, [['natural', 'Let playback finish'], ['gate', 'Stop at note end']]);
+        const sample = choice('Sample', '', []);
+        sample.control.required = true;
+        const mute = document.createElement('fieldset');
+        mute.className = 'chip-voices';
+        const legend = document.createElement('legend');
+        legend.textContent = 'Mute voices';
+        const voiceList = document.createElement('div');
+        mute.append(legend, voiceList);
+        const muted = new Set(initial.mute);
+        let inspection: Awaited<ReturnType<typeof inspectChipFile>> | undefined;
+        const detect = button('Detect voices and samples', () => void inspect());
+        detect.disabled = !initial.file;
+
+        function showOptions() {
+            const songMode = mode.control.value === 'song';
+            mute.hidden = !songMode || !voiceList.childElementCount;
+            sample.wrapper.hidden = songMode;
+        }
+
+        function updateDetectedControls() {
+            const selected = sample.control.value || initial.sample;
+            const samples = inspection?.samples ?? [];
+            sample.control.replaceChildren(new Option('Choose a sample', ''));
+            for (const name of samples) sample.control.add(new Option(name, name));
+            if (selected && !samples.includes(selected)) {
+                sample.control.add(new Option(selected + ' (from Code)', selected));
+            }
+            sample.control.value = selected;
+            voiceList.replaceChildren();
+            for (const name of new Set([...(inspection?.voices ?? []), ...muted])) {
+                const control = document.createElement('input');
+                control.type = 'checkbox';
+                control.checked = muted.has(name);
+                control.onchange = () => { if (control.checked) muted.add(name); else muted.delete(name); };
+                const label = document.createElement('label');
+                label.append(control, name);
+                voiceList.append(label);
+            }
+            showOptions();
+        }
+
+        async function inspect() {
+            const path = file.control.value.trim();
+            if (!path) return;
+            chipInspectionRequest?.abort();
+            const request = new AbortController();
+            chipInspectionRequest = request;
+            notice.textContent = 'Detecting chip voices and samples…';
+            try {
+                const bytes = await host.readChipFile(path, request.signal);
+                if (request.signal.aborted) return;
+                const result = await inspectChipFile(bytes);
+                if (request.signal.aborted) return;
+                inspection = result;
+                updateDetectedControls();
+                notice.textContent = `Detected ${result.voices.length} voices and ${result.samples.length} samples.`;
+            } catch (error) {
+                if (!request.signal.aborted) notice.textContent = `Detection failed. Check the file path and try again. ${String(error)}`;
+            }
+        }
+
+        mode.control.onchange = showOptions;
+        file.control.oninput = () => {
+            chipInspectionRequest?.abort();
+            inspection = undefined;
+            notice.textContent = '';
+            detect.disabled = !file.control.value.trim();
+            sample.control.value = '';
+            updateDetectedControls();
+        };
+        body.append(file.wrapper, help, detect, notice, mode.wrapper, track.wrapper, mute, sample.wrapper, overlap.wrapper, release.wrapper);
+        updateDetectedControls();
+        if (initial.file) void inspect();
+        getEdits = async () => {
+            const path = file.control.value.trim();
+            const selected = sample.control.value;
+            if (!path && !file.control.readOnly) {
+                file.control.focus();
+                throw Error('Enter a chip file path.');
+            }
+            if (!trackInput.reportValidity()) throw Error('Enter a subsong number from 1 to 256.');
+            if (mode.control.value === 'sample' && (!selected || ((path !== initial.file || selected !== initial.sample) &&
+                !inspection?.samples.includes(selected)))) {
+                sample.control.focus();
+                throw Error('Detect the chip file and choose one of its samples.');
+            }
+            const draft = { file: path, mode: mode.control.value, track: trackInput.valueAsNumber,
+                mute: [...muted], sample: selected, overlap: overlap.control.value, release: release.control.value };
+            const changes = Object.fromEntries(Object.entries(draft).filter(([key, value]) =>
+                JSON.stringify(value) !== JSON.stringify(initial[key as keyof typeof initial])));
+            return { edits: active.source.chipEdits(active.site, changes) };
+        };
     }
 
     function setupVoice(active: Session) {

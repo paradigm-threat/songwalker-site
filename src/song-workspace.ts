@@ -98,6 +98,7 @@ type WorkspaceOptions = {
     listLibrary: (library: SampleLibrary, path: string[], editedIndex?: boolean) => Promise<IndexEntry[]>;
     browseCatalog: (choose: (name: string) => void) => void;
     closeCatalog: () => void;
+    readChipFile: (path: string, signal: AbortSignal) => Promise<Uint8Array>;
     previewVoice: (settings: VoiceConfig, reference: number) => Promise<void>;
     stopVoice: () => void;
 };
@@ -1252,13 +1253,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         current: soundContext, reveal: revealSource, choosePreset: options.choosePreset,
         describePreset: options.describePreset,
         canUpgrade: options.canUpgradeKit,
-        editVoice: () => {
-            const context = soundContext();
-            const start = context?.binding?.resolved?.range.start;
-            const site = context?.source.configurations().find(site =>
-                site.kind === 'voice' && site.binding?.resolved?.range.start === start);
-            if (site) configuration?.open(site);
-        },
+        editInstrument: site => configuration?.open(site),
         inlineMode: () => {
             const kind = configuration?.currentSession()?.site.kind;
             return kind === 'kit' || kind === 'oscillator' ? kind : undefined;
@@ -1302,6 +1297,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         browseCatalog: options.browseCatalog,
         closeCatalog: options.closeCatalog,
         canEditLibrary: options.canUpgradeKit,
+        readChipFile: options.readChipFile,
         previewVoice: settings => options.previewVoice(settings, samplePreviewTuning()),
         stopVoice: options.stopVoice,
     });
