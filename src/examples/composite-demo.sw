@@ -1,3 +1,6 @@
+song.masterGainDb = 12.21;
+song.peakCeilingDbtp = -1;
+
 // Composite Demo — One instrument layers a sampler and an oscillator.
 library("Evening", "./songwalker-samples/index.json", "@CHOIR_INDEX_SHA256@");
 const layered = loadPreset("Evening/Soft Choir");

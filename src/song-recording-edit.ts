@@ -3,6 +3,10 @@ import { beatText, midiPitch, pitchName, plottedNotes, tracksOf, type Edit, type
 export type TimedNote = { beat: number; pitch: number; velocity: number; length: number; alias?: string };
 export type RecordingTarget = { track: string; placement: number; instrument?: string; voice?: number };
 
+export function recordedNoteStart(beat: number, takeStart: number, quantize: boolean): number {
+    return quantize ? Math.max(takeStart, Math.round(beat * 4) / 4) : beat;
+}
+
 const recordingMarker = '    // Recorded notes';
 const trackerMarker = '    // Tracker notes';
 
@@ -72,7 +76,7 @@ export function recordNotes(source: string, song: Inspection, offset: (byte: num
     }
     const brace = offset(definition.span_end) - 1;
     const firstTimed = definition.body.find(statement => !statement.Assignment && !statement.ConstDecl && !('Comment' in statement));
-    const boundary = Object.values(firstTimed ?? {})[0]?.span_start;
+    const boundary = Object.values(firstTimed ?? {}).find(value => value && 'span_start' in value)?.span_start;
     const insertion = boundary === undefined ? brace : offset(boundary);
     if (insertion > brace || source[brace] !== '}') throw Error('Choose an editable track entry in Code.');
 

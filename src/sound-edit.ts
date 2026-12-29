@@ -133,6 +133,8 @@ export const instrumentFields = [
     { key: 'sustain', label: 'Sustain', value: 0.7, min: 0, max: 1 },
     { key: 'release', label: 'Release (s)', value: 0.3, min: 0, max: 120 },
     { key: 'detune', label: 'Detune (cents)', value: 0, min: -1200, max: 1200 },
+    { key: 'cutoff', label: 'Tracker cutoff', value: 127, min: 0, max: 127, advanced: true },
+    { key: 'resonance', label: 'Filter resonance', value: 0, min: 0, max: 127, advanced: true },
     { key: 'lowpass', label: 'Low-pass cutoff (Hz)', value: 20_000, min: 20, max: 20_000, advanced: true },
     { key: 'highpass', label: 'High-pass cutoff (Hz)', value: 20, min: 20, max: 20_000, advanced: true },
     { key: 'tremoloRate', label: 'Tremolo rate (Hz)', value: 1, min: 0.01, max: 20, advanced: true, config: 'tremolo_rate' },
@@ -147,7 +149,15 @@ export const effectFields = [
     { key: 'song.delayBeats', label: 'Delay length (beats)', min: 0.03125, max: 4, value: 0.5 },
     { key: 'song.delayFeedback', label: 'Delay feedback', min: 0, max: 0.85, value: 0.25 },
     { key: 'song.roomMix', label: 'Room mix', min: 0, max: 1, value: 0 },
-    { key: 'song.compressorThreshold', label: 'Compressor threshold (dBFS)', min: -60, max: 0, value: -24 },
+    { key: 'song.masterThreshold', label: 'Master threshold (dBFS)', min: -60, max: 0, value: -18 },
+    { key: 'song.masterRatio', label: 'Master ratio', min: 1, max: 20, value: 2 },
+    { key: 'song.masterKnee', label: 'Master knee (dB)', min: 0, max: 24, value: 6 },
+    { key: 'song.masterAttack', label: 'Master attack (seconds)', min: 0.0001, max: 1, value: 0.02 },
+    { key: 'song.masterRelease', label: 'Master release (seconds)', min: 0.001, max: 5, value: 0.15 },
+    { key: 'song.masterMakeup', label: 'Master compressor makeup (dB)', min: -24, max: 24, value: 0 },
+    { key: 'song.peakCeilingDbtp', label: 'Peak ceiling (dBTP)', min: -12, max: -0.1, value: -1 },
+    { key: 'song.masterGainDb', label: 'Saved loudness gain (dB)', min: -36, max: 24, value: 0 },
+    { key: 'song.compressorThreshold', label: 'Legacy compressor threshold (dBFS)', min: -60, max: 0, value: -24 },
 ] as const;
 
 export type InstrumentKey = typeof instrumentFields[number]['key'];
@@ -313,6 +323,18 @@ export class SoundSource {
         return this.configurationEdits(site, values);
     }
 
+    literalConfigurationFields(site: SoundConfiguration, keys: string[]): ReadonlySet<string> {
+        const args = site.expression?.FunctionCall?.args ?? [];
+        if (args.some(arg => !arg.ObjectLit)) return new Set();
+        const object = new Map(args[0]?.ObjectLit ?? []);
+        return new Set(keys.filter(key => {
+            const name = key === 'formant_scale' ? 'formantScale' : key;
+            const field = object.get(name);
+            return !field || field.StringLit !== undefined || field.Number !== undefined ||
+                field.Array?.every(item => item.StringLit !== undefined);
+        }));
+    }
+
     private configurationEdits(site: SoundConfiguration, values: Record<string, string | number | string[]>): Edit[] {
         const range = site.binding?.resolved?.range;
         if (!range) throw Error('Select an instrument declaration.');
@@ -357,7 +379,8 @@ export class SoundSource {
             const preset = call.function === 'loadPreset' && call.args[0]?.StringLit !== 'Oscillator'
                 ? call.args[0]?.StringLit : undefined;
             return { name, local: range, resolved: { expression: statement.value, range }, preset,
-                config: this.configBySource.get(range.start) ?? {
+                config: this.configBySource.get(range.start) ?? (name
+                    ? this.song.instruments.find(item => item.key === 'const:' + name)?.config : undefined) ?? {
                     waveform, mixer: (fields.get('mixer') ?? fields.get('gain'))?.Number,
                     attack: fields.get('attack')?.Number, decay: fields.get('decay')?.Number,
                     sustain: fields.get('sustain')?.Number, release: fields.get('release')?.Number,
@@ -644,8 +667,9 @@ export class SoundSource {
     }
 
     effectsValue(key: EffectKey): number | undefined {
-        return this.song.score.events.find(event => event.time === 0 && event.kind.SongWrite?.property === key)
-            ?.kind.SongWrite?.value;
+        const entry = this.song.score.events.find(event => event.time === 0
+            && (event.kind.SongWrite?.property === key || event.kind.SetProperty?.target === key));
+        return entry?.kind.SetProperty ? Number(entry.kind.SetProperty.value) : entry?.kind.SongWrite?.value;
     }
 
     addPinnedPreset(binding: SoundBinding, library: SampleLibrary, preset: string): Edit[] {

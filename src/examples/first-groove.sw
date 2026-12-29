@@ -1,3 +1,7 @@
+song.masterGainDb = 9.07;
+song.peakCeilingDbtp = -1;
+
+const partCompressor = Compressor({threshold: -24, ratio: 2.5, knee: 6, attack: 0.015, release: 0.12});
 // First Groove — a section places three parts on the same beat.
 library("Workshop", "./songwalker-drums/index.json", "@DRUM_INDEX_SHA256@");
 const kit = loadPreset("Workshop/Workshop Kit");
@@ -62,6 +66,7 @@ track percussion() {
 
 track bassline() {
     track.instrument = roundedBass;
+    track.effects = [partCompressor];
     D2*78@0.8
     1.5
     A2*60@0.4

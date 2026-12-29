@@ -1,7 +1,7 @@
 import type { KitAlias, KitBinding, SampleLibrary } from 'songwalker-js';
 
 export type Span = { span_start: number; span_end: number };
-export type Track = Span & { name: string; params: string[]; body: Statement[] };
+export type Track = Span & { name: string; params: string[]; body_start?: number; defaults?: Array<[string, Expression]>; body: Statement[] };
 export type Expression = {
     Identifier?: string; StringLit?: string; Number?: number;
     FunctionCall?: { function: string; args: Expression[] };
@@ -14,6 +14,8 @@ export type Call = Span & {
 };
 export type Declaration = Span & { name: string; value: Expression };
 export type Statement = {
+    Root?: Statement;
+    SpokenOrSung?: Span & { step_duration?: Duration };
     TrackDef?: Track;
     TrackCall?: Call;
     NoteEvent?: Span & { step_duration?: Duration };
@@ -49,6 +51,8 @@ export type Instrument = {
     waveform: string;
     preset_ref?: string;
     partials?: number[]; brightness?: number; lowpass?: number; highpass?: number;
+    cutoff?: number; resonance?: number;
+    cutoff_envelope?: { attack: number; decay: number; sustain: number; release: number; depth: number };
     tremolo_rate?: number; tremolo_depth?: number;
     vibrato_depth?: number; filter_motion?: number;
     attack?: number; decay?: number; sustain?: number; release?: number; detune?: number; mixer?: number;
@@ -58,6 +62,7 @@ export type Note = {
     state?: { tuning_pitch: number; beats_per_minute: number; gain: number; effect_route?: number };
 };
 export type EffectNode = {
+    Compressor?: unknown;
     Delay?: { seconds: number; feedback: number; mix: number };
     Reverb?: { room_size: number; damping: number; mix: number };
 };
@@ -70,7 +75,11 @@ export type Placement = {
     track: string; source_start: number; source_end: number; beat: number; end_beat: number;
     parent?: number; generated: boolean; pitch_shift?: number;
 };
+export type SourceTiming = Span & {
+    placement?: number; beat: number; end: number; tempo: number; tuning: number; instrument?: number; generated: boolean;
+};
 export type Inspection = {
+    source_timing?: SourceTiming[];
     program: { statements: Statement[] };
     kit_bindings?: KitBinding[];
     score: { events: Array<{ time: number; kind: { Note?: Note; SetProperty?: { target: string; value: string };
@@ -80,7 +89,7 @@ export type Inspection = {
     libraries?: SampleLibrary[];
     origins: Origin[];
     placements: Placement[];
-    instruments: Array<{ key: string; name: string; hits?: Record<string, KitAlias> }>;
+    instruments: Array<{ key: string; name: string; config?: Instrument; hits?: Record<string, KitAlias> }>;
 };
 export type PlottedNote = Note & {
     index: number; time: number; track: string; origin: Origin;
@@ -331,8 +340,13 @@ export function instrumentSource(instrument: Instrument): string {
     if (instrument.preset_ref) return 'loadPreset(' + JSON.stringify(instrument.preset_ref) + ')';
     const properties = ['type: ' + JSON.stringify(instrument.waveform)];
     if (instrument.partials) properties.push('partials: ' + JSON.stringify(instrument.partials));
+    if (instrument.cutoff_envelope) {
+        properties.push('cutoffEnvelope: { ' + Object.entries(instrument.cutoff_envelope)
+            .map(([name, value]) => name + ': ' + value).join(', ') + ' }');
+    }
     for (const [field, value] of Object.entries({
         brightness: instrument.brightness, lowpass: instrument.lowpass, highpass: instrument.highpass,
+        cutoff: instrument.cutoff, resonance: instrument.resonance,
         tremoloRate: instrument.tremolo_rate, tremoloDepth: instrument.tremolo_depth,
         vibratoDepth: instrument.vibrato_depth, filterMotion: instrument.filter_motion,
     })) if (value != null) properties.push(field + ': ' + beatText(value));

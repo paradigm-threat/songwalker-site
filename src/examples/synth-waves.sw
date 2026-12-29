@@ -1,3 +1,11 @@
+song.masterGainDb = 9.27;
+song.peakCeilingDbtp = -1;
+
+song.masterThreshold = -17;
+song.masterRatio = 1.6;
+song.masterAttack = 0.02;
+song.masterRelease = 0.15;
+const partCompressor = Compressor({threshold: -20, ratio: 2.0, knee: 6, attack: 0.015, release: 0.12});
 // Synth Waves — slow analog colors, sparse lead echoes, and an electro kit.
 library("Electro", "./songwalker-electro/v1/index.json", "@ELECTRO_INDEX_SHA256@");
 const drums = loadPreset("Electro/Electro Kit");
@@ -83,7 +91,7 @@ track warmChord() {
 
 track leadPhrase() {
     track.instrument = lead;
-    track.effects = [leadEcho, leadRoom];
+    track.effects = [partCompressor, leadEcho, leadRoom];
     E4*80@0.31 2 G4*72@0.25 2
     A4*77@0.29 2 C5*66@0.25 2
     G4*76@0.30 2 D5*74@0.25 2

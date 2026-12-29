@@ -1,3 +1,19 @@
+type WorkspacePreference = 'tab' | 'view' | 'visualizer-strip';
+
+function workspaceKey(preference: WorkspacePreference) {
+    return `${import.meta.env.VITE_SONG_STORAGE_KEY}_workspace_${preference}`;
+}
+
+export function readWorkspacePreference(preference: WorkspacePreference): string | null {
+    try { return localStorage.getItem(workspaceKey(preference)); }
+    catch { return null; }
+}
+
+export function saveWorkspacePreference(preference: WorkspacePreference, value: string): void {
+    try { localStorage.setItem(workspaceKey(preference), value); }
+    catch { /* Keep the current selection when storage is unavailable. */ }
+}
+
 export function mountTabs(tablist: HTMLElement, prefix: string, changed?: (id: string) => void) {
     const tabs = [...tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
 
@@ -36,8 +52,16 @@ export function mountTabs(tablist: HTMLElement, prefix: string, changed?: (id: s
 }
 
 export function mountWorkspaceTabs() {
-    return mountTabs(document.querySelector('#song-editor > .workspace-tabs')!, 'tab-', id => {
+    const activate = mountTabs(document.querySelector('#song-editor > .workspace-navigation > .workspace-tabs')!, 'tab-', id => {
+        saveWorkspacePreference('tab', id);
         document.querySelector<HTMLElement>('.editor-tools')!.hidden = id !== 'editor';
         document.dispatchEvent(new Event('workspacechange'));
     });
+    return {
+        activate,
+        restore() {
+            const saved = readWorkspacePreference('tab');
+            if (saved) activate(saved);
+        },
+    };
 }

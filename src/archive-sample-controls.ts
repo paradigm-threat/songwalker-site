@@ -326,6 +326,14 @@ export function mountArchiveSampleControls(root: HTMLElement, hooks: Hooks) {
     stop.onclick = cancelPreview;
 
     return {
+        selectInstrument(reference: string) {
+            state();
+            if ([...list.options].some(option => option.value === reference)) {
+                selectedReference = reference;
+                list.value = reference;
+                state();
+            }
+        },
         refresh: state,
         reset() { clearPending(); selectedReference = ''; previous = undefined; state(); },
         destroy() {

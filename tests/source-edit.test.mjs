@@ -10,13 +10,15 @@ import { addSampleInstrument, changeSampleMappings, copySampleInstrument, mappin
 import { addReleaseSampleCatalog } from '../scripts/release-sample-catalog.mjs';
 import { configurationFoldDelimiters, inlineInstrumentFold, SoundSource } from '../src/sound-edit.ts';
 import { arrangeLanes } from '../src/arrangement.ts';
+import { arrangementPhrases, isArrangementWait, planArrangementEdit } from '../src/arrangement-edit.ts';
 import { playbackOptions, trackCalls } from '../src/track-playback.ts';
 import test from 'node:test';
+import { automationSource, midiSignal, simplifyCurve, targetValue } from '../src/midi-automation.ts';
 import {
     applyEdits, codeLocationAt, DEFAULT_SONG, displayBeat, displayNoteName, makeUnique, midiPitch, movePlacement, noteEdit, plottedNotes, removeNote, sourceOffsets, tuningForSamplePreview,
 } from '../src/song-edit.ts';
 
-import { recordedTrackNames, recordNotes, validateOverdub } from '../src/song-recording-edit.ts';
+import { recordedNoteStart, recordedTrackNames, recordNotes, validateOverdub } from '../src/song-recording-edit.ts';
 import { impliedTrackerGates, planTrackerEdit, validateTrackerEdit } from '../src/tracker-edit.ts';
 import { instrumentKey, trackerCallAt, trackerColumns } from '../src/tracker-columns.ts';
 import { trackerRows } from '../src/tracker-rows.ts';
@@ -255,6 +257,62 @@ test('arrangement move preserves placement positions and a new instrument replac
     assert.equal(plottedNotes(inspect_song(withInstrument))[0].instrument.waveform, 'square');
 });
 
+
+test('Arrange moves a whole section while keeping overlap, arguments, and neighbors', () => {
+    const source = `const lead = Oscillator({type: "sine"});
+intro();
+bass() 4;
+chorus*86@3(lead)^D4 4; // section
+outro();
+track intro() { C4 4 }
+track bass() { C2 8 }
+track chorus(inst) { melody(inst); }
+track melody(inst) { track.instrument = inst; E4 2; G4 2 }
+track outro() { C5 4 }`;
+    const song = inspect_song(source);
+    const chorus = song.placements.findIndex(clip => clip.track === 'chorus');
+    const plan = planArrangementEdit(source, song, chorus, 6);
+    const edited = applyEdits(source, plan.edits);
+    const updated = inspect_song(edited);
+    plan.validate(updated);
+    assert.match(edited, /chorus\*86@3\(lead\)\^D4/);
+    assert.match(edited, /\/\/ section/);
+    assert.deepEqual(updated.placements.map(clip => [clip.track, clip.beat]),
+        [['intro', 0], ['bass', 0], ['chorus', 6], ['melody', 6], ['outro', 8]]);
+});
+
+test('Arrange can place an existing section or move the first call using a quiet wait', () => {
+    const source = 'verse() 4; breakPart(); track verse() { C4 4 } track breakPart() { G4 4 } track spare() { E4 2 }';
+    const song = inspect_song(source);
+    const spare = arrangementPhrases(source, song).find(phrase => phrase.name === 'spare');
+    const add = planArrangementEdit(source, song, spare, 2);
+    const placed = inspect_song(applyEdits(source, add.edits));
+    add.validate(placed);
+    assert.deepEqual(placed.placements.map(clip => [clip.track, clip.beat]), [['verse', 0], ['spare', 2], ['breakPart', 4]]);
+    const move = planArrangementEdit(source, song, 0, 2.5);
+    const changed = inspect_song(applyEdits(source, move.edits));
+    move.validate(changed);
+    assert.ok(isArrangementWait(changed, changed.placements[0].track));
+    assert.deepEqual(changed.placements.slice(1).map(clip => [clip.track, clip.beat]), [['verse', 2.5], ['breakPart', 4]]);
+});
+
+test('Arrange keeps tempo changes and refuses moving a section across a root scheduling boundary', () => {
+    const source = 'song.beatsPerMinute = 100; intro() 4; song.beatsPerMinute = 80; verse() 4; outro(); ' +
+        'track intro() { C4 4 } track verse() { E4 4 } track outro() { G4 4 }';
+    const song = inspect_song(source);
+    assert.throws(() => planArrangementEdit(source, song, 0, 8), /scheduling block/);
+    const plan = planArrangementEdit(source, song, 1, 5);
+    const after = inspect_song(applyEdits(source, plan.edits));
+    plan.validate(after);
+    assert.equal(after.placements.find(clip => clip.track === 'verse').beat, 5);
+    assert.equal(after.placements.find(clip => clip.track === 'outro').beat, song.placements[2].beat);
+});
+
+test('full-mix loop playback maps a range without taking over clip isolation', () => {
+    const song = inspect_song('part(); track part() { C4 8 }');
+    assert.deepEqual(playbackOptions(song, { mode: 'song', startBeat: 0, loop: { start: 2, end: 5 } }, new Set(), false),
+        { startBeat: 0, range: { start: 2, end: 5, repeat: true }, mix: { mutedInstruments: [] } });
+});
 
 test('visual inspection and audio share one Rust document revision', () => {
     const document = new SongDocument(original);
@@ -702,8 +760,10 @@ test('Synth Waves reuses one in-key chord and routes real effects only to the sy
     assert.deepEqual([...new Set(routedNotes.map(note => note.track))].sort(), ['leadPhrase', 'warmChord']);
     for (const note of routedNotes) {
         const chain = effects.get(note.state.effect_route);
-        assert.equal(chain.length, 2);
-        assert.ok(chain[0].Delay.mix > 0 && chain[1].Reverb.mix > 0);
+        const lead = note.track === 'leadPhrase';
+        assert.equal(chain.length, lead ? 3 : 2);
+        if (lead) assert.equal(chain[0].Compressor.ratio, 2);
+        assert.ok(chain.at(-2).Delay.mix > 0 && chain.at(-1).Reverb.mix > 0);
     }
     assert.deepEqual(song.required_presets, ['Electro/Electro Kit']);
     assert.deepEqual(song.kit_bindings.map(voice => voice.voice_id).sort(), ['clap', 'hat.closed', 'hat.open', 'kick']);
@@ -1246,4 +1306,105 @@ test('Rock Beat holds a steady sampled 4/4 backbeat at 60 BPM', async () => {
     assert.deepEqual(times('C2'), [0, 2, 4, 6, 8, 10, 12, 14]);
     assert.deepEqual(times('D2'), [1, 3, 5, 7, 9, 11, 13, 15]);
     assert.deepEqual(times('F#2'), Array.from({ length: 32 }, (_, i) => i * 0.5));
+});
+
+test('recording quantization snaps only when enabled and never predates the take', () => {
+    assert.equal(recordedNoteStart(2.13, 2, false), 2.13);
+    assert.equal(recordedNoteStart(2.13, 2, true), 2.25);
+    assert.equal(recordedNoteStart(2.08, 2.05, true), 2.05);
+});
+
+test('MIDI values retain channel, per-note pressure and full pitch bend', () => {
+    assert.deepEqual(midiSignal(Uint8Array.of(0xa2, 38, 127)), {
+        channel: 2, kind: 'poly', number: 38, value: 1,
+    });
+    assert.equal(targetValue(midiSignal(Uint8Array.of(0xe3, 127, 127)), 'pitchBend', 12), 12);
+    assert.equal(targetValue(midiSignal(Uint8Array.of(0xe3, 0, 64)), 'pitchBend', 12), 0);
+    assert.equal(targetValue(midiSignal(Uint8Array.of(0xe3, 0, 0)), 'pitchBend', 12), -12);
+    assert.equal(midiSignal(Uint8Array.of(0xb3, 64, 127)), undefined);
+    assert.deepEqual(simplifyCurve([[0, 0], [1, 1], [2, 2], [3, 0]], 0.001), [[0, 0], [2, 2], [3, 0]]);
+});
+
+test('automation source isolates the selected call and supports editing its curve', () => {
+    const original = 'part() 4; part() 4; track part() { C4@3 4 }';
+    const take = { cutoff: [[0, 24], [1, 72]] };
+    const inspect = text => {
+        const doc = new SongDocument(text);
+        try { return doc.inspection(); } finally { doc.free(); }
+    };
+    const saved = automationSource(original, inspect(original), 1, take, inspect);
+    const compiled = inspect(saved);
+    assert.equal(compiled.placements[0].track, 'part');
+    assert.notEqual(compiled.placements[1].track, 'part');
+    assert.deepEqual(compiled.score.events.filter(event => event.kind.TrackAutomation).map(event => event.time), [4]);
+    const revised = automationSource(saved, compiled, 1, { expression: [[0, 0.5]] }, inspect);
+    const curve = inspect(revised).score.events.find(event => event.kind.TrackAutomation).kind.TrackAutomation;
+    assert.deepEqual(curve.curves.map(lane => lane.parameter), ['cutoff', 'expression']);
+});
+
+test('MIDI Edit replaces a root chord independently of overlapping track notes and keeps its wait', async () => {
+    const { codeMidiDestination, planMidiChord, validateMidiChord } = await import('../src/midi-edit.ts');
+    const source = 'part() 2\n// première\n[C5,E5]@1 2;\nG5@1;\ntrack part() {\n2;\nA3@1;\n}\n';
+    const before = inspect_song(source);
+    const target = codeMidiDestination(source, before, source.indexOf('C5'));
+    assert.equal(target.beat, 2);
+    assert.equal(target.track, undefined);
+    const notes = [{ beat: 2, pitch: 62, velocity: 85, length: .37 }, { beat: 2, pitch: 65, velocity: 90, length: .52 }];
+    const after = inspect_song(applyEdits(source, planMidiChord(source, before, target, notes)));
+    validateMidiChord(before, after, target, notes);
+    assert.deepEqual(plottedNotes(after).map(note => [note.pitch, note.time, note.gate, note.track]).sort(), [
+        ['A3', 2, 1, 'part'], ['D4', 2, .37, ''], ['F4', 2, .52, ''], ['G5', 4, 1, ''],
+    ]);
+});
+
+test('MIDI Edit honors Code scope, occurrence, UTF-8 offsets, and visual shared-source guard', async () => {
+    const { codeMidiDestination, visualMidiDestination, planMidiChord, validateMidiChord } = await import('../src/midi-edit.ts');
+    const source = 'const sound = Oscillator({type:"sine"});\npart() 4; part() 4;\ntrack part() {\n// été\ntrack.instrument = sound;\nC4@1 2;\n\nD4@1 1;\n}\n';
+    const before = inspect_song(source);
+    assert.equal(codeMidiDestination(source, before, 0).beat, 0);
+    assert.equal(codeMidiDestination(source, before, source.length).beat, 8);
+    assert.equal(codeMidiDestination(source, before, source.indexOf('track part')).beat, 0);
+    assert.equal(codeMidiDestination(source, before, source.lastIndexOf('}')).beat, 3);
+    const target = codeMidiDestination(source, before, source.indexOf('\n\nD4') + 1, 1);
+    assert.equal(target.beat, 6);
+    assert.equal(target.shared, 2);
+    assert.match(visualMidiDestination(source, before, 6, 1).blocked, /Make Unique/);
+    const notes = [{ beat: 6, pitch: 67, velocity: 100, length: .5 }];
+    const after = inspect_song(applyEdits(source, planMidiChord(source, before, target, notes)));
+    validateMidiChord(before, after, target, notes);
+    assert.deepEqual(plottedNotes(after).filter(note => note.pitch === 'G4').map(note => note.time), [2, 6]);
+});
+
+test('MIDI Edit splits visual waits, edits uncalled tracks and quantizes physical holds independently', async () => {
+    const { codeMidiDestination, visualMidiDestination, planMidiChord, validateMidiChord, midiHoldLength } = await import('../src/midi-edit.ts');
+    const source = 'song.beatsPerMinute = 90;\nC4@1 2;\nG4@1;\ntrack unused() { C3@1 2;\nD3@1; }\n';
+    const before = inspect_song(source);
+    const destination = visualMidiDestination(source, before, 1);
+    const notes = [{ beat: 1, pitch: 62, velocity: 80, length: midiHoldLength(10, 210, 90, 0) }];
+    const after = inspect_song(applyEdits(source, planMidiChord(source, before, destination, notes)));
+    validateMidiChord(before, after, destination, notes);
+    assert.deepEqual(plottedNotes(after).map(note => [note.pitch, note.time, note.gate]), [['C4', 0, 1], ['D4', 1, .3], ['G4', 2, 1]]);
+    assert.equal(midiHoldLength(10, 210, 90, .25), .25);
+    assert.equal(midiHoldLength(10, 10, 90, .125), .125);
+    const uncalled = codeMidiDestination(source, before, source.indexOf('C3'));
+    const edited = applyEdits(source, planMidiChord(source, before, uncalled, notes));
+    assert.doesNotMatch(edited, /C3/);
+    assert.match(edited, /unused\(\) \{ D4\*80@0\.3;\n2;/);
+    assert.equal(uncalled.beat, 0);
+});
+
+
+test('MIDI Edit cursor advancement uses its own grid and can append beyond a root note', async () => {
+    const { nextMidiBeat, visualMidiDestination, planMidiChord, validateMidiChord } = await import('../src/midi-edit.ts');
+    assert.equal(nextMidiBeat(2, { mode: 'stay', grid: .5 }, 1), undefined);
+    assert.equal(nextMidiBeat(2.1, { mode: 'grid', grid: .5 }, 1), 2.5);
+    assert.equal(nextMidiBeat(2.1, { mode: 'length', grid: .5 }, 1), 3.5);
+    assert.equal(nextMidiBeat(2, { mode: 'length', grid: .5 }, .5), 2.5);
+    const source = 'C4@1';
+    const song = inspect_song(source);
+    const target = visualMidiDestination(source, song, .5, undefined, { fromCode: true });
+    const chord = [{ beat: .5, pitch: 62, velocity: 85, length: .25 }];
+    const after = inspect_song(applyEdits(source, planMidiChord(source, song, target, chord)));
+    validateMidiChord(song, after, target, chord);
+    assert.deepEqual(plottedNotes(after).map(note => [note.pitch, note.time, note.gate]), [['C4', 0, 1], ['D4', .5, .25]]);
 });

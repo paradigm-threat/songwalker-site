@@ -1,3 +1,6 @@
+song.masterGainDb = 11.8;
+song.peakCeilingDbtp = -1;
+
 // Evening Choir
 // The sample library provides the choir. The pad is synthesized as you play.
 library("Evening", "./songwalker-samples/index.json", "@CHOIR_INDEX_SHA256@");

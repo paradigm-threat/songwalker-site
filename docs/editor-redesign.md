@@ -1,6 +1,6 @@
 # Songwalker editor redesign
 
-The homepage opens on a playable example. Editor, Songs, Sounds, and Settings share one transport. Songs contains examples, saved songs, and file tools. Sounds exposes instruments and effects. The Editor has a resizable Song and Code split. Narrow windows open the visual workspace and offer a Code switch. Simple shows the transport and core editing actions. The Advanced switch remembers its state locally and reveals recurring tools. Open Selection for details about a note or track call.
+The homepage opens on a playable example. Editor, Songs, Sounds, and Settings share one transport. Songs contains examples, saved songs, and file tools. Sounds exposes instruments and effects. The Editor has a resizable Song and Code split. Narrow windows open the visual workspace and offer a Code switch. Simple shows the transport and core editing actions. Enable **Show advanced editor controls** in Settings to reveal the extra tools in the Editor. Songwalker remembers the setting. Open Selection for details about a note or track call.
 
 ## Function-based editing
 
@@ -133,7 +133,7 @@ Select a clip in Arrange to focus its lane. **Audition track** starts at that
 lane's first call and continues on the song timeline. **Play call** plays the
 selected call once. **Loop call** repeats the selected call from entry to end.
 Choose **Play song** or **Audition track** during a loop to switch what you hear.
-Use **Play from here** to start at the position slider.
+Open the arrow beside **Play** for **Play from beginning**, **Play from here**, and **Play full mix** when a track is being auditioned. **Play from here** starts at the current position.
 
 In **Settings**, **Track audition** offers **Selected track only**
 and **Quieter backing**. In **Instruments and Effects**, muting a shared instrument
@@ -143,3 +143,14 @@ and exports use the song's original instrument assignments and mix.
 A committed edit updates the song in memory. While stopped, choose **Play
 from here** or **Loop call** to hear the edit in context. A playing loop
 updates to the latest valid song revision.
+
+
+## Arrange timeline and shortcuts
+
+Open **Arrange** from the Editor’s **View** picker. Choose a phrase or section, type a starting beat, and use **Place phrase**. You can also drag the Place button onto the timeline. Drag an existing clip or choose **Move selected here** to relocate it. Ruler labels count bars in groups of four beats. Position and loop fields use one-based beats.
+
+A new placement shares its source definition. Use **Make Unique** before editing one occurrence separately. A section moves with its children. Arrange validates source and playback positions before applying an edit in one Undo step. Nested or generated calls remain available for inspection. If a scheduled state change makes a move unsafe, Arrange explains why and leaves the source intact.
+
+Click the ruler or use **Set playhead** to choose where the full mix starts. **Rewind** returns to beat 1. In **Loop range**, set A and B using the fields or the playhead buttons. With the loop on, playback wraps from B to A and starts at A if the cursor is outside the range. **Loop Call** remains available for repeating one selected call.
+
+Open the **Commands** workspace tab or press **Option+Shift+K** on macOS or **Alt+Shift+K** elsewhere. Settings shows the active bindings alongside the Tracker profile. For example, use Option/Alt+Shift+A to open Arrange, Option/Alt+Shift+G to focus Position, and Option/Alt+Shift+L to toggle the loop. Space starts or pauses playback outside text, note-entry, and native activation controls.
