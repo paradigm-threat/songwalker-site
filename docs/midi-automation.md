@@ -5,7 +5,7 @@ Use a browser with Web MIDI on the Mac. Use **MIDI** beside Record to open the d
 - **Audition** plays notes without editing the song. Built-in oscillators sound until you release them. Other instruments use their existing short preview.
 - **Step Entry** puts a chord at the Tracker cursor when you release the keys and advances once.
 - **Replace** advances through the selected positions in one Tracker column. Each chord replaces that position and retains its timing. Use **Make Unique** before MIDI edits that would change a shared phrase.
-- **Record** uses the existing transport, count-in, quantization and Sustain behavior. To record mapped controls with a take, enable **Record automation with the take**.
+- **Record** uses the existing transport, count-in and Sustain behavior. Use **Quantize** beside Record to switch between original note-start timing and the nearest sixteenth note for newly recorded MIDI or computer-key notes. To record mapped controls with a take, enable **Record automation with the take**.
 
 Use **MIDI Learn** to bind pressure or a control to a parameter. A mapped pad can control automation only or play its note as well. Volume, Expression, Pitch Bend, Cutoff and Resonance have standard bindings. For Pitch Bend, choose the semitone range before recording. Pitch Bend affects held oscillator and pitched sample voices. Cutoff and Resonance work on sounding built-in voices.
 

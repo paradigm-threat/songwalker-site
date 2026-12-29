@@ -179,6 +179,19 @@ browserSuite: try {
         });
         await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?midi-automation' });
         await until(() => evalJs('window.musicPlayAttached'), 'MIDI fixture failed to initialize');
+        const quantizeToggle = 'document.querySelector("#song-record-quantize")';
+        assert.equal(await evalJs(quantizeToggle + '.closest(".transport-actions") !== null'), true);
+        assert.equal(await evalJs(quantizeToggle + '.getAttribute("aria-pressed")'), 'false');
+        await evalJs(quantizeToggle + '.focus()');
+        for (const type of ['rawKeyDown', 'keyUp']) {
+            await send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+        }
+        assert.equal(await evalJs(quantizeToggle + '.getAttribute("aria-pressed")'), 'true');
+        assert.equal(await evalJs(quantizeToggle + '.querySelector("span").textContent'), '1/16');
+        assert.equal(await evalJs('localStorage.getItem("songwalker.record.quantize")'), 'on');
+        await evalJs(quantizeToggle + '.click()');
+        assert.equal(await evalJs(quantizeToggle + '.getAttribute("aria-pressed")'), 'false');
+        assert.equal(await evalJs('localStorage.getItem("songwalker.record.quantize")'), 'off');
         await evalJs(`document.querySelector('#song-midi-settings').click()`);
         assert.equal(await evalJs('document.activeElement.id'), 'song-midi-connect');
         await evalJs(`document.querySelector('#song-midi-connect').click()`);

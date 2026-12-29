@@ -1,4 +1,4 @@
-import type { RecordingTarget, TimedNote } from './song-recording-edit';
+import { recordedNoteStart, type RecordingTarget, type TimedNote } from './song-recording-edit';
 import { midiSignal, parameters, simplifyCurve, standardParameter, targetValue, type Curves, type Parameter, type Signal } from './midi-automation';
 
 type Target = RecordingTarget & { version: number; placementBeat: number };
@@ -32,7 +32,21 @@ export function mountMidiRecorder(host: Host) {
     const input = document.querySelector<HTMLSelectElement>('#song-midi-input')!;
     const midiStatus = document.getElementById('song-midi-status')!;
     const countIn = document.querySelector<HTMLInputElement>('#song-record-countin')!;
-    const quantize = document.querySelector<HTMLInputElement>('#song-record-quantize')!;
+    const quantize = document.querySelector<HTMLButtonElement>('#song-record-quantize')!;
+    const quantizeState = quantize.querySelector('[data-quantize-state]')!;
+    const quantizePreference = 'songwalker.record.quantize';
+    let quantizeOn = false;
+    try { quantizeOn = localStorage.getItem(quantizePreference) === 'on'; } catch { /* Session only. */ }
+    function paintQuantize() {
+        quantize.setAttribute('aria-pressed', String(quantizeOn));
+        quantizeState.textContent = quantizeOn ? '1/16' : 'Off';
+    }
+    quantize.onclick = () => {
+        quantizeOn = !quantizeOn;
+        paintQuantize();
+        try { localStorage.setItem(quantizePreference, quantizeOn ? 'on' : 'off'); } catch { /* Session only. */ }
+    };
+    paintQuantize();
     const mode = document.querySelector<HTMLSelectElement>('#song-midi-mode')!;
     const parameter = document.querySelector<HTMLSelectElement>('#song-midi-parameter')!;
     const padAction = document.querySelector<HTMLSelectElement>('#song-midi-pad-action')!;
@@ -206,7 +220,7 @@ export function mountMidiRecorder(host: Host) {
         host.monitor(pitch, velocity, true, target);
         if (!active || timestamp < startedAt) return;
         const time = currentBeat(timestamp);
-        const beat = quantize.checked ? Math.max(startBeat, Math.round(time * 4) / 4) : time;
+        const beat = recordedNoteStart(time, startBeat, quantizeOn);
         const items = held.get(key) ?? [];
         items.push({ group, note: { beat, pitch, velocity, length: .125 } });
         held.set(key, items);

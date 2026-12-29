@@ -17,7 +17,7 @@ import {
     applyEdits, codeLocationAt, DEFAULT_SONG, displayBeat, displayNoteName, makeUnique, midiPitch, movePlacement, noteEdit, plottedNotes, removeNote, sourceOffsets, tuningForSamplePreview,
 } from '../src/song-edit.ts';
 
-import { recordedTrackNames, recordNotes, validateOverdub } from '../src/song-recording-edit.ts';
+import { recordedNoteStart, recordedTrackNames, recordNotes, validateOverdub } from '../src/song-recording-edit.ts';
 import { impliedTrackerGates, planTrackerEdit, validateTrackerEdit } from '../src/tracker-edit.ts';
 import { instrumentKey, trackerCallAt, trackerColumns } from '../src/tracker-columns.ts';
 import { trackerRows } from '../src/tracker-rows.ts';
@@ -1247,6 +1247,12 @@ test('Rock Beat holds a steady sampled 4/4 backbeat at 60 BPM', async () => {
     assert.deepEqual(times('C2'), [0, 2, 4, 6, 8, 10, 12, 14]);
     assert.deepEqual(times('D2'), [1, 3, 5, 7, 9, 11, 13, 15]);
     assert.deepEqual(times('F#2'), Array.from({ length: 32 }, (_, i) => i * 0.5));
+});
+
+test('recording quantization snaps only when enabled and never predates the take', () => {
+    assert.equal(recordedNoteStart(2.13, 2, false), 2.13);
+    assert.equal(recordedNoteStart(2.13, 2, true), 2.25);
+    assert.equal(recordedNoteStart(2.08, 2.05, true), 2.05);
 });
 
 test('MIDI values retain channel, per-note pressure and full pitch bend', () => {

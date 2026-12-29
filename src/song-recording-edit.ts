@@ -3,6 +3,10 @@ import { beatText, midiPitch, pitchName, plottedNotes, tracksOf, type Edit, type
 export type TimedNote = { beat: number; pitch: number; velocity: number; length: number; alias?: string };
 export type RecordingTarget = { track: string; placement: number; instrument?: string; voice?: number };
 
+export function recordedNoteStart(beat: number, takeStart: number, quantize: boolean): number {
+    return quantize ? Math.max(takeStart, Math.round(beat * 4) / 4) : beat;
+}
+
 const recordingMarker = '    // Recorded notes';
 const trackerMarker = '    // Tracker notes';
 

@@ -385,6 +385,10 @@
             </button>
             <button id="stop-btn" type="button"><svg aria-hidden="true"><use href="/editor-icons.svg#stop"></use></svg>Stop</button>
             <button id="song-record" type="button"><svg aria-hidden="true"><use href="/editor-icons.svg#record"></use></svg><span id="song-record-label">Record</span></button>
+            <button id="song-record-quantize" type="button" aria-pressed="false"
+                aria-label="Quantize recorded note starts" title="Snap recorded note starts to the nearest sixteenth note">
+                Quantize <span data-quantize-state aria-hidden="true">Off</span>
+            </button>
             <button id="song-midi-settings" type="button" aria-label="MIDI settings">MIDI</button>
         </div>
         <div class="transport-sliders">
@@ -508,7 +512,6 @@
                     <p id="song-midi-learn-status" role="status"></p>
                 </details>
                 <label><input type="checkbox" id="song-record-countin"> One-bar count-in</label>
-                <label><input type="checkbox" id="song-record-quantize"> Quantize recorded note starts</label>
             </div>
         </section>
         <div id="tracker-shortcuts" class="shortcut-reference"></div>
