@@ -1,12 +1,12 @@
 {
-  "editor": "4f140dd0b6f4eea0fc94e6a0d4555084cd8474e4",
-  "sdk": "23f4445ca579e9121cd0d189e6a1c92e30b9047a",
+  "editor": "12c5652faea18c201540c24547be878e0070e7c7",
+  "sdk": "8b092c5a4e226e165ff320890197ecce76bb767d",
   "site": "songwalker-web",
   "archiveFormat": 1,
   "sampleEditor": 1,
   "restMigration": false,
   "legacyRestPlayback": false,
-  "coreWasmSha256": "7ebe8a8f217ca4fb2d679ebb8b8eae5b0dfa8266934db08a9945dde5ee5dab67",
+  "coreWasmSha256": "76a4c6d056875aa04587055f480852673947181640817f5acf0f268c2f9a05d7",
   "codeCursor": 1,
   "firstGrooveSha256": "b7efb4e56685ff254aca50a07176a3a906b46fcdaea99fd6564bf3c922743da6",
   "tvAdjacentFocus": 1,
@@ -14,11 +14,11 @@
   "sleepChoirSha256": "bfc2dd6c5fb2d07abf54db5e1f7fcdc7913114cbf86e69421222ef295ed11a37",
   "continuousTracker": true,
   "editorDensityControls": true,
-  "core": "bf7e8bb8d18be41eeced0f41df2a6785f61f65fb",
+  "core": "91e9d6d911f8bf8c5236dd4c3f400af78a800716",
   "modernCatalog": "2196b3ace302abe5c429ac555b5251fc10ae6e7e",
   "modernEssentials": true,
   "pitchAndFilterModulation": true,
-  "offlineExampleCount": 19,
+  "offlineExampleCount": 21,
   "exampleArchives": {
     "432hz-meditation": "cf625ed333d18b6429c7da2e274729a2c0c0d9bea64ae170421f92bae6f0dbd4",
     "additive-keys": "61eccb6afd7dbc6722bdebade2784952c94880f6c6d8af8f2dfa0aba6055d102",
@@ -37,8 +37,10 @@
     "sleep-choir": "bfc2dd6c5fb2d07abf54db5e1f7fcdc7913114cbf86e69421222ef295ed11a37",
     "slow-echo": "b08f76e84da5d9650a1dc378193b5f385eced6a6da1b4397e967295499251423",
     "synth-waves": "5024e03bff0a130b0fc4f5fe7313343ad5d55cf104eed9735c8dc2152de201e5",
+    "talking-choir": "17dd27980b32643ecbbf4c914e8b8e7f275ab15e701644dc2766a093abac28d7",
     "tidal-sleep": "5e5623cf6217005c37c48155cefe1b6d5f6a10e745e712dfecc9d8deeaa4f722",
-    "voice-greeting": "2044474093c2845d2b82ada4b313f9675ab3cd0d0dbdb6ed322434137ab6b2dc"
+    "voice-greeting": "2044474093c2845d2b82ada4b313f9675ab3cd0d0dbdb6ed322434137ab6b2dc",
+    "vowel-choir": "4102e38fd9a826004b5a44f2b8a9eeb1f95e894ad0efe59d4f95b0a68379a17a"
   },
   "versionedExampleArchives": {
     "432hz-meditation": "songs/432hz-meditation-cf625ed333d18b64.swa",
@@ -58,20 +60,22 @@
     "sleep-choir": "songs/sleep-choir-bfc2dd6c5fb2d07a.swa",
     "slow-echo": "songs/slow-echo-b08f76e84da5d965.swa",
     "synth-waves": "songs/synth-waves-5024e03bff0a130b.swa",
+    "talking-choir": "songs/talking-choir-17dd27980b32643e.swa",
     "tidal-sleep": "songs/tidal-sleep-5e5623cf6217005c.swa",
-    "voice-greeting": "songs/voice-greeting-2044474093c2845d.swa"
+    "voice-greeting": "songs/voice-greeting-2044474093c2845d.swa",
+    "vowel-choir": "songs/vowel-choir-4102e38fd9a82600.swa"
   },
   "pitchedTrackCalls": true,
   "trackEffects": true,
-  "editorBundle": "assets/main-DIQ-qC0B.js",
-  "coreWasm": "assets/songwalker_core_bg-8dycuy-8.wasm",
+  "editorBundle": "assets/main-mIEnCNkH.js",
+  "coreWasm": "assets/songwalker_core_bg-UqI_0X5d.wasm",
   "sampleWorkspace": true,
   "pitchAnalysis": true,
   "sampleRanges": true,
   "singleTimingModel": true,
   "isolatedTrackState": true,
   "retroDrumKit": "snesology-retro/v1",
-  "sdkPin": "23f4445ca579e9121cd0d189e6a1c92e30b9047a",
+  "sdkPin": "8b092c5a4e226e165ff320890197ecce76bb767d",
   "catalog": "68253d4543995fcf8353000419153694cc21a80c",
   "samplePreviewTrackTuning": true,
   "silentUnmappedKeys": true,
@@ -84,10 +88,9 @@
   "chipSampleRateRaceFixed": true,
   "chipWasm": "assets/songwalker_chip-DUcj4hY5.wasm",
   "chipWasmSha256": "69f58841b94a8c212d6538ef0551ed70ce350acd42d7e1968db54e2a5203b26a",
-  "wasmReleaseTag": "vocal-articulation-bf7e8bb",
   "mastering": true,
   "listeningLimiter": true,
-  "wasmSdkPackageSha256": "6327e3535c14bde51092ec565027b4557463db5d71d82b8c3ab25dabc7fae9a6",
+  "wasmSdkPackageSha256": "3d7d8bc5abfe22ef0721bc4409991570e969fc489b5d5f77efbd892e90ba4a13",
   "demoLoudnessAudit": {
     "432hz-meditation": {
       "44100": {
@@ -276,6 +279,17 @@
       },
       "targetLufs": -16
     },
+    "talking-choir": {
+      "44100": {
+        "lufs": -18,
+        "dbtp": -5.4
+      },
+      "48000": {
+        "lufs": -18,
+        "dbtp": -5.4
+      },
+      "targetLufs": -16
+    },
     "tidal-sleep": {
       "44100": {
         "lufs": -20,
@@ -297,6 +311,18 @@
         "dbtp": -5.6
       },
       "targetLufs": -16
+    },
+    "vowel-choir": {
+      "44100": {
+        "lufs": -18.4,
+        "dbtp": -8.7
+      },
+      "48000": {
+        "lufs": -18.3,
+        "dbtp": -8.7
+      },
+      "targetLufs": -16
     }
-  }
+  },
+  "choirVowels": true
 }
