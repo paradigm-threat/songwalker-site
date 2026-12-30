@@ -671,3 +671,24 @@ html.songwalker-expanded .editor-statusbar {
 .song-visualizer fieldset label { display: grid; }
 .song-visualizer meter { inline-size: 100%; }
 .song-visualizer button { min-block-size: 24px; }
+
+#panel-quality {
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+#panel-quality textarea {
+    display: block;
+    box-sizing: border-box;
+    inline-size: min(100%, 42rem);
+    margin-block: .5rem;
+    padding: .5rem;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+}
+#panel-quality input[type=file], #panel-quality audio { max-inline-size: 100%; }
+#panel-quality [aria-disabled=true] { opacity: .7; cursor: default; }
+#panel-quality li { margin-block: .75rem; overflow-wrap: anywhere; }
+#panel-quality li p { margin-block: .25rem; }
+#panel-quality li button + button { margin-inline-start: .4rem; }
