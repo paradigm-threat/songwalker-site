@@ -1,3 +1,6 @@
+song.masterGainDb = -7.98;
+song.peakCeilingDbtp = -1;
+
 // Harp & Strings — Gentle classical piece
 const harp = loadPreset("FluidR3_GM/Orchestral Harp")
 const strings = loadPreset("FluidR3_GM/String Ensemble 1")

@@ -1,3 +1,6 @@
+song.masterGainDb = -1.74;
+song.peakCeilingDbtp = -1;
+
 // Orchestral Sketch — Strings and brass ensemble
 const strings = loadPreset("FluidR3_GM/String Ensemble 1")
 const brass = loadPreset("FluidR3_GM/Brass Section")

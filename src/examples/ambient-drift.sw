@@ -1,3 +1,6 @@
+song.masterGainDb = -12.31;
+song.peakCeilingDbtp = -1;
+
 // Ambient Drift — Ethereal pads and textures
 const warmPad = loadPreset("Aspirin/Pad 2 (warm)")
 const newAge = loadPreset("Aspirin/Pad 1 (new age)")

@@ -1,3 +1,6 @@
+song.masterGainDb = -8.12;
+song.peakCeilingDbtp = -1;
+
 // Jazz Café — Smooth jazz combo
 const piano = loadPreset("FluidR3_GM/Electric Piano 1")
 const bass = loadPreset("FluidR3_GM/Acoustic Bass")

@@ -1,3 +1,6 @@
+song.masterGainDb = -6.75;
+song.peakCeilingDbtp = -1;
+
 // Latin Groove — Nylon guitar, flute, and percussion
 const guitar = loadPreset("FluidR3_GM/Acoustic Guitar (nylon)")
 const flute = loadPreset("FluidR3_GM/Flute")
