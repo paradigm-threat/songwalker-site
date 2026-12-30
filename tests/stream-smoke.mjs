@@ -242,6 +242,71 @@ browserSuite: try {
         console.log(`Chrome played ${title} offline with no separate sample requests.`);
         break browserSuite;
     }
+    if (process.env.SONGWALKER_QUALITY_ONLY === '1') {
+        const address = 'http://127.0.0.1:' + server.address().port + '/?qa-test#song-editor';
+        await send('Page.navigate', { url: address });
+        await until(() => evalJs('window.musicPlayAttached'), 'Audio QA fixture did not initialize');
+        await until(() => evalJs('document.querySelector("#qa-score-status").textContent.includes("pitched note events")'),
+            'Background notation report did not finish from the editor');
+        await evalJs('document.querySelector("#tab-library").focus()');
+        for (const type of ['rawKeyDown', 'keyUp']) {
+            await send('Input.dispatchKeyEvent', { type, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+        }
+        assert.equal(await evalJs('document.activeElement.id'), 'tab-quality');
+        assert.equal(await evalJs('document.querySelector("#panel-quality").hidden'), false);
+        await until(() => evalJs('document.querySelector("#qa-score-status").textContent.includes("pitched note events")'),
+            'Automatic notation report did not finish');
+        await evalJs(`document.querySelector('#qa-rules').value = JSON.stringify([{start_beat:0,end_beat:4,pitch_classes:[0]}]);
+            document.querySelector('#qa-check').click()`);
+        await until(() => evalJs('document.querySelectorAll("#qa-score-findings li").length > 0'), 'No harmony rule finding');
+        await evalJs('document.querySelector("#qa-score-findings li button:last-child").click()');
+        assert.equal(await evalJs('document.querySelector("#tab-editor").getAttribute("aria-selected")'), 'true');
+        assert.equal(await evalJs('document.activeElement.matches(".monaco-editor :is(.native-edit-context, .inputarea)")'), true);
+        await evalJs('document.querySelector("#tab-quality").click(); document.querySelector("#qa-render").click(); document.querySelector("#qa-cancel").click()');
+        assert.equal(await evalJs('document.querySelector("#qa-audio-status").textContent'), 'Audio check cancelled.');
+        assert.equal(await evalJs('document.querySelector("#qa-audio-findings").children.length'), 0);
+        await evalJs('document.querySelector("#qa-render").click()');
+        const readStatus = () => evalJs('document.querySelector("#qa-audio-status").textContent');
+        const rendered = await until(async () => {
+            const status = await readStatus();
+            return /checked|failed/.test(status) ? status : null;
+        }, 'Rendered audio check did not finish');
+        assert.match(rendered, /^Song render checked .+LUFS/);
+        const { nodes } = await send('Accessibility.getFullAXTree');
+        assert(nodes.some(node => !node.ignored && node.role?.value === 'tab' && node.name?.value.startsWith('Audio QA')));
+        assert(nodes.some(node => !node.ignored && node.name?.value === 'Local WAV'));
+        await evalJs('document.querySelector("#tab-settings").click(); document.querySelector("#export-btn").click();');
+        await until(async () => (await readStatus()).startsWith('Exported WAV checked'), 'Exported WAV had no QA report');
+        await evalJs('document.querySelector("#tab-quality").click()');
+        await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 760, deviceScaleFactor: 1, mobile: true });
+        assert.equal(await evalJs(`[...document.querySelectorAll('#panel-quality button,#qa-wav,#qa-rules')]
+            .every(el => el.getBoundingClientRect().right <= innerWidth)`), true);
+        await evalJs(`(() => {
+            const rate = 48000, frames = 2 * rate;
+            const bytes = new ArrayBuffer(44 + frames * 2);
+            const view = new DataView(bytes);
+            const txt = (at, text) => [...text].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+            txt(0,'RIFF'); txt(8,'WAVE'); txt(12,'fmt '); txt(36,'data');
+            [[4,bytes.byteLength-8],[16,16],[24,rate],[28,rate*2],[40,frames*2]].forEach(([at,n]) => view.setUint32(at,n,true));
+            [[20,1],[22,1],[32,2],[34,16]].forEach(([at,n]) => view.setUint16(at,n,true));
+            for (let i = 0; i < frames; i++) {
+                const phase = 2 * Math.PI * i / rate;
+                view.setInt16(44 + i * 2, 5900 * (Math.sin(phase * 440) + Math.sin(phase * 466.16)), true);
+            }
+            const input = document.querySelector('#qa-wav');
+            const dt = new DataTransfer();
+            dt.items.add(new File([bytes], 'two-tones.wav', {type:'audio/wav'}));
+            input.files = dt.files;
+            input.dispatchEvent(new Event('change'));
+        })()`);
+        await until(() => evalJs('document.querySelector("#qa-audio-findings").textContent.includes("Listen here")'),
+            'The local WAV did not produce a Listen here marker');
+        await evalJs('document.querySelector("#qa-audio-findings button").click()');
+        assert.equal(await evalJs('document.querySelector("#qa-preview").hidden'), false);
+        assert.deepEqual(pageErrors, []);
+        console.log('Chrome verified keyboard navigation, accessible names, cancellation, notation source links, renders, exports, and local WAV review at 360 px.');
+        break browserSuite;
+    }
     if (process.env.SONGWALKER_MASTERING_ONLY === '1') {
         const address = 'http://127.0.0.1:' + server.address().port + '/?mastering-test#song-editor';
         await send('Page.navigate', { url: address });

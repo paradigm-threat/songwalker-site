@@ -1,3 +1,4 @@
+import { mountSongQuality } from './song-quality';
 import { mountAudioVisualizer } from './audio-visualizer';
 import { mountWorkspaceWindow } from './workspace-window';
 import { factoryArchiveAssets, factoryLibrary, mountSoundBank } from './sound-bank';
@@ -960,7 +961,35 @@ async function main() {
         }
     }
 
+    const quality = mountSongQuality({
+        async prepare(snapshot, signal) {
+            const reader = chipReader(signal);
+            const chips = new Map<string, Uint8Array>();
+            const paths = new Set(snapshot.song.score.events.flatMap(event => {
+                const path = event.kind.Note?.instrument.chip?.file;
+                return path ? [path] : [];
+            }));
+            const result = await readPresets(snapshot.song, signal, openedArchive, true);
+            for (const path of paths) {
+                signal.throwIfAborted();
+                chips.set(path, await reader(path));
+            }
+            return { kind: 'render', source: snapshot.playbackSource, rate: player.sampleRate, presets: result.json, chips };
+        },
+        seek(seconds, snapshot) {
+            const tempo = snapshot.song.score.events.find(event =>
+                event.kind.SetProperty?.target === 'song.beatsPerMinute')?.kind.SetProperty?.value;
+            const bpm = Number(tempo) || 120;
+            void compileAndPlay({ mode: 'song' }, seconds * bpm / 60);
+        },
+        reveal(note, snapshot) {
+            const offset = sourceOffsets(snapshot.source);
+            workspace.revealSource({ start: offset(note.source_start), end: offset(note.source_end) });
+        },
+    });
+    editor.onDidChangeModelContent(() => quality.change(undefined));
     workspaceRevision = snapshot => {
+        quality.change(snapshot);
         refreshInstruments(snapshot?.song, snapshot?.source === snapshot?.playbackSource);
         if (workspace.isWritingTake()) return;
         voiceArchiveBtn.hidden = Boolean(openedArchive) || !snapshot?.song.score.events.some(
@@ -1566,7 +1595,10 @@ async function main() {
             const snapshot = workspace.playbackSnapshot();
             const presetsJson = await preparePresets(snapshot, request);
             player.chipReader = chipReader(request.signal);
-            if (!request.signal.aborted) await player.exportWav(snapshot.playbackSource, 'song.wav', presetsJson);
+            if (!request.signal.aborted) {
+                const wav = await player.exportWav(snapshot.playbackSource, 'song.wav', presetsJson);
+                if (!request.signal.aborted && workspace.isCurrent(snapshot)) quality.exported(snapshot, wav);
+            }
         } catch (error) {
             if (!request.signal.aborted) showStatusError(String(error));
         }
