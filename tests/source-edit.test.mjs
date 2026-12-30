@@ -380,11 +380,15 @@ test('Voice Greeting renders a held glide up and a retriggered glide down', asyn
             const block = stream.next_stereo(4096);
             for (let i = 0; i < block.length / 2; i++) pcm[start + i] = block[2 * i];
         }
-        const notes = plottedNotes(song).filter(note => note.instrument.voice_cue?.pitched);
+        const cues = plottedNotes(song).filter(note => note.instrument.voice_cue);
+        const spoken = cues.filter(note => !note.instrument.voice_cue.pitched);
+        assert.deepEqual(spoken.map(note => note.instrument.voice_cue.text), ['See you next time.']);
+        const notes = cues.filter(note => note.instrument.voice_cue.pitched);
+        assert.equal(notes.length, 8);
         const hz = note => note.state.tuning_pitch * 2 ** ((midiPitch(note.pitch) - 69) / 12);
         const measurePitch = (beat, low, high) => {
             const center = Math.round(beat * beatSeconds * rate);
-            const half = Math.round(rate * 0.028);
+            const half = Math.round(rate * 0.018);
             let bestLag = 0;
             let bestScore = -Infinity;
             for (let lag = Math.floor(rate / high); lag <= Math.ceil(rate / low); lag++) {
@@ -404,14 +408,14 @@ test('Voice Greeting renders a held glide up and a retriggered glide down', asyn
             assert.ok(bestScore > 0.7, `No stable voiced pitch at beat ${beat}`);
             return rate / bestLag;
         };
-        for (const [track, mode, direction] of [['greeting', 'hold', 1], ['signal', 'retrigger', -1]]) {
+        for (const [track, mode, direction] of [['held', 'hold', 1], ['retriggered', 'retrigger', -1]]) {
             const [from, to] = notes.filter(note => note.track === track);
             assert.equal(to.instrument.voice.overlap, mode);
             const overlap = from.time + from.gate - to.time;
-            assert.equal(overlap, 1, track + ' needs one audible beat of glide');
+            assert.ok(Math.abs(overlap - 0.33) < 1e-6, track + ' needs an audible bend between syllables');
             const begin = hz(from);
             const end = hz(to);
-            const pitches = [0.25, 0.72, 1.32].map(fraction => {
+            const pitches = [0.36, 0.78, 1.42].map(fraction => {
                 const measured = measurePitch(to.time + fraction * overlap,
                     Math.min(begin, end) * 0.96, Math.max(begin, end) * 1.04);
                 const expected = begin * (end / begin) ** Math.min(1, fraction);
