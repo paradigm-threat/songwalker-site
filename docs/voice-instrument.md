@@ -39,13 +39,11 @@ For local builds, build the matching Songwalker JS SDK with the Voice-enabled Ru
 
 ## Sampled choir vowels
 
-Choose **Twinkle, Twinkle (Vowel Choir)** to hear the sampled Ah, Oh, and Ooh
-vowels in a melody and harmony. **Frère Jacques (Talking Choir)** speaks “Are you
-sleeping?”, sings the same line with `Voice`, then starts a two-part round that
-uses all three sampled vowels. Both `.swa` archives embed the scores, sample
-presets, audio, and credits. The player uses the same sampler for playback,
-export, and seeking.
-[Twinkle score](https://www.gutenberg.org/files/42711/42711-h/images/page-39.jpg) ·
+Choose **Frère Jacques (Talking Choir)** to hear “Are you sleeping?” spoken
+and sung with `Voice`, followed by a sampled round. A low, sustained Ooh supports
+the melody. Rrr and Mmm answer at the close. The five sounds and their source
+credits are embedded in the downloadable `.swa` and listed in the
+[choir sample credits](../src/examples/choir-vowels/ATTRIBUTION.md).
 [Frère Jacques score](https://www.gutenberg.org/files/42711/42711-h/images/page-18.jpg)
 
 ```songwalker
@@ -55,7 +53,7 @@ section()
 track section() {
     track.instrument = choir;
     "Ah"^C4@4 2
-    "Ooh"^E4@4 4
+    "Ooh"^C3@4 4
 }
 ```
 

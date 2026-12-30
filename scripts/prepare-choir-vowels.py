@@ -14,7 +14,13 @@ ROOT_HZ = 440 * 2 ** (-9 / 12)
 FRAMES = 38_400
 CROSSFADE = 2_400
 SINGERS = ("f2", "f3", "m4")
-VOWELS = {"ah": "a", "oh": "o", "ooh": "u"}
+VOWELS = {"ah": "a", "oh": "o"}
+# Filename, start seconds, loop frames, crossfade frames, equal-tempered root.
+OPEN_SOUNDS = {
+    "ooh": ("oo-110.mp3", 1.25, 33_600, 2_000, 45),
+    "rrr": ("rolled-r.mp3", 1.34, 21_600, 1_200, 46),
+    "mmm": ("hum.mp3", 0.21, 4_320, 360, 60),
+}
 
 
 def read_pcm(path):
@@ -35,12 +41,13 @@ def correlation(data, start, lag):
     return dot / max(1, math.sqrt(power))
 
 
-def stable_pitch(data, start):
-    # The selected VocalSet tokens are sustained near C4.
-    scores = {lag: correlation(data, start, lag) for lag in range(84, 102)}
-    lag = max(range(85, 101), key=scores.__getitem__)
+def stable_pitch(data, start, target=ROOT_HZ, minimum=0.8):
+    period = RATE / target
+    low, high = (85, 100) if target == ROOT_HZ else (int(period * 0.91), math.ceil(period * 1.09))
+    scores = {lag: correlation(data, start, lag) for lag in range(low - 1, high + 2)}
+    lag = max(range(low, high + 1), key=scores.__getitem__)
     left, middle, right = (scores[lag - 1], scores[lag], scores[lag + 1])
-    if middle < 0.8 or middle <= left or middle <= right:
+    if middle < minimum or middle <= left or middle <= right:
         return None
     return RATE / (lag + 0.5 * (left - right) / (left - 2 * middle + right))
 
@@ -103,12 +110,61 @@ def save_mix(layers, path):
         stream.writeframes(pcm.tobytes())
 
 
+def open_loop(data, label, seconds, frames, fade, root):
+    target = 440 * 2 ** ((root - 69) / 12)
+    start = round(seconds * RATE)
+    measurements = [
+        hz for offset in range(start, start + frames, max(1_800, frames // 8))
+        if (hz := stable_pitch(data, offset, target, minimum=0.68)) is not None
+    ]
+    if not measurements:
+        raise ValueError(f"{label}: cannot find the source pitch")
+    pitch = statistics.median(measurements)
+    ratio = target / pitch
+    length = math.ceil((frames + fade) * ratio) + 2
+    segment = data[start:start + length]
+    if len(segment) != length:
+        raise ValueError(f"{label}: audio is too short to loop")
+    mean = statistics.mean(segment)
+
+    def resample(frame):
+        position = frame * ratio
+        index = int(position)
+        fraction = position - index
+        return (segment[index] * (1 - fraction) + segment[index + 1] * fraction) - mean
+
+    result = [resample(frame) for frame in range(frames)]
+    for frame in range(fade):
+        weight = (1 - math.cos(math.pi * frame / (fade - 1))) / 2
+        result[frame] = resample(frames + frame) * (1 - weight) + result[frame] * weight
+
+    # Write a short continuation for the release and match the interpolated seam.
+    peak = max(map(abs, result))
+    if peak <= 64:
+        raise ValueError(f"{label}: loop is too quiet")
+    continuation = 24_000
+    pcm = array.array("h", (
+        round(0.58 * result[i % frames] * min(1, (frames + continuation - 1 - i) / fade) * 32767 / peak)
+        for i in range(frames + continuation)
+    ))
+    if sys.byteorder != "little":
+        pcm.byteswap()
+    print(f"{label}: {pitch:.2f} Hz -> {target:.2f} Hz")
+    return pcm
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="Directory of the credited VocalSet WAVs")
     parser.add_argument("output", type=Path)
+    parser.add_argument("--open-phonemes", type=Path, required=True, help="Directory of the credited public previews")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
+    for label, (filename, seconds, frames, fade, root) in OPEN_SOUNDS.items():
+        pcm = open_loop(read_pcm(args.open_phonemes / filename), label, seconds, frames, fade, root)
+        with wave.open(str(args.output / f"{label}.wav"), "wb") as stream:
+            stream.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
+            stream.writeframes(pcm.tobytes())
     for label, vowel in VOWELS.items():
         layers = []
         for singer, cents in zip(SINGERS, (-2, 0, 2), strict=True):
