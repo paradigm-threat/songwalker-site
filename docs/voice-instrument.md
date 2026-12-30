@@ -36,3 +36,31 @@ Custom voice libraries are planned for authors who need exact playback across re
 A receiver needs a Voice-enabled engine to render voice scores. Audio-stream receivers can play the host's rendered audio.
 
 For local builds, build the matching Songwalker JS SDK with the Voice-enabled Rust WebAssembly bundle, then point `SONGWALKER_JS_DIST` at that SDK's `dist` directory. Include the runtime's CMU dictionary notice with published builds.
+
+## Sampled choir vowels
+
+Choose **Twinkle, Twinkle (Vowel Choir)** to hear the sampled Ah, Oh, and Ooh
+vowels in a melody and harmony. **Frère Jacques (Talking Choir)** speaks “Are you
+sleeping?”, sings the same line with `Voice`, then starts a two-part round that
+uses all three sampled vowels. Both `.swa` archives embed the scores, sample
+presets, audio, and credits. The player uses the same sampler for playback,
+export, and seeking.
+[Twinkle score](https://www.gutenberg.org/files/42711/42711-h/images/page-39.jpg) ·
+[Frère Jacques score](https://www.gutenberg.org/files/42711/42711-h/images/page-18.jpg)
+
+```songwalker
+const choir = Choir({ah: "Vowels/Ah", oh: "Vowels/Oh", ooh: "Vowels/Ooh", oo: "Vowels/Ooh"});
+section()
+
+track section() {
+    track.instrument = choir;
+    "Ah"^C4@4 2
+    "Ooh"^E4@4 4
+}
+```
+
+Register the sample library with `library()` before using its presets. Each typed
+vowel chooses a preset at the start of that note and keeps it through release.
+Vowel labels are case insensitive. Several labels can point to the same preset.
+Plain notes and bracketed chords use the `ah` preset. For mixed vowels in a chord,
+put the quoted notes at the same beat. Edit the quoted cues in Code.

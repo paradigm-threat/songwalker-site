@@ -1,4 +1,4 @@
-import { beatText, displayBeat, displayNoteName, midiPitch, pitchName, type PlottedNote } from './song-edit';
+import { beatText, displayBeat, displayNoteName, midiPitch, pitchName, quotedCue, type PlottedNote } from './song-edit';
 import { trackerPitch, trackerTranspose, type TrackerProfile } from './tracker-keys';
 import type { TimedNote } from './song-recording-edit';
 import { impliedTrackerGates } from './tracker-edit';
@@ -495,7 +495,7 @@ export function mountTrackerGrid(host: Host) {
 
     function copy() {
         const notes = activeNotes();
-        if (notes.some(note => note.instrument.voice_cue)) {
+        if (notes.some(note => quotedCue(note))) {
             pasted = undefined;
             host.notice('Copy quoted voice cues in Code.');
             return;

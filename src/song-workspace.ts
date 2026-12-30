@@ -19,7 +19,7 @@ import { instrumentKey, trackerAlias, trackerCallAt, trackerColumns, type Tracke
 import { recordedTrackNames, recordNotes, validateOverdub, type RecordingTarget, type TimedNote } from './song-recording-edit';
 import {
     addNote, applyEdits, beatText, codeLocationAt, displayBeat, displayNoteName, insertPhrase, makeUnique, midiPitch, movePlacement, noteEdit,
-    pitchName, pitchSpan, plottedNotes, removeNote, rootPlacement, sourceOffsets, tracksOf, tuningForSamplePreview,
+    pitchName, pitchSpan, plottedNotes, quotedCue, removeNote, rootPlacement, sourceOffsets, tracksOf, tuningForSamplePreview,
     type CodeLocation, type Edit, type Inspection, type Placement, type PlottedNote, type VoiceConfig,
 } from './song-edit';
 
@@ -550,7 +550,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         renderControls();
         if (!editAllowed()) return;
         try {
-            const [start, end] = note.instrument.voice_cue || note.origin.generated && jump
+            const [start, end] = quotedCue(note) || note.origin.generated && jump
                 ? [offset(note.source_start), offset(note.source_end)]
                 : pitchSpan(source, offset, note);
             if (jump && narrow()) { narrowCode = true; showCode(); }
@@ -569,7 +569,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         const clip = placement === undefined ? undefined : song?.placements[placement];
         const showCell = view.value === 'tracker' && Boolean(trackerLayout?.columns.length);
         const focused = document.activeElement;
-        noteTools.hidden = !note || note.origin.generated || Boolean(note.instrument.voice_cue);
+        noteTools.hidden = !note || note.origin.generated || Boolean(quotedCue(note));
         noteTools.disabled = !canEdit || noteTools.hidden;
         reference.disabled = !note || !canEdit;
         noteActions.hidden = !note;
@@ -726,7 +726,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         el.style.width = Math.max(24, (Math.min(end, note.time + note.gate) - Math.max(start, note.time)) * beatWidth) + 'px';
         el.onpointerdown = event => {
             suppressClick = false;
-            if (event.button !== 0 || !event.isPrimary || note.origin.generated || note.instrument.voice_cue || !snapshot || !editAllowed()) return;
+            if (event.button !== 0 || !event.isPrimary || note.origin.generated || quotedCue(note) || !snapshot || !editAllowed()) return;
             clearDrag();
             try {
                 el.setPointerCapture(event.pointerId);
@@ -781,7 +781,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         const visual = view.value;
         const displayed = activeNotes().filter(note =>
             note.time < end && note.time + Math.max(note.gate, .01) > start &&
-            (visual !== 'piano' || note.instrument.voice_cue?.pitched !== false));
+            (visual !== 'piano' || quotedCue(note)?.pitched !== false));
         if (followPitch && displayed.length && !displayed.some(note => {
             const midi = midiPitch(note.pitch);
             return midi <= topPitch && midi > topPitch - pitchesPerPage;
@@ -1093,7 +1093,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
 
     function editTrackerNotes(items: PlottedNote[], change: 'delete' | number | { velocity: number }) {
         if (!items.length) return;
-        const voiceCue = items.find(note => note.instrument.voice_cue);
+        const voiceCue = items.find(note => quotedCue(note));
         if (voiceCue) {
             selectNote(voiceCue, true);
             say('Edit quoted voice cues in Code.');
@@ -1130,7 +1130,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         const note = notes.find(item => item.index === index);
         if (!note) return;
         event.preventDefault();
-        if (note.instrument.voice_cue || note.origin.generated || event.key === 'F2') { selectNote(note, true); return; }
+        if (quotedCue(note) || note.origin.generated || event.key === 'F2') { selectNote(note, true); return; }
         if (event.key === 'Delete') { editTrackerNotes([note], 'delete'); return; }
         const vertical = event.key === 'ArrowUp' || event.key === 'ArrowDown';
         const direction = event.key === 'ArrowUp' || event.key === 'ArrowRight' ? 1 : -1;

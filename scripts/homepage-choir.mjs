@@ -175,6 +175,55 @@ const retroVoices = [
         + 0.04 * noise * Math.exp(-t * 170)],
 ];
 
+function vowelChoirAssets() {
+    const directory = 'songwalker-vowels';
+    const files = new URL('../src/examples/choir-vowels/', import.meta.url);
+    const attribution = readFileSync(new URL('ATTRIBUTION.md', files), 'utf8');
+    const entries = [];
+    const assets = new Map();
+    const integrity = {};
+    for (const name of ['Ah', 'Oh', 'Ooh']) {
+        const key = name.toLowerCase();
+        const path = key + '.wav';
+        const wav = readFileSync(new URL(path, files));
+        integrity[path] = digest(wav);
+        assets.set(directory + '/' + path, ['audio/wav', wav]);
+
+        const presetPath = key + '.json';
+        const preset = json({
+            format: 'songwalker-preset', version: 1, name, category: 'sampler', tags: ['choir', 'voice'],
+            metadata: {
+                license: 'CC-BY-4.0',
+                source: 'https://zenodo.org/records/1193957',
+                author: 'Julia Wilkins, Prem Seetharaman, Alison Wahl, and Bryan Pardo',
+                description: attribution,
+            },
+            fallback: { waveform: 'sine', gain: 0.06, attack: 0.6, release: 1.6 },
+            node: { type: 'sampler', config: {
+                defaultEnvelope: { attack: 0.16, decay: 0.55, sustain: 0.78, release: 0.7 },
+                zones: [{
+                    pitch: { rootNote: 60, fineTuneCents: 0 },
+                    sampleRate: 24_000,
+                    loop: { start: 0, end: 38_400 },
+                    audio: { type: 'external', path, codec: 'wav', sha256: integrity[path] },
+                }],
+            }},
+        });
+        integrity[presetPath] = digest(preset);
+        assets.set(directory + '/' + presetPath, ['application/json', preset]);
+        entries.push({ type: 'preset', name, path: presetPath, category: 'sampler', tags: ['choir', 'voice'] });
+    }
+    const index = json({ format: 'songwalker-index', version: 1, name: 'Typed Vowel Choir', entries, integrity });
+    assets.set(directory + '/index.json', ['application/json', index]);
+    const indexDigest = digest(index);
+    for (const name of ['vowel-choir', 'talking-choir']) {
+        const source = readFileSync(new URL(`../src/examples/${name}.sw`, import.meta.url), 'utf8')
+            .replace('@VOWEL_INDEX_SHA256@', indexDigest);
+        assets.set(`songs/${name}.sw`, ['text/plain; charset=utf-8', Buffer.from(source)]);
+    }
+    return assets;
+}
+
 export function homepageExamples() {
     const choir = homepageChoir();
     const drums = proceduralDrums('songwalker-drums', 'Workshop Kit', 'Workshop drums', workshopVoices);
@@ -188,7 +237,7 @@ export function homepageExamples() {
     const source = readFileSync(new URL('../src/examples/first-groove.sw', import.meta.url), 'utf8')
         .replace('@DRUM_INDEX_SHA256@', drums.digest);
     const assets = new Map([
-        ...choir.assets, ...drums.assets, ...rhythm.assets, ...electro.assets, ...retro.assets,
+        ...choir.assets, ...vowelChoirAssets(), ...drums.assets, ...rhythm.assets, ...electro.assets, ...retro.assets,
         ['songs/first-groove.sw', ['text/plain; charset=utf-8', Buffer.from(source)]],
         ['songs/synth-waves.sw', ['text/plain; charset=utf-8', Buffer.from(synthWaves)]],
         ['songs/chiptune-march.sw', ['text/plain; charset=utf-8', Buffer.from(chiptune)]],

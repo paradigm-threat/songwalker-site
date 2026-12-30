@@ -1,5 +1,5 @@
 import {
-    beatText, midiPitch, plottedNotes, sourceOffsets, tracksOf,
+    beatText, midiPitch, plottedNotes, quotedCue, sourceOffsets, tracksOf,
     type Duration, type Edit, type Inspection, type PlottedNote, type SourceTiming, type Statement,
 } from './song-edit.ts';
 import { noteToken, unshiftNotes, type TimedNote } from './song-recording-edit.ts';
@@ -188,7 +188,7 @@ export function planMidiChord(source: string, song: Inspection, target: MidiDest
         });
     }
     const occupied = plottedNotes(song).filter(note => atDestination(note, target, song));
-    if (occupied.some(note => note.origin.generated || note.instrument.voice_cue)) {
+    if (occupied.some(note => note.origin.generated || quotedCue(note))) {
         throw Error('Select a chord with editable note source.');
     }
     if (occupied.length) {

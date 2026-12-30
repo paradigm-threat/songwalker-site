@@ -53,6 +53,16 @@ Every built-in example opens as one compressed `.swa` containing source and the 
 
 First Groove uses the original Workshop kick, snare, and closed hi-hat. The Rhythm Kit adds a ride cymbal and is used by Rock Beat, Jazz Café, Funk Slap, Latin Groove, and Modern Groove. Synth Waves uses the Electro Kit with its own sub kick, clap, and closed and open hi-hats. At 82 BPM, Synth Waves calls one chord function with `^C4`, `^F4`, and `^G4`. Its lead and chord tracks each have their own delay and room reverb, while the drums and bass stay dry. Additive Keys also uses both effects, and Piano Ballad is an example of room reverb on its own. Each song maps its own hit names to stable kit voice IDs. Evening Choir uses a phase-aligned sample loop and a layered synth at 432 Hz.
 
+### Choosing music for examples
+
+Prefer a recognizable public-domain tune for new and refreshed musical examples
+when it demonstrates the feature clearly. Cite the arranger or edition, year,
+and score link in the `.sw` source. Use a clearly identified public-domain score
+published at least 95 years ago and render it with Songwalker. Use an original
+piece when the feature needs a musical structure the available tunes do not
+provide. Check that a demo plays every sample or articulation it advertises,
+and keep the required assets and their credits in the offline archive.
+
 Build the full library with `SONGWALKER_EXAMPLE_CATALOG` pointing to an authorized Songwalker Library checkout with sample files materialized. Set `SONGWALKER_MODERN_CATALOG` if that bank lives in a different checkout. A development build without the catalogs offers the self-contained examples it can build. During joint Core and SDK development, `SONGWALKER_JS_DIST` can point at the SDK’s local `dist` directory. Release builds use the locked GitLab SDK.
 
 Run `SONGWALKER_TEST_PACKAGED_CATALOG=1 npm run test:browser` against the full bundle. This blocks separate preset and sample requests, checks the one-download flow, then disconnects the browser before Play. Set `VITE_SITE_VARIANT=snesology` for both the SNESology build and test.

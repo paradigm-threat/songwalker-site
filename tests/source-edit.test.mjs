@@ -665,6 +665,103 @@ test('First Groove uses explicit nested sibling parts and preserves each part on
     assert.ok(plottedNotes(song).every(note => !note.origin.generated));
 });
 
+function exampleSampleLoader() {
+    const loader = new PresetLoader('https://songwalker.test');
+    loader.setAudioContext({
+        async decodeAudioData(input) {
+            const wav = new DataView(input);
+            const channel = new Float32Array(wav.getUint32(40, true) / 2);
+            for (let i = 0; i < channel.length; i++) channel[i] = wav.getInt16(44 + i * 2, true) / 32768;
+            return { sampleRate: wav.getUint32(24, true), length: channel.length, numberOfChannels: 1,
+                getChannelData: () => channel };
+        },
+    });
+    return loader;
+}
+
+test('the offline choir archive preserves vowels in the score and on a late-joining receiver', async t => {
+    const examples = homepageExamples();
+    await homepageExamplesPlugin(examples, fileURLToPath(new URL('.', engine)), false, ['vowel-choir']);
+    const bytes = examples.assets.get('songs/vowel-choir.swa')[1];
+    const original = openSongArchive(bytes);
+    t.after(() => original.free());
+    assert.ok(bytes.length < 5_000_000);
+    assert.ok(original.manifest.files.every(file => 'embedded' in file.storage));
+    for (const vowel of ['ah', 'oh', 'ooh']) {
+        const data = original.embeddedFile('songwalker-vowels/' + vowel + '.wav');
+        const wav = new DataView(data.buffer, data.byteOffset, data.byteLength);
+        // The sample after the held loop matches its first sample, so pitch
+        // interpolation at the loop seam sees the same waveform as the tail.
+        assert.equal(wav.getInt16(44, true), wav.getInt16(44 + 38400 * 2, true));
+    }
+    const archive = openSongArchive(original.save(original.source()));
+    t.after(() => archive.free());
+    const doc = new SongDocument(archive.playbackSource());
+    t.after(() => doc.free());
+    const notes = plottedNotes(doc.inspection());
+    assert.equal(displayNoteName(notes[0]), 'Ah · C4');
+    assert.deepEqual(doc.inspection().required_presets, ['Vowels/Ah', 'Vowels/Oh', 'Vowels/Ooh']);
+    const fetch = t.mock.method(globalThis, 'fetch', () => { throw Error('A choir archive sample was fetched'); });
+    const pack = doc.package_bytes();
+    const prep = new SongPresetPreparation(exampleSampleLoader());
+    const prepared = await prep.preparePackage(pack, { ...archive.assetOptions(), fallback: 'error' });
+    assert.deepEqual(prepared.substitutions, []);
+    const host = doc.stream(24000, prepared.json);
+    const receiver = SongStream.from_package(pack, 24000, prepared.json);
+    t.after(() => { host.free(); receiver.free(); });
+
+    const target = 60000;
+    while (host.position < target) host.next_stereo(Math.min(4096, target - host.position));
+    receiver.seek(target);
+    const playing = host.next_stereo(1024);
+    assert.ok(playing.some(sample => Math.abs(sample) > 0.02));
+    assert.deepEqual(receiver.next_stereo(1024), playing);
+    assert.equal(fetch.mock.calls.length, 0);
+});
+
+test('Talking Choir speaks, sings, and renders all three embedded vowels in the round', async t => {
+    const examples = homepageExamples();
+    await homepageExamplesPlugin(examples, fileURLToPath(new URL('.', engine)), false, ['talking-choir']);
+    const bytes = examples.assets.get('songs/talking-choir.swa')[1];
+    const archive = openSongArchive(bytes);
+    t.after(() => archive.free());
+    assert.ok(archive.manifest.files.every(file => 'embedded' in file.storage));
+    assert.deepEqual(archive.manifest.files.filter(file => file.path.endsWith('.wav')).map(file => file.path).sort(), [
+        'songwalker-vowels/ah.wav', 'songwalker-vowels/oh.wav', 'songwalker-vowels/ooh.wav',
+    ]);
+
+    const doc = new SongDocument(archive.playbackSource());
+    t.after(() => doc.free());
+    const song = doc.inspection();
+    const notes = plottedNotes(song);
+    const announced = notes.filter(note => note.instrument.voice_cue);
+    assert.deepEqual(announced.map(note => note.instrument.voice_cue.text), [
+        'Are you sleeping?', 'Are', 'you', 'sleep-', 'ing',
+    ]);
+    assert.deepEqual(announced.map(note => note.instrument.voice_cue.pitched), [false, true, true, true, true]);
+    assert.deepEqual(announced.slice(1).map(note => note.pitch), ['C4', 'D4', 'E4', 'C4']);
+
+    const choir = notes.filter(note => note.origin.choir_vowel);
+    const starts = choir.filter(note => note.time === 8 || note.time === 16);
+    assert.deepEqual(starts.map(note => note.origin.choir_vowel).sort(), ['Ah', 'Ah', 'Oh']);
+    assert.deepEqual([...new Set(choir.map(note => note.instrument.preset_ref))].sort(), [
+        'Vowels/Ah', 'Vowels/Oh', 'Vowels/Ooh',
+    ]);
+
+    const fetch = t.mock.method(globalThis, 'fetch', () => { throw Error('External choir sample fetch'); });
+    const prepared = await new SongPresetPreparation(exampleSampleLoader()).preparePackage(doc.package_bytes(),
+        { ...archive.assetOptions(), fallback: 'error' });
+    assert.deepEqual(prepared.substitutions, []);
+    const stream = doc.stream(12000, prepared.json);
+    t.after(() => stream.free());
+    for (const beat of [0.5, 3.5, 8.5, 16.5, 24.25]) {
+        stream.seek(Math.round(beat * 60 / 88 * 12000));
+        const peak = stream.next_stereo(1024).reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+        assert.ok(peak > 0.01 && peak < 1, `Beat ${beat} must produce clean audio`);
+    }
+    assert.equal(fetch.mock.calls.length, 0);
+});
+
 test('First Groove prepares its pinned original drums and each lead, bass, and percussion part sounds', async t => {
     const examples = homepageExamples();
     const { source, assets } = examples;
@@ -685,17 +782,7 @@ test('First Groove prepares its pinned original drums and each lead, bass, and p
     const reopened = openSongArchive(archive.save(source));
     t.after(() => reopened.free());
     const fetch = t.mock.method(globalThis, 'fetch', () => { throw Error('The archive must resolve all drum assets internally'); });
-    const loader = new PresetLoader('https://songwalker.test');
-    loader.setAudioContext({
-        async decodeAudioData(input) {
-            const wav = new DataView(input);
-            const channel = new Float32Array(wav.getUint32(40, true) / 2);
-            for (let i = 0; i < channel.length; i++) channel[i] = wav.getInt16(44 + i * 2, true) / 32768;
-            return { sampleRate: wav.getUint32(24, true), length: channel.length, numberOfChannels: 1,
-                getChannelData: () => channel };
-        },
-    });
-    const app = new SongPresetPreparation(loader);
+    const app = new SongPresetPreparation(exampleSampleLoader());
     const doc = new SongDocument(reopened.playbackSource());
     t.after(() => doc.free());
     const ready = await app.preparePackage(doc.package_bytes(), { ...reopened.assetOptions(), fallback: 'error' });
