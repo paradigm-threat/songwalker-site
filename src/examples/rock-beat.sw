@@ -1,7 +1,7 @@
 song.masterGainDb = 9.64;
 song.peakCeilingDbtp = -1;
 
-// Rock Beat — four bars at 60 BPM, with sampled drums up front.
+// Rock Beat — four bars at 88 BPM, with sampled drums up front.
 library("Rhythm", "./songwalker-rhythm/v1/index.json", "abd7259e213cccb91aa8619312de687db4b650286a9d6bbb7f034ef75b518a73");
 const drums = loadPreset("Rhythm/Rhythm Kit");
 drums.noteNames = {
@@ -23,7 +23,7 @@ const rhythm = Oscillator({
     lowpass: 2300
 });
 
-song.beatsPerMinute = 60;
+song.beatsPerMinute = 88;
 song.roomMix = 0.035;
 
 backbeat();

@@ -1295,11 +1295,11 @@ test('the example build rejects a missing drum sample instead of shipping a link
     );
 });
 
-test('Rock Beat holds a steady sampled 4/4 backbeat at 60 BPM', async () => {
+test('Rock Beat holds a steady sampled 4/4 backbeat at 88 BPM', async () => {
     const source = await readFile(new URL('../src/examples/rock-beat.sw', import.meta.url), 'utf8');
     const { score } = inspect_song(source);
     const tempo = score.events.find(event => event.kind.SetProperty?.target === 'song.beatsPerMinute');
-    assert.equal(tempo?.kind.SetProperty.value, '60');
+    assert.equal(tempo?.kind.SetProperty.value, '88');
     assert.equal(score.total_beats, 16);
     const hits = score.events.filter(event => event.kind.Note?.instrument.preset_ref === 'Rhythm/Rhythm Kit');
     const times = pitch => hits.filter(event => event.kind.Note.pitch === pitch).map(event => event.time);
@@ -1408,3 +1408,4 @@ test('MIDI Edit cursor advancement uses its own grid and can append beyond a roo
     validateMidiChord(song, after, target, chord);
     assert.deepEqual(plottedNotes(after).map(note => [note.pitch, note.time, note.gate]), [['C4', 0, 1], ['D4', .5, .25]]);
 });
+
