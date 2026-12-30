@@ -14,7 +14,8 @@ type Host = {
     select: (note: PlottedNote, goToSource: boolean) => void;
     focusCall: (placement: number | undefined) => void;
     toggleKit: (group: string) => void;
-    insert: (lane: Lane, notes: TimedNote[]) => boolean;
+    insert: (lane: Lane, notes: TimedNote[], midiStep?: boolean) => boolean;
+    replace: (lane: Lane, notes: TimedNote[], previous: PlottedNote[]) => boolean;
     edit: (notes: PlottedNote[], change: 'delete' | number | { velocity: number }) => void;
     history: (redo: boolean) => void;
     notice: (message: string) => void;
@@ -36,6 +37,7 @@ export function mountTrackerGrid(host: Host) {
     const picker = document.querySelector<HTMLSelectElement>('#tracker-cell-note')!;
     const detailText = document.getElementById('tracker-cell-context')!;
     let draft: { cell: Cell; beat: number; notes: Map<number, TimedNote>; held: Set<string> } | undefined;
+    let replacement: { lane: string; beats: number[]; index: number } | undefined;
     let current: Cell = { row: 0, column: 0 };
     let anchor: Cell | undefined;
     let recording = false;
@@ -493,6 +495,11 @@ export function mountTrackerGrid(host: Host) {
 
     function copy() {
         const notes = activeNotes();
+        if (notes.some(note => note.instrument.voice_cue)) {
+            pasted = undefined;
+            host.notice('Copy quoted voice cues in Code.');
+            return;
+        }
         const first = Math.min(...notes.map(note => note.time));
         pasted = { laneCount: new Set(notes.map(note => rendered.lookup(note))).size, notes: notes.map(note => ({
             beat: note.time - first, pitch: midiPitch(note.pitch), velocity: note.velocity, length: note.gate, alias: note.origin.alias,
@@ -545,22 +552,43 @@ export function mountTrackerGrid(host: Host) {
         event.stopPropagation();
     };
 
-    function chordInput(key: string, pitch: number, velocity: number, on: boolean): boolean {
-        if (!entered() || recording || !table.contains(document.activeElement)) return false;
+    function chordInput(key: string, pitch: number, velocity: number, on: boolean, mode?: 'step' | 'replace'): boolean {
+        if (recording || (!mode && (!entered() || !table.contains(document.activeElement)))) return false;
+        if (mode === 'replace' && !replacement) return true;
         if (on) {
-            const beat = rows.beatAt(current.row);
-            const lane = laneAt(current.column);
+            const column = mode === 'replace' ? lanes.findIndex(lane => lane.key === replacement!.lane) : current.column;
+            const replaceBeat = mode === 'replace' ? replacement!.beats[replacement!.index] : undefined;
+            const beat = replaceBeat ?? rows.beatAt(current.row);
+            const lane = laneAt(column);
             if (!Number.isFinite(beat) || !lane) return false;
             if (key.startsWith('key:')) pitch = lane.voice ?? pitch;
             if (!trackerVoiceMatches(lane, pitch)) return true;
-            draft ??= { cell: { ...current }, beat, notes: new Map(), held: new Set() };
+            draft ??= { cell: { row: rowAtBeat(beat), column }, beat, notes: new Map(), held: new Set() };
             draft.held.add(key);
             draft.notes.set(pitch, { beat, pitch, velocity, length: 1 / Number(resolution.value) });
         } else if (draft?.held.delete(key) && !draft.held.size) {
             const chord = draft;
             draft = undefined;
             const lane = laneAt(chord.cell.column);
-            if (lane && host.insert(lane, [...chord.notes.values()])) {
+            if (lane && mode === 'replace' && replacement) {
+                const previous = notesAt(chord.cell).filter(note => beatText(note.time) === beatText(chord.beat));
+                if (!previous.length) {
+                    resetMidi();
+                    host.notice('The selected note changed. Select the positions again.');
+                    return true;
+                }
+                const length = previous[0].gate;
+                if (host.replace(lane, [...chord.notes.values()].map(note => ({ ...note, length })), previous)) {
+                    const next = replacement.beats[++replacement.index];
+                    if (next === undefined) {
+                        replacement = undefined;
+                        host.notice('All selected positions replaced.');
+                    } else {
+                        move(rowAtBeat(next), chord.cell.column);
+                        host.notice('Next replacement at beat ' + displayBeat(next + 1) + '.');
+                    }
+                }
+            } else if (lane && host.insert(lane, [...chord.notes.values()], mode === 'step')) {
                 move(current.row + (step.valueAsNumber || 0), current.column);
             }
         }
@@ -598,6 +626,27 @@ export function mountTrackerGrid(host: Host) {
         }
     }
 
-    return { draw, playhead, codeCursor, preview, jump, keyPitch, chordInput, setRecording: (value: boolean) => { recording = value; draft = undefined; },
-        activeLane: () => laneAt(current.column) };
+    function resetMidi() {
+        draft = undefined;
+        replacement = undefined;
+    }
+
+    function armReplacement() {
+        resetMidi();
+        const selected = activeNotes();
+        const lane = laneAt(current.column);
+        if (!lane || !selected.length || selected.some(note => rendered.lookup(note) !== lane.key)) {
+            host.notice('Select notes in one Tracker column before arming Replace.');
+            return;
+        }
+        const beats = [...new Set(selected.map(note => note.time))].sort((a, b) => a - b);
+        replacement = { lane: lane.key, beats, index: 0 };
+        move(rowAtBeat(beats[0]), current.column);
+        host.notice('Replace armed for ' + beats.length + ' selected positions.');
+    }
+
+    return { draw, playhead, codeCursor, preview, jump, keyPitch, chordInput, resetMidi, armReplacement, setRecording: (value: boolean) => { recording = value; draft = undefined; },
+        activeLane: () => laneAt(current.column),
+        currentBeat: () => rows.beatAt(current.row),
+        currentNote: () => notesAt(current)[0] };
 }

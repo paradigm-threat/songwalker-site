@@ -10,7 +10,7 @@ interface ImportMeta {
 }
 
 declare const __SW_DEFAULT_EXAMPLE__: string;
-declare const __SW_EXAMPLE_REVISION__: string;
+declare const __SW_EXAMPLE_PATHS__: Readonly<Record<string, string | undefined>>;
 
 
 declare const __SW_SOUND_BANK__: import('./sound-bank').SoundBank | null;

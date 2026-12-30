@@ -1,7 +1,7 @@
 import type { KitAlias, KitBinding, SampleLibrary } from 'songwalker-js';
 
 export type Span = { span_start: number; span_end: number };
-export type Track = Span & { name: string; params: string[]; body: Statement[] };
+export type Track = Span & { name: string; params: string[]; body_start?: number; defaults?: Array<[string, Expression]>; body: Statement[] };
 export type Expression = {
     Identifier?: string; StringLit?: string; Number?: number;
     FunctionCall?: { function: string; args: Expression[] };
@@ -10,10 +10,12 @@ export type Expression = {
 };
 export type Duration = { Beats?: number; Inverse?: number; Fraction?: [number, number]; Dots?: number };
 export type Call = Span & {
-    name: string; args: Expression[]; step?: Duration; play_duration?: Duration;
+    name: string; args: Expression[]; step?: Duration; play_duration?: Duration; transpose_end?: number;
 };
 export type Declaration = Span & { name: string; value: Expression };
 export type Statement = {
+    Root?: Statement;
+    SpokenOrSung?: Span & { step_duration?: Duration };
     TrackDef?: Track;
     TrackCall?: Call;
     NoteEvent?: Span & { step_duration?: Duration };
@@ -24,44 +26,95 @@ export type Statement = {
     ForLoop?: Span & { body: Statement[] };
 };
 export type Assignment = Span & { target: string; value: Expression };
+export type VoiceConfig = {
+    preset: 'soft' | 'bright' | 'robot';
+    overlap: 'polyphonic' | 'hold' | 'retrigger';
+    release: 'natural' | 'gate';
+    gain: number;
+    formant_scale: number;
+    breath: number;
+};
+export type ChipConfig = {
+    file: string;
+    mode?: string;
+    track?: number;
+    mute?: string[];
+    sample?: string;
+    overlap?: string;
+    release?: string;
+    enhance?: Record<string, unknown>;
+};
 export type Instrument = {
+    chip?: ChipConfig;
+    voice?: VoiceConfig;
+    voice_cue?: { text: string; pitched: boolean; call: number };
     waveform: string;
     preset_ref?: string;
     partials?: number[]; brightness?: number; lowpass?: number; highpass?: number;
+    cutoff?: number; resonance?: number;
+    cutoff_envelope?: { attack: number; decay: number; sustain: number; release: number; depth: number };
     tremolo_rate?: number; tremolo_depth?: number;
     vibrato_depth?: number; filter_motion?: number;
     attack?: number; decay?: number; sustain?: number; release?: number; detune?: number; mixer?: number;
 };
 export type Note = {
     pitch: string; gate: number; velocity: number; source_start: number; source_end: number; instrument: Instrument;
+    state?: { tuning_pitch: number; beats_per_minute: number; gain: number; effect_route?: number };
+};
+export type EffectNode = {
+    Compressor?: unknown;
+    Delay?: { seconds: number; feedback: number; mix: number };
+    Reverb?: { room_size: number; damping: number; mix: number };
 };
 export type Origin = {
     placement?: number; instrument?: number; chord_member?: number; member_span?: [number, number];
     alias?: string; step?: number; generated: boolean;
+    written_pitch?: string; pitch_shift?: number; track_shift?: number; pitch_target?: string;
 };
 export type Placement = {
     track: string; source_start: number; source_end: number; beat: number; end_beat: number;
-    parent?: number; generated: boolean;
+    parent?: number; generated: boolean; pitch_shift?: number;
+};
+export type SourceTiming = Span & {
+    placement?: number; beat: number; end: number; tempo: number; tuning: number; instrument?: number; generated: boolean;
 };
 export type Inspection = {
+    source_timing?: SourceTiming[];
     program: { statements: Statement[] };
-    explicit_timing?: boolean;
     kit_bindings?: KitBinding[];
-    score: { events: Array<{ time: number; kind: { Note?: Note; SetProperty?: { target: string; value: string } }; track_name?: string }>; total_beats: number };
+    score: { events: Array<{ time: number; kind: { Note?: Note; SetProperty?: { target: string; value: string };
+        EffectRoute?: { id: number; effects: EffectNode[] }; SongWrite?: { property: string; value: number } }; track_name?: string }>; total_beats: number };
     cursor_beat: number;
     required_presets: string[];
     libraries?: SampleLibrary[];
     origins: Origin[];
     placements: Placement[];
-    instruments: Array<{ key: string; name: string; hits?: Record<string, KitAlias> }>;
+    instruments: Array<{ key: string; name: string; config?: Instrument; hits?: Record<string, KitAlias> }>;
 };
 export type PlottedNote = Note & {
     index: number; time: number; track: string; origin: Origin;
 };
+export function tuningForSamplePreview(
+    song: Inspection, notes: readonly PlottedNote[], selected?: PlottedNote, placement?: number,
+): number {
+    if (selected?.state) return selected.state.tuning_pitch;
+    if (placement !== undefined) {
+        for (const note of notes) {
+            if (!note.state) continue;
+            let call = note.origin.placement;
+            while (call !== undefined) {
+                if (call === placement) return note.state.tuning_pitch;
+                call = song.placements[call]?.parent;
+            }
+        }
+    }
+    return Number(song.score.events.find(event =>
+        event.kind.SetProperty?.target === 'song.tuningPitch')?.kind.SetProperty?.value ?? 440);
+}
+
 export type Edit = { start: number; end: number; text: string };
-export const DEFAULT_SONG = `song.timing = "explicit";
-const melodyTone = Oscillator({ type: "triangle" });
-track.beatsPerMinute = 100;
+export const DEFAULT_SONG = `const melodyTone = Oscillator({ type: "triangle" });
+song.beatsPerMinute = 100;
 
 melody();
 
@@ -97,7 +150,8 @@ export function displayBeat(beat: number): string {
 }
 
 export function displayNoteName(note: PlottedNote): string {
-    return note.origin.alias ?? note.pitch;
+    const cue = note.instrument.voice_cue;
+    return cue ? `${cue.text}${cue.pitched ? ' · ' + note.pitch : ''}` : note.origin.alias ?? note.pitch;
 }
 
 export function midiPitch(value: string): number {
@@ -155,6 +209,7 @@ export function rootPlacement(inspection: Inspection, index: number | undefined)
 export function pitchSpan(source: string, offset: (byte: number) => number, note: PlottedNote): [number, number] {
     const [memberStart, memberEnd] = note.origin.member_span ?? [note.source_start, note.source_end];
     const start = offset(memberStart), end = offset(memberEnd);
+    if (note.instrument.voice_cue) return [start, end];
     let from = start;
     if (!note.origin.member_span && note.origin.chord_member !== undefined) {
         from++;
@@ -169,7 +224,7 @@ export function pitchSpan(source: string, offset: (byte: number) => number, note
         return [from, from + note.origin.alias.length];
     }
     const literal = pitchPattern.exec(source.slice(from, end))?.[0];
-    if (!literal || midiPitch(literal) !== midiPitch(note.pitch)) throw Error('The note changed.');
+    if (!literal || midiPitch(literal) !== midiPitch(note.origin.written_pitch ?? note.pitch)) throw Error('The note changed.');
     return [from, from + literal.length];
 }
 
@@ -214,7 +269,11 @@ export function noteEdit(source: string, offset: (byte: number) => number, note:
     change: { pitch?: number; gate?: number; velocity?: number }): Edit {
     if (note.origin.generated) throw Error('Use Go to source to edit the shared note in Code.');
     const [start, pitchEnd] = pitchSpan(source, offset, note);
-    const pitch = change.pitch === undefined || change.pitch === midiPitch(note.pitch) ? source.slice(start, pitchEnd) : pitchName(change.pitch);
+    const changed = change.pitch !== undefined && change.pitch !== midiPitch(note.pitch);
+    if (changed && note.origin.pitch_target !== undefined && !note.origin.chord_member) {
+        throw Error('Edit the ^pitch target in Code to change this pitch.');
+    }
+    const pitch = changed ? pitchName(change.pitch! - (note.origin.pitch_shift ?? 0)) : source.slice(start, pitchEnd);
     if (change.gate === undefined && change.velocity === undefined) return { start, end: pitchEnd, text: pitch };
 
     const tail = source.slice(pitchEnd, offset(note.origin.member_span?.[1] ?? note.source_end));
@@ -281,8 +340,13 @@ export function instrumentSource(instrument: Instrument): string {
     if (instrument.preset_ref) return 'loadPreset(' + JSON.stringify(instrument.preset_ref) + ')';
     const properties = ['type: ' + JSON.stringify(instrument.waveform)];
     if (instrument.partials) properties.push('partials: ' + JSON.stringify(instrument.partials));
+    if (instrument.cutoff_envelope) {
+        properties.push('cutoffEnvelope: { ' + Object.entries(instrument.cutoff_envelope)
+            .map(([name, value]) => name + ': ' + value).join(', ') + ' }');
+    }
     for (const [field, value] of Object.entries({
         brightness: instrument.brightness, lowpass: instrument.lowpass, highpass: instrument.highpass,
+        cutoff: instrument.cutoff, resonance: instrument.resonance,
         tremoloRate: instrument.tremolo_rate, tremoloDepth: instrument.tremolo_depth,
         vibratoDepth: instrument.vibrato_depth, filterMotion: instrument.filter_motion,
     })) if (value != null) properties.push(field + ': ' + beatText(value));
@@ -330,6 +394,9 @@ function simpleNote(source: string, offset: (byte: number) => number, note: Plot
 export function removeNote(source: string, offset: (byte: number) => number, note: PlottedNote): Edit {
     if (note.origin.generated) throw Error('Use Go to source to edit the shared note in Code.');
     if (note.origin.chord_member !== undefined) {
+        if (note.origin.chord_member === 0 && note.origin.pitch_target !== undefined) {
+            throw Error('Edit this chord’s reference note in Code to preserve its ^pitch target.');
+        }
         if (note.origin.member_span) {
             const [start, end] = note.origin.member_span.map(offset);
             const after = /^\s*,\s*/.exec(source.slice(end,offset(note.source_end)));
@@ -362,7 +429,8 @@ export function movePlacement(source: string, model: Inspection, offset: (byte: 
         const text = source.slice(start, end);
         const close = text.lastIndexOf(')');
         if (close < 0) throw Error('The phrase call changed.');
-        return { start, end: start + close + 1, text: text.slice(0, close + 1) };
+        const prefixEnd = call.transpose_end === undefined ? close + 1 : offset(call.transpose_end) - start;
+        return { start, end: start + prefixEnd, text: text.slice(0, prefixEnd) };
     };
     const first = parts(here), second = parts(other);
     return [{ start: first.start, end: first.end, text: second.text }, { start: second.start, end: second.end, text: first.text }];

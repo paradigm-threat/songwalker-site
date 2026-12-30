@@ -1,5 +1,5 @@
 import type { PresetDescriptor, SampleLibrary } from 'songwalker-js';
-import { effectFields, instrumentFields, SoundSource, type InstrumentKey, type SoundBinding } from './sound-edit';
+import { effectFields, instrumentFields, SoundSource, type InstrumentKey, type SoundBinding, type SoundConfiguration } from './sound-edit';
 import type { Edit } from './song-edit';
 import { mountKitInspector } from './kit-inspector';
 
@@ -8,6 +8,7 @@ type Host = {
     current: () => Context | undefined;
     apply: (edits: Edit[], message: string) => boolean;
     choosePreset: () => void;
+    editInstrument: (site: SoundConfiguration) => void;
     reveal: (range: { start: number; end: number }) => void;
     describePreset: (name: string, libraries?: SampleLibrary[], external?: boolean) => Promise<PresetDescriptor>;
     canUpgrade: () => boolean;
@@ -40,6 +41,10 @@ export function mountSoundInspector(host: Host) {
     const reveal = element<HTMLButtonElement>('song-instrument-source');
     const duplicate = element<HTMLButtonElement>('song-instrument-copy');
     const choose = element<HTMLButtonElement>('song-instrument-preset');
+    const editInstrument = document.createElement('button');
+    editInstrument.type = 'button';
+    editInstrument.hidden = true;
+    choose.after(editInstrument);
     const details = element<HTMLDetailsElement>('song-preset-details');
     const graph = element('song-preset-graph');
     const graphStatus = element('song-preset-detail-status');
@@ -143,18 +148,30 @@ export function mountSoundInspector(host: Host) {
         effects.disabled = !context;
         instruments.disabled = !context;
         const used = binding ? context?.source.usedBy(binding) ?? [] : [];
-        summary.textContent = binding ? (binding.name ?? (binding.preset ? 'Preset' : 'Oscillator')) +
+        const voice = binding?.config.voice;
+        const chip = binding?.config.chip;
+        const kind = voice ? 'voice' : chip ? 'chip' : undefined;
+        const resolved = binding?.resolved;
+        const configuration = kind && resolved && context?.source.configurations().find(site =>
+            site.kind === kind && site.binding?.resolved?.range.start === resolved.range.start);
+        summary.textContent = binding ? (binding.name ?? (voice ? 'Voice' : chip ? 'Chip' : binding.preset ? 'Preset' : 'Oscillator')) +
             (binding.preset ? ` · ${binding.preset}` : '') +
             (used.length ? ` · Used by ${used.join(', ')}` : '') : 'Select a sounding part to edit its instrument.';
         reveal.disabled = !binding?.resolved;
-        duplicate.disabled = choose.disabled = !binding;
+        duplicate.disabled = choose.disabled = !binding || Boolean(kind);
+        editInstrument.hidden = !configuration;
+        if (kind && configuration) {
+            editInstrument.id = 'song-edit-' + kind;
+            editInstrument.textContent = kind === 'voice' ? 'Edit voice' : 'Edit Chip';
+            editInstrument.onclick = () => host.editInstrument(configuration);
+        }
         reveal.parentElement!.hidden = Boolean(mode);
         const editable = mode === 'oscillator' && binding ? context!.source.oscillatorFields(binding) : undefined;
         if (binding) {
             const value = binding.config.waveform === 'saw' ? 'sawtooth' : binding.config.waveform;
             waveform.value = value;
         }
-        controls.hidden = !binding || Boolean(binding.preset) || mode === 'kit';
+        controls.hidden = !binding || Boolean(binding.preset || kind) || mode === 'kit';
         if (editable && editable.size !== instrumentFields.length) {
             summary.textContent += ' · Edit computed fields in Code.';
         }

@@ -1,10 +1,12 @@
-song.timing = "explicit";
+song.masterGainDb = 12.21;
+song.peakCeilingDbtp = -1;
+
 // Composite Demo — One instrument layers a sampler and an oscillator.
 library("Evening", "./songwalker-samples/index.json", "@CHOIR_INDEX_SHA256@");
 const layered = loadPreset("Evening/Soft Choir");
 const sine = Oscillator({type: 'sine', attack: 0.12, release: 0.4, gain: 0.12});
 
-track.beatsPerMinute = 90
+song.beatsPerMinute = 45
 
 main()
 counter()

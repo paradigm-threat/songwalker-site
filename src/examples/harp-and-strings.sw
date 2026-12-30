@@ -1,9 +1,11 @@
-song.timing = "explicit";
+song.masterGainDb = -7.98;
+song.peakCeilingDbtp = -1;
+
 // Harp & Strings — Gentle classical piece
 const harp = loadPreset("FluidR3_GM/Orchestral Harp")
 const strings = loadPreset("FluidR3_GM/String Ensemble 1")
 const celeste = loadPreset("FluidR3_GM/Celesta")
-track.beatsPerMinute = 72
+song.beatsPerMinute = 36
 
 harp_arpeggios()
 string_bed()

@@ -1,10 +1,12 @@
-song.timing = "explicit";
+song.masterGainDb = -12.31;
+song.peakCeilingDbtp = -1;
+
 // Ambient Drift — Ethereal pads and textures
 const warmPad = loadPreset("Aspirin/Pad 2 (warm)")
 const newAge = loadPreset("Aspirin/Pad 1 (new age)")
 const choir = loadPreset("Aspirin/Choir Aahs")
-track.beatsPerMinute = 60
-track.tuningPitch = 432
+song.beatsPerMinute = 30
+song.tuningPitch = 432
 
 pad_layer()
 shimmer()
@@ -12,6 +14,7 @@ voices()
 
 track pad_layer() {
     track.instrument = warmPad
+    track.gain = 0.65
     track.noteLength = 2
 
     // Long evolving chords
@@ -27,6 +30,7 @@ track pad_layer() {
 
 track shimmer() {
     track.instrument = newAge
+    track.gain = 0.70
     track.noteLength = 1
 
     // Gentle movement over pads
@@ -47,6 +51,7 @@ track shimmer() {
 
 track voices() {
     track.instrument = choir
+    track.gain = 0.67
     track.noteLength = 1
 
     // Sparse choir accents

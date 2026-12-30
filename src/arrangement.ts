@@ -1,3 +1,4 @@
+import { isArrangementWait } from './arrangement-edit.ts';
 import { beatText, type Inspection, type Placement } from './song-edit.ts';
 
 type Clip = { placement: Placement; index: number };
@@ -9,10 +10,11 @@ type Lane = {
     children: Map<string, Lane>;
 };
 
-export function arrangeLanes(placements: Placement[]): Lane[] {
+export function arrangeLanes(placements: Placement[], hidden: (name: string) => boolean = () => false): Lane[] {
     const roots = new Map<string, Lane>();
     const lanesByPlacement: Lane[] = [];
     placements.forEach((placement, index) => {
+        if (hidden(placement.track)) return;
         const parent = placement.parent === undefined ? undefined : lanesByPlacement[placement.parent];
         const siblings = parent?.children ?? roots;
         let lane = siblings.get(placement.track);
@@ -30,10 +32,11 @@ export function arrangeLanes(placements: Placement[]): Lane[] {
 
 export function renderArrangement(
     list: HTMLElement, ruler: HTMLElement, song: Inspection, selected: number | undefined,
-    collapsed: Set<string>, select: (index: number) => void,
+    collapsed: Set<string>, select: (index: number) => void, seek: (beat: number) => void,
 ) {
-    const beats = Math.max(4, Math.ceil(song.score.total_beats / 4) * 4);
-    const whole = Math.max(480, Math.min(beats * 32, 2400));
+    const beats = Math.max(8, Math.ceil(song.score.total_beats / 4) * 4 + 4);
+    const whole = Math.max(480, Math.min(beats * 40, 6000));
+    ruler.dataset.beats = String(beats);
     list.style.setProperty('--arrange-width', whole + 'px');
     ruler.style.setProperty('--arrange-width', whole + 'px');
     ruler.replaceChildren();
@@ -47,9 +50,25 @@ export function renderArrangement(
         const tick = document.createElement('span');
         tick.className = 'arrange-tick';
         tick.style.left = beat / beats * 100 + '%';
-        tick.textContent = String(beat + 1);
+        tick.textContent = String(beat / 4 + 1);
+        tick.setAttribute('aria-hidden', 'true');
         ticks.append(tick);
     }
+    const scrub = document.createElement('input');
+    scrub.type = 'range';
+    scrub.min = '1';
+    scrub.max = String(beats + 1);
+    scrub.step = '0.25';
+    scrub.className = 'arrange-scrub';
+    scrub.setAttribute('aria-label', 'Arrangement playhead');
+    scrub.onchange = () => seek(scrub.valueAsNumber - 1);
+    const range = document.createElement('span');
+    range.className = 'arrange-loop-overlay';
+    range.hidden = true;
+    const marker = document.createElement('span');
+    marker.className = 'arrange-playhead';
+    marker.setAttribute('aria-hidden', 'true');
+    ticks.append(range, marker, scrub);
     ruler.append(rulerTitle, ticks);
     list.replaceChildren();
     const childrenOf = (lanes: Iterable<Lane>, parent: HTMLElement, keyPath: string) => {
@@ -105,6 +124,7 @@ export function renderArrangement(
                 control.style.width = duration / beats * 100 + '%';
                 control.style.top = (0.2 + rowIndex * 2.15) + 'rem';
                 control.dataset.placement = String(index);
+                if (placement.parent === undefined && !placement.generated) control.dataset.arrangeMovable = '';
                 control.textContent = lane.label;
                 control.setAttribute('aria-label', `${lane.label}, beat ${beatText(placement.beat + 1)}, length ${beatText(placement.end_beat - placement.beat)} beats`);
                 control.setAttribute('aria-pressed', String(index === selected));
@@ -122,7 +142,7 @@ export function renderArrangement(
             parent.append(item);
         }
     };
-    childrenOf(arrangeLanes(song.placements), list, 'song-lanes');
+    childrenOf(arrangeLanes(song.placements, name => isArrangementWait(song, name)), list, 'song-lanes');
     list.onkeydown = event => {
         const active = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-placement]');
         if (!active || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;

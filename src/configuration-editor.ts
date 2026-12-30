@@ -1,12 +1,13 @@
-import { KeyCode, KeyMod, type editor as monaco } from 'monaco-editor';
-import { kitVoices, type IndexEntry, type PresetDescriptor, type SampleLibrary } from 'songwalker-js';
-import type { Edit } from './song-edit';
-import type { SoundConfiguration, SoundSource } from './sound-edit';
+import { KeyCode, KeyMod, editor as monaco } from 'monaco-editor';
+import { inspectChipFile, kitVoices, type IndexEntry, type PresetDescriptor, type SampleLibrary } from 'songwalker-js';
+import type { Edit, VoiceConfig } from './song-edit';
+import { configurationFoldDelimiters, inlineInstrumentFold, type SoundConfiguration, type SoundSource } from './sound-edit';
 
 type Session = { site: SoundConfiguration; source: SoundSource; text: string; libraries: SampleLibrary[]; panel: HTMLElement };
 type Host = {
     current: () => { source: SoundSource; libraries?: SampleLibrary[] } | undefined;
     showTab: (id: string) => void;
+    showInstruments: () => void;
     narrow: () => boolean;
     soundChanged: () => void;
     restoreLayout: () => void;
@@ -18,6 +19,9 @@ type Host = {
     browseCatalog: (choose: (name: string) => void) => void;
     closeCatalog: () => void;
     canEditLibrary: () => boolean;
+    readChipFile: (path: string, signal: AbortSignal) => Promise<Uint8Array>;
+    previewVoice: (settings: VoiceConfig) => Promise<void>;
+    stopVoice: () => void;
 };
 const element = (id: string) => document.getElementById(id)!;
 
@@ -65,14 +69,30 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
     shell.append(form);
 
     let session: Session | undefined;
+    let chipInspectionRequest: AbortController | undefined;
     let getEdits: () => Promise<{ edits: Edit[]; renamedLibrary?: string }>;
-    let widgets: Array<{ widget: monaco.IContentWidget; node: HTMLElement; line: number }> = [];
+    type LineFold = { toggle: HTMLButtonElement; delimiters: HTMLSpanElement[]; line: number };
+    type InlineFold = { toggle: HTMLButtonElement; range: monaco.IModelDeltaDecoration['range']; key: string };
+    let widgets: monaco.IContentWidget[] = [];
+    let lineFolds: LineFold[] = [];
+    const inlineFolds = new Map<number, InlineFold[]>();
+    const inlineDecorations = editor.createDecorationsCollection();
+    const inlineOverrides = new Map<string, boolean>();
+    let foldInlineByDefault = true;
     let busy = false;
     function currentSession() { return session; }
 
     function refreshLayout() {
         if (!session) return;
         const narrow = host.narrow();
+        if (session.panel.id === 'panel-instruments') {
+            if (narrow && code.contains(document.activeElement)) title.focus();
+            code.hidden = narrow;
+            element('song-workspace').classList.toggle('single-panel', narrow);
+            element('song-code-toggle').hidden = true;
+            if (!narrow) requestAnimationFrame(() => editor.layout());
+            return;
+        }
         if (narrow) {
             if (code.contains(document.activeElement)) title.focus();
             original.after(code);
@@ -94,13 +114,16 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
         if (!session) return;
         const active = session;
         session = undefined;
+        chipInspectionRequest?.abort();
+        chipInspectionRequest = undefined;
         host.closeCatalog();
+        if (active.site.kind === 'voice') host.stopVoice();
         busy = false;
         body.inert = false;
         apply.disabled = false;
         active.panel.classList.remove('configuration-active');
-        original.after(code);
-        instrumentHome.after(instrument);
+        if (original.nextSibling !== code) original.after(code);
+        if (instrumentHome.nextSibling !== instrument) instrumentHome.after(instrument);
         shell.remove();
         host.soundChanged();
         if (restore) host.showSource(Math.min(active.site.start, model.getValueLength()));
@@ -113,7 +136,7 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
         close(true);
     };
     function onWorkspaceChange() {
-        if (session?.panel.hidden) close(false);
+        if (session?.panel.closest('[hidden]')) close(false);
     }
     document.addEventListener('workspacechange', onWorkspaceChange);
 
@@ -126,7 +149,8 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
             return;
         }
         const sounds = site.kind === 'oscillator' || site.kind === 'kit';
-        const tab = sounds ? 'instruments' : 'library';
+        const tab = sounds || site.kind === 'voice' || site.kind === 'chip' ? 'instruments' : 'library';
+        if (tab === 'instruments') host.showInstruments();
         const panel = element('panel-' + tab);
         const active = { site, source: current.source, text: model.getValue(), libraries: current.libraries ?? [], panel };
         session = active;
@@ -135,11 +159,15 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
         body.replaceChildren();
         panel.classList.add('configuration-active');
         panel.append(shell);
-        host.showTab(tab);
+        if (tab !== 'instruments') host.showTab(tab);
         if (sounds) {
             body.append(instrument);
             host.soundChanged();
             getEdits = async () => ({ edits: host.soundEdits() });
+        } else if (site.kind === 'voice') {
+            setupVoice(active);
+        } else if (site.kind === 'chip') {
+            setupChip(active);
         } else if (site.library) {
             setupLibrary(active, site.library);
         } else {
@@ -147,6 +175,207 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
         }
         refreshLayout();
         title.focus({ preventScroll: true });
+    }
+
+    function setupChip(active: Session) {
+        const fields = new Map(active.site.expression?.FunctionCall?.args.find(arg => arg.ObjectLit)?.ObjectLit ?? []);
+        const initial = {
+            file: fields.get('file')?.StringLit ?? '',
+            mode: fields.get('mode')?.StringLit ?? 'song',
+            track: fields.get('track')?.Number ?? active.site.binding?.config.chip?.track ?? 1,
+            mute: fields.get('mute')?.Array?.flatMap(entry => entry.StringLit === undefined ? [] : [entry.StringLit]) ?? [],
+            sample: fields.get('sample')?.StringLit ?? '',
+            overlap: fields.get('overlap')?.StringLit ?? 'polyphonic',
+            release: fields.get('release')?.StringLit ?? 'natural',
+        };
+        const file = field('Chip file', initial.file);
+        file.control.required = true;
+        file.control.maxLength = 512;
+        file.control.readOnly = fields.has('file') && fields.get('file')?.StringLit === undefined;
+        file.control.setAttribute('aria-describedby', 'chip-file-help chip-detection-status');
+        const help = document.createElement('p');
+        help.id = 'chip-file-help';
+        help.textContent = file.control.readOnly ? 'Edit the computed file path in Code.' :
+            'Enter a path inside the open archive or a direct HTTPS link to an SPC or NSF file.';
+        const notice = document.createElement('p');
+        notice.id = 'chip-detection-status';
+        notice.setAttribute('role', 'status');
+        const track = field('Subsong number', String(initial.track));
+        const trackInput = track.control as HTMLInputElement;
+        trackInput.type = 'number';
+        trackInput.min = '1';
+        trackInput.max = '256';
+        trackInput.required = true;
+        trackInput.readOnly = fields.has('track') && fields.get('track')?.Number === undefined;
+
+        function choice(label: string, value: string, choices: Array<[string, string]>) {
+            const control = document.createElement('select');
+            for (const [key, name] of choices) control.add(new Option(name, key));
+            control.value = value;
+            const wrapper = document.createElement('label');
+            wrapper.append(label, control);
+            return { control, wrapper };
+        }
+        const mode = choice('Render mode', initial.mode, [['song', 'Song'], ['sample', 'Sample']]);
+        const overlap = choice('Overlap', initial.overlap, [['polyphonic', 'Polyphonic'], ['retrigger', 'Retrigger']]);
+        const release = choice('End of note', initial.release, [['natural', 'Let playback finish'], ['gate', 'Stop at note end']]);
+        const sample = choice('Sample', '', []);
+        sample.control.required = true;
+        const mute = document.createElement('fieldset');
+        mute.className = 'chip-voices';
+        const legend = document.createElement('legend');
+        legend.textContent = 'Mute voices';
+        const voiceList = document.createElement('div');
+        mute.append(legend, voiceList);
+        const muted = new Set(initial.mute);
+        let inspection: Awaited<ReturnType<typeof inspectChipFile>> | undefined;
+        const detect = button('Detect voices and samples', () => void inspect());
+        detect.disabled = !initial.file;
+
+        function showOptions() {
+            const songMode = mode.control.value === 'song';
+            mute.hidden = !songMode || !voiceList.childElementCount;
+            sample.wrapper.hidden = songMode;
+        }
+
+        function updateDetectedControls() {
+            const selected = sample.control.value || initial.sample;
+            const samples = inspection?.samples ?? [];
+            sample.control.replaceChildren(new Option('Choose a sample', ''));
+            for (const name of samples) sample.control.add(new Option(name, name));
+            if (selected && !samples.includes(selected)) {
+                sample.control.add(new Option(selected + ' (from Code)', selected));
+            }
+            sample.control.value = selected;
+            voiceList.replaceChildren();
+            for (const name of new Set([...(inspection?.voices ?? []), ...muted])) {
+                const control = document.createElement('input');
+                control.type = 'checkbox';
+                control.checked = muted.has(name);
+                control.onchange = () => { if (control.checked) muted.add(name); else muted.delete(name); };
+                const label = document.createElement('label');
+                label.append(control, name);
+                voiceList.append(label);
+            }
+            showOptions();
+        }
+
+        async function inspect() {
+            const path = file.control.value.trim();
+            if (!path) return;
+            chipInspectionRequest?.abort();
+            const request = new AbortController();
+            chipInspectionRequest = request;
+            notice.textContent = 'Detecting chip voices and samples…';
+            try {
+                const bytes = await host.readChipFile(path, request.signal);
+                if (request.signal.aborted) return;
+                const result = await inspectChipFile(bytes);
+                if (request.signal.aborted) return;
+                inspection = result;
+                updateDetectedControls();
+                notice.textContent = `Detected ${result.voices.length} voices and ${result.samples.length} samples.`;
+            } catch (error) {
+                if (!request.signal.aborted) notice.textContent = `Detection failed. Check the file path and try again. ${String(error)}`;
+            }
+        }
+
+        mode.control.onchange = showOptions;
+        file.control.oninput = () => {
+            chipInspectionRequest?.abort();
+            inspection = undefined;
+            notice.textContent = '';
+            detect.disabled = !file.control.value.trim();
+            sample.control.value = '';
+            updateDetectedControls();
+        };
+        body.append(file.wrapper, help, detect, notice, mode.wrapper, track.wrapper, mute, sample.wrapper, overlap.wrapper, release.wrapper);
+        updateDetectedControls();
+        if (initial.file) void inspect();
+        getEdits = async () => {
+            const path = file.control.value.trim();
+            const selected = sample.control.value;
+            if (!path && !file.control.readOnly) {
+                file.control.focus();
+                throw Error('Enter a chip file path.');
+            }
+            if (!trackInput.reportValidity()) throw Error('Enter a subsong number from 1 to 256.');
+            if (mode.control.value === 'sample' && (!selected || ((path !== initial.file || selected !== initial.sample) &&
+                !inspection?.samples.includes(selected)))) {
+                sample.control.focus();
+                throw Error('Detect the chip file and choose one of its samples.');
+            }
+            const draft = { file: path, mode: mode.control.value, track: trackInput.valueAsNumber,
+                mute: [...muted], sample: selected, overlap: overlap.control.value, release: release.control.value };
+            const changes = Object.fromEntries(Object.entries(draft).filter(([key, value]) =>
+                JSON.stringify(value) !== JSON.stringify(initial[key as keyof typeof initial])));
+            return { edits: active.source.chipEdits(active.site, changes) };
+        };
+    }
+
+    function setupVoice(active: Session) {
+        const settings = active.site.binding!.config.voice!;
+        const fields = [
+            { key: 'preset', label: 'Starter voice', choices: [['soft', 'Soft'], ['bright', 'Bright'], ['robot', 'Retro robot']] },
+            { key: 'overlap', label: 'Overlap', choices: [['polyphonic', 'Polyphonic'], ['hold', 'Bend held voice'], ['retrigger', 'Retrigger and bend']] },
+            { key: 'release', label: 'Word ending', choices: [['natural', 'Natural release'], ['gate', 'Fit inside the gate']] },
+        ] as const;
+        const choices = fields.map(({ key, label, choices: options }) => {
+            const select = document.createElement('select');
+            for (const [value, text] of options) select.add(new Option(text, value));
+            select.value = settings[key];
+            const wrapper = document.createElement('label');
+            wrapper.append(label, select);
+            body.append(wrapper);
+            if (key === 'preset') {
+                const hint = document.createElement('p');
+                hint.id = 'configuration-starter-voice-hint';
+                hint.textContent = 'Starter voices are built-in defaults. You can switch them, and their sound may change in future updates.';
+                select.setAttribute('aria-describedby', hint.id);
+                body.append(hint);
+            }
+            return [key, select] as const;
+        });
+        const numbers = [
+            ['gain', 'Voice gain', 0, 1], ['formant_scale', 'Formant scale', 0.75, 1.35], ['breath', 'Breath', 0, 2],
+        ] as const;
+        const controls = numbers.map(([key, label, min, max]) => {
+            const {control, wrapper} = field(label, String(settings[key]));
+            const input = control as HTMLInputElement;
+            input.type = 'number';
+            input.min = String(min);
+            input.max = String(max);
+            input.step = 'any';
+            input.required = true;
+            body.append(wrapper);
+            return [key, input] as const;
+        });
+        const transcript = document.createElement('p');
+        transcript.textContent = 'Preview words: “Take a breath. Hello.”';
+        const readDraft = () => {
+            const draft = { ...settings };
+            for (const [key, control] of choices) {
+                // Each select only exposes the values for its setting.
+                Object.assign(draft, { [key]: control.value });
+            }
+            for (const [key, input] of controls) {
+                if (!input.reportValidity()) throw Error('Check the range for the highlighted field.');
+                draft[key] = input.valueAsNumber;
+            }
+            return draft;
+        };
+        body.append(transcript, button('Preview voice', () => {
+            status.textContent = '';
+            void Promise.resolve().then(() => host.previewVoice(readDraft()))
+                .then(() => { if (session === active) status.textContent = 'Playing voice preview.'; })
+                .catch(error => { if (session === active) status.textContent = String(error); });
+        }), button('Stop preview', () => { host.stopVoice(); status.textContent = 'Voice preview stopped.'; }));
+        getEdits = async () => {
+            const draft = readDraft();
+            const changes = Object.fromEntries(Object.entries(draft).filter(([key, value]) =>
+                settings[key as keyof VoiceConfig] !== value));
+            return { edits: active.source.voiceEdits(active.site, changes) };
+        };
     }
 
     function setupLibrary(active: Session, library: SampleLibrary) {
@@ -312,18 +541,54 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
     }
 
     const folded = (line: number) => editor.getTopForLineNumber(line + 1) <= editor.getTopForLineNumber(line);
+    function paintFoldButton(toggle: HTMLButtonElement, closed: boolean, foldedLabel: string) {
+        toggle.setAttribute('aria-expanded', String(!closed));
+        toggle.textContent = closed ? foldedLabel : '▾';
+    }
+
     function refreshFoldButtons() {
-        for (const { node, line } of widgets) {
-            for (const toggle of node.querySelectorAll('button[data-fold]')) {
-                const closed = folded(line);
-                toggle.setAttribute('aria-expanded', String(!closed));
-                toggle.textContent = closed ? '▸ …' : '▾';
-            }
+        for (const { toggle, delimiters, line } of lineFolds) {
+            const closed = folded(line);
+            paintFoldButton(toggle, closed, '▸ …');
+            for (const delimiter of delimiters) delimiter.hidden = !closed;
         }
     }
+
+    const inlineClosed = ({ key }: InlineFold) => inlineOverrides.get(key) ?? foldInlineByDefault;
+    function refreshInlineFolds() {
+        const decorations: monaco.IModelDeltaDecoration[] = [];
+        for (const group of inlineFolds.values()) {
+            for (const fold of group) {
+                const closed = inlineClosed(fold);
+                paintFoldButton(fold.toggle, closed, '▸');
+                if (closed) decorations.push({ range: fold.range, options: {
+                    inlineClassName: 'configuration-fold-hidden',
+                    inlineClassNameAffectsLetterSpacing: true,
+                    before: { content: ' … ', cursorStops: monaco.InjectedTextCursorStops.None },
+                } });
+            }
+        }
+        inlineDecorations.set(decorations);
+    }
+
+    function setInlineFolding(closed: boolean) {
+        foldInlineByDefault = closed;
+        inlineOverrides.clear();
+        refreshInlineFolds();
+    }
+
+    function foldButton(site: SoundConfiguration, action: () => void) {
+        const toggle = button('▾', action);
+        toggle.setAttribute('aria-label', 'Source for ' + site.label);
+        toggle.title = 'Source for ' + site.label;
+        return toggle;
+    }
+
     function refresh(sites: SoundConfiguration[]) {
-        for (const { widget } of widgets) editor.removeContentWidget(widget);
+        for (const widget of widgets) editor.removeContentWidget(widget);
         widgets = [];
+        lineFolds = [];
+        inlineFolds.clear();
         const byLine = new Map<number, SoundConfiguration[]>();
         for (const site of sites) {
             const line = model.getPositionAt(site.start).lineNumber;
@@ -331,9 +596,15 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
             group.push(site);
             byLine.set(line, group);
         }
+        const source = model.getValue();
         for (const [line, group] of byLine) {
+            const lineEnd = model.getOffsetAt({ lineNumber: line, column: model.getLineMaxColumn(line) });
+            const inlineGroup: InlineFold[] = [];
+            const widgetNode = document.createElement('div');
             const node = document.createElement('span');
             node.className = 'configuration-inline';
+            // Monaco controls the widget root's display. Keep inline layout on its child.
+            widgetNode.append(node);
             // Monaco also handles Enter and Space for editing. Keep activation on the focused inline button.
             node.onkeydown = event => {
                 if (!(event.target instanceof HTMLButtonElement) || !['Enter', ' '].includes(event.key)) return;
@@ -343,12 +614,39 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
             };
             for (const site of group) {
                 if (model.getPositionAt(site.end).lineNumber > line) {
-                    const disclose = button('▸ …', () => {
+                    const disclose = foldButton(site, () => {
                         editor.trigger('songwalker-config', folded(line) ? 'editor.unfold' : 'editor.fold', { selectionLines: [line - 1] });
                     });
-                    disclose.dataset.fold = '';
-                    disclose.setAttribute('aria-label', 'Source for ' + site.label);
+                    const { opening, closing } = configurationFoldDelimiters(source, site, lineEnd);
+                    const delimiters: HTMLSpanElement[] = [];
+                    const appendDelimiter = (text: string, side: 'opening' | 'closing') => {
+                        if (!text) return;
+                        const delimiter = document.createElement('span');
+                        delimiter.className = 'configuration-fold-delimiter';
+                        delimiter.dataset.foldDelimiter = side;
+                        delimiter.textContent = text;
+                        delimiter.setAttribute('aria-hidden', 'true');
+                        delimiters.push(delimiter);
+                        node.append(delimiter);
+                    };
+                    appendDelimiter(opening, 'opening');
                     node.append(disclose);
+                    appendDelimiter(closing, 'closing');
+                    lineFolds.push({ toggle: disclose, delimiters, line });
+                } else {
+                    const interior = inlineInstrumentFold(source, site);
+                    if (interior) {
+                        const start = model.getPositionAt(interior.start);
+                        const end = model.getPositionAt(interior.end);
+                        const toggle = foldButton(site, () => {
+                            inlineOverrides.set(fold.key, !inlineClosed(fold));
+                            refreshInlineFolds();
+                        });
+                        const fold: InlineFold = { toggle, key: site.label + ':' + inlineGroup.length + ':' + line,
+                            range: { startLineNumber: line, startColumn: start.column, endLineNumber: line, endColumn: end.column } };
+                        inlineGroup.push(fold);
+                        node.append(toggle);
+                    }
                 }
                 const edit = button('⚙', () => open(site));
                 edit.setAttribute('aria-label', 'Edit ' + site.label);
@@ -357,16 +655,26 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
             }
             const widget: monaco.IContentWidget = {
                 getId: () => 'songwalker.configuration.' + line,
-                getDomNode: () => node,
+                getDomNode: () => widgetNode,
                 getPosition: () => ({ position: { lineNumber: line, column: model.getLineMaxColumn(line) }, preference: [0] }),
             };
-            widgets.push({ widget, node, line });
+            if (inlineGroup.length) inlineFolds.set(line, inlineGroup);
+            widgets.push(widget);
             editor.addContentWidget(widget);
         }
         refreshFoldButtons();
+        refreshInlineFolds();
     }
 
     const folds = editor.onDidChangeHiddenAreas(refreshFoldButtons);
+    const caret = editor.onDidChangeCursorPosition(({ position }) => {
+        if (!editor.hasTextFocus()) return;
+        const fold = inlineFolds.get(position.lineNumber)?.find(entry => inlineClosed(entry) &&
+            position.column >= entry.range.startColumn && position.column < entry.range.endColumn);
+        if (!fold) return;
+        inlineOverrides.set(fold.key, false);
+        refreshInlineFolds();
+    });
     const command = editor.addAction({
         id: 'songwalker.editConfiguration', label: 'Edit configuration at cursor',
         keybindings: [KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.Enter],
@@ -385,7 +693,8 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
         close(false);
         document.removeEventListener('workspacechange', onWorkspaceChange);
         folds.dispose();
+        caret.dispose();
         command.dispose();
     });
-    return { currentSession, refreshLayout, refresh, close };
+    return { currentSession, refreshLayout, refresh, close, open, setInlineFolding };
 }

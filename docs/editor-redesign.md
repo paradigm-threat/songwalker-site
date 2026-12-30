@@ -1,6 +1,6 @@
 # Songwalker editor redesign
 
-The homepage opens on a playable example. Editor, Songs, Sounds, and Settings share one transport. Songs contains examples, saved songs, and file tools. Sounds exposes instruments and effects. The Editor has a resizable Song and Code split. Narrow windows open the visual workspace and offer a Code switch. Simple shows the transport and core editing actions. The Advanced switch remembers its state locally and reveals recurring tools. Open Selection for details about a note or track call.
+The homepage opens on a playable example. Editor, Songs, Sounds, and Settings share one transport. Songs contains examples, saved songs, and file tools. Sounds exposes instruments and effects. The Editor has a resizable Song and Code split. Narrow windows open the visual workspace and offer a Code switch. Simple shows the transport and core editing actions. Enable **Show advanced editor controls** in Settings to reveal the extra tools in the Editor. Songwalker remembers the setting. Open Selection for details about a note or track call.
 
 ## Function-based editing
 
@@ -74,11 +74,17 @@ Entering a note or chord replaces the contents of the selected cell. Empty cells
 
 Moving the Code caret onto a note shows its beat and pitch in Piano Roll or its row and lane in Tracker. The dashed source marker is independent of audio playback. When a function repeats, the editor keeps the selected invocation in view when its source matches. Go to source moves focus explicitly.
 
-Code opens with long configurations folded by default. The inline source action reveals the original formatting. The separate Edit action opens the matching oscillator, kit, library or preset in its workspace tab. Wide windows keep Code beside the form, and narrow windows return to the triggering line when the form closes. Apply commits the draft in one Undo step. Folding itself changes only the editor view. See the [Songwalker design kit](../design/kits/songwalker/README.md) for layouts and shortcuts.
+Code opens with long configurations and single-line instrument objects folded by default, with both braces visible. The inline source action reveals the original formatting. The separate Edit action opens the matching oscillator, kit, library or preset in its workspace tab. Wide windows keep Code beside the form, and narrow windows return to the triggering line when the form closes. Apply commits the draft in one Undo step. Folding itself changes only the editor view. See the [Songwalker design kit](../design/kits/songwalker/README.md) for layouts and shortcuts.
+
+Open **First Groove** to compare a compact bass configuration, a multiline lead, and a foldable drum kit map. **Synth Waves** and **Rock Beat** show compact oscillators beside additive instruments with individual settings on separate lines. **Jazz Café**, **Funk Slap**, **Latin Groove**, and **Modern Groove** show how named drum hits appear in a foldable kit map.
+
+**Code → Outline** jumps to song setup, the first scheduled call, or a track function. Arrange distinguishes **Go to call** from **Go to track function**. The first action shows the scheduled use and the second shows the shared function body.
+
+**Slow Echo** demonstrates per-call tempo and tuning, a held dry note, an appended echo, and an effect array cleared for later notes. Sounds shows the selected note's route and edits the initial chain of named effects in one Undo step. Use Code for timed changes and mixed-tempo timing edits. Editor and player releases use the same SDK build for all bundled songs.
 
 ### Explicit note timing and drum kits
 
-New songs use song.timing = "explicit". Separate simultaneous notes with spaces or newlines. Advance with a standalone wait. Keep bracket groups for shared settings, such as [C4 E4 G4]@1. Existing songs retain their timing. Songs offers an explicit conversion that opens or downloads a new copy.
+Separate simultaneous notes with spaces or newlines. Advance with a duration after a note or call, or write a standalone wait. Use bracket groups for shared settings, such as `[C4 E4 G4]@1`.
 
 Each Tracker column for a kit starts collapsed and names the hits in each beat cell. Use its header button to expand the voices. A collapsed cell edits its group of hits. An expanded cell edits only one voice. Overlapping calls keep their separate columns.
 
@@ -86,7 +92,7 @@ Use Kit aliases in Instruments and Effects to import or edit the names that the 
 
 ### Shared Songwalker and SNESology releases
 
-For production, set `SONGWALKER_EXAMPLE_CATALOG` to the checked-out, corrected GitLab `songwalker-library` catalog before running `npm run build`. Set `VITE_SITE_VARIANT=snesology` for the SNESology build. The release bundles each example and all of its verified playback assets under `songs/*.swa`. Keep the existing catalog paths available for previously published projects. Both builds use the SDK revision pinned in the lockfile. SNESology keeps its original draft storage key, preset
+For production, set `SONGWALKER_EXAMPLE_CATALOG` to the checked-out, corrected GitLab `songwalker-library` catalog before running `npm run build`. Set `VITE_SITE_VARIANT=snesology` for the SNESology build. The release bundles each example and all of its verified playback assets in a content-addressed `songs/<slug>-<hash>.swa`. The editor requests the exact filename for its build, so a changed song gets a new URL and still works offline after download. The stable `songs/<slug>.swa` URL remains available for direct links. Keep the existing catalog paths available for previously published projects. Both builds use the SDK revision pinned in the lockfile. SNESology keeps its original draft storage key, preset
 catalog, keyboard page, branding assets and chat channel. The SNESology Relay
 release overlays the built editor, its hashed assets, example songs and their
 sample directories, and the editor service worker on the existing park tree.
@@ -121,27 +127,13 @@ Browser-decoded audio is stored as mono PCM WAV for playback across Songwalker
 readers. Imported samples stay in the current project until it is saved or
 downloaded. GitLab builds still publish the original demonstration kit.
 
-### Convert older songs
-
-Choose **Songs → File tools → Convert legacy song** to select a `.sw` or `.swa`.
-The editor also offers conversion when an opened song uses the old `rest`
-spelling. Choose **Open converted copy** to load it in the editor or
-**Download converted copy** to keep a separate file. If the song was in
-**My Songs**, use **Save to My Songs** to keep the converted version there.
-Conversion runs in the browser, including for an archive with linked assets.
-
-The current syntax is a standalone duration such as `0.5`, `1/4`, or `.`.
-After a note, chord, or call, start a new line or add a semicolon before the
-rest duration. For example, `A4@0.25 1; 1/4 C5` leaves a quarter-beat rest
-after A4's one-beat step.
-
 ### Rehearse a track call
 
 Select a clip in Arrange to focus its lane. **Audition track** starts at that
 lane's first call and continues on the song timeline. **Play call** plays the
 selected call once. **Loop call** repeats the selected call from entry to end.
 Choose **Play song** or **Audition track** during a loop to switch what you hear.
-Use **Play from here** to start at the position slider.
+Open the arrow beside **Play** for **Play from beginning**, **Play from here**, and **Play full mix** when a track is being auditioned. **Play from here** starts at the current position.
 
 In **Settings**, **Track audition** offers **Selected track only**
 and **Quieter backing**. In **Instruments and Effects**, muting a shared instrument
@@ -151,3 +143,14 @@ and exports use the song's original instrument assignments and mix.
 A committed edit updates the song in memory. While stopped, choose **Play
 from here** or **Loop call** to hear the edit in context. A playing loop
 updates to the latest valid song revision.
+
+
+## Arrange timeline and shortcuts
+
+Open **Arrange** from the Editor’s **View** picker. Choose a phrase or section, type a starting beat, and use **Place phrase**. You can also drag the Place button onto the timeline. Drag an existing clip or choose **Move selected here** to relocate it. Ruler labels count bars in groups of four beats. Position and loop fields use one-based beats.
+
+A new placement shares its source definition. Use **Make Unique** before editing one occurrence separately. A section moves with its children. Arrange validates source and playback positions before applying an edit in one Undo step. Nested or generated calls remain available for inspection. If a scheduled state change makes a move unsafe, Arrange explains why and leaves the source intact.
+
+Click the ruler or use **Set playhead** to choose where the full mix starts. **Rewind** returns to beat 1. In **Loop range**, set A and B using the fields or the playhead buttons. With the loop on, playback wraps from B to A and starts at A if the cursor is outside the range. **Loop Call** remains available for repeating one selected call.
+
+Open the **Commands** workspace tab or press **Option+Shift+K** on macOS or **Alt+Shift+K** elsewhere. Settings shows the active bindings alongside the Tracker profile. For example, use Option/Alt+Shift+A to open Arrange, Option/Alt+Shift+G to focus Position, and Option/Alt+Shift+L to toggle the loop. Space starts or pauses playback outside text, note-entry, and native activation controls.

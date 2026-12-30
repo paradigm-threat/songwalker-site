@@ -1,103 +1,99 @@
-song.timing = "explicit";
-// Synth Waves — Oscillator lead, pad and bass over sampled percussion
-const lead = Oscillator({type: 'sawtooth', attack: 0.05, release: 0.3})
-const pad = Oscillator({type: 'triangle', gain: 0.3, attack: 0.5, release: 1.0})
-const sub = Oscillator({type: 'sine', gain: 0.5})
-track.beatsPerMinute = 128
+song.masterGainDb = 9.27;
+song.peakCeilingDbtp = -1;
 
-library("Rhythm", "./songwalker-rhythm/v1/index.json", "abd7259e213cccb91aa8619312de687db4b650286a9d6bbb7f034ef75b518a73");
-const drums = loadPreset("Rhythm/Rhythm Kit");
+song.masterThreshold = -17;
+song.masterRatio = 1.6;
+song.masterAttack = 0.02;
+song.masterRelease = 0.15;
+const partCompressor = Compressor({threshold: -20, ratio: 2.0, knee: 6, attack: 0.015, release: 0.12});
+// Synth Waves — slow analog colors, sparse lead echoes, and an electro kit.
+library("Electro", "./songwalker-electro/v1/index.json", "@ELECTRO_INDEX_SHA256@");
+const drums = loadPreset("Electro/Electro Kit");
 drums.noteNames = {
     kick: { voiceId: "kick", note: "C2" },
-    snare: { voiceId: "snare", note: "D2" },
+    clap: { voiceId: "clap", note: "D#2" },
     hat: { voiceId: "hat.closed", note: "F#2" },
+    openhat: { voiceId: "hat.open", note: "A#2" },
 };
+const lead = Oscillator({
+    type: "additive",
+    partials: [1, 0.44, 0.2, 0, 0.09],
+    brightness: 0.9,
+    gain: 0.22,
+    attack: 0.025,
+    decay: 0.115,
+    sustain: 0.56,
+    release: 0.12,
+    lowpass: 2600,
+    tremoloRate: 1.1,
+    vibratoDepth: 5
+});
+const pad = Oscillator({type: "triangle", gain: 0.12, attack: 0.20, release: 0.25, lowpass: 1050});
+const bass = Oscillator({type: "sine", gain: 0.16, attack: 0.025, decay: 0.16, sustain: 0.70, release: 0.10});
+
+const chordEcho = Delay({beats: 3/4, feedback: 0.28, mix: 0.13});
+const chordRoom = Reverb({mix: 0.16});
+const leadEcho = Delay({beats: 3/4, feedback: 0.32, mix: 0.17});
+const leadRoom = Reverb({mix: 0.12});
+
+song.beatsPerMinute = 82;
+song.endMode = "tail";
 
 percussion();
-synth_lead()
-synth_pad()
-sub_bass()
-
-track synth_lead() {
-    track.instrument = lead
-    track.noteLength = 1/8
-
-    // Arpeggiated pattern
-    C4
-    . D4
-    . Eb4
-    . F4
-    . G4
-    . F4
-    . Eb4
-    . D4
-    .
-    C4
-    . Eb4
-    . G4
-    . Bb4
-    . G4
-    . Eb4
-    . C4
-    .; .
-
-    // Second phrase
-    F4
-    . G4
-    . Ab4
-    . Bb4
-    . C5
-    . Bb4
-    . Ab4
-    . G4
-    .
-    F4
-    . Ab4
-    . C5
-    . Eb5
-    . C5
-    . Ab4
-    . F4
-    .; .
-}
-
-track synth_pad() {
-    track.instrument = pad
-    track.noteLength = 1
-
-    // Sustained chords
-    C3 Eb3 G3
-    1/2
-    F3 Ab3 C4
-    1/2
-    G3 Bb3 D4
-    1/2
-    C3 Eb3 G3
-    1/2
-}
-
-track sub_bass() {
-    track.instrument = sub
-    track.noteLength = 1/2
-
-    C2
-    1/2; 1/2
-    F2
-    1/2; 1/2
-    G2
-    1/2; 1/2
-    C2
-    1/2; 1/2
-}
+bassPulse();
+progression();
+leadPhrase();
 
 track percussion() {
     track.instrument = drums;
-    kick*74@0.25 hat*38@0.1 0.5
-    hat*43@0.1 0.5
-    snare*62@0.2 hat*35@0.1 0.5
-    hat*47@0.1 0.5
-    kick*68@0.25 hat*39@0.1 0.5
-    kick*48@0.2 0.5
-    snare*64@0.2 hat*38@0.1 0.5
-    hat*44@0.1 0.5
+    for (let bar = 0; bar < 4; bar++) {
+        kick*103@0.22
+        1/2
+        hat*55@0.1
+        1/2
+        clap*106@0.2
+        1/2
+        hat*43@0.1
+        1/2
+        kick*94@0.22
+        1/2
+        hat*53@0.1
+        1/2
+        clap*106@0.2
+        1/2
+        openhat*43@0.18
+        1/2
+    }
+}
+
+track bassPulse() {
+    track.instrument = bass;
+    C3*75@0.7 2 G2*67@0.65 2
+    F2*75@0.7 2 C3*67@0.65 2
+    G2*75@0.7 2 D3*67@0.65 2
+    C3*73@0.7 2 G2*70@0.65 2
+}
+
+// Use the same major chord at hand-picked roots in C major.
+track progression() {
+    warmChord()^C4 4
+    warmChord()^F4 4
+    warmChord()^G4 4
+    warmChord()^C4 4
+}
+
+track warmChord() {
+    track.instrument = pad;
+    track.root = C4
+    track.effects = [chordEcho, chordRoom];
+    C4*37@1.25 E4*34@1.25 G4*32@1.25
+}
+
+track leadPhrase() {
+    track.instrument = lead;
+    track.effects = [partCompressor, leadEcho, leadRoom];
+    E4*80@0.31 2 G4*72@0.25 2
+    A4*77@0.29 2 C5*66@0.25 2
+    G4*76@0.30 2 D5*74@0.25 2
+    E5*77@0.29 2 C5*70@0.27 0.5
 }

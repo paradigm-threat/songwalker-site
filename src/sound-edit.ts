@@ -1,7 +1,7 @@
 import type { KitAlias, SampleLibrary } from 'songwalker-js';
 import {
     instrumentSource, pitchSpan, plottedNotes, sourceOffsets, tracksOf, type Assignment, type Call, type Declaration, type Edit,
-    type Expression, type Inspection, type Instrument, type PlottedNote, type Span, type Statement,
+    type Expression, type Inspection, type Instrument, type PlottedNote, type Span, type Statement, type VoiceConfig,
 } from './song-edit.ts';
 
 type Range = { start: number; end: number };
@@ -15,7 +15,7 @@ export type SoundBinding = {
     config: Instrument;
 };
 export type SoundConfiguration = Range & {
-    kind: 'oscillator' | 'kit' | 'preset' | 'library';
+    kind: 'oscillator' | 'voice' | 'chip' | 'kit' | 'preset' | 'library';
     label: string;
     binding?: SoundBinding;
     library?: SampleLibrary;
@@ -56,6 +56,36 @@ function delimited(all: Token[], opening: number): { entries: Token[][]; close: 
         else if (closers.has(text)) depth--;
     }
     return undefined;
+}
+
+export function configurationFoldDelimiters(source: string, site: SoundConfiguration, lineEnd: number) {
+    const parts = tokens(source, site);
+    const index = parts.findIndex(token => token.text === (site.kind === 'kit' ? '{' : '('));
+    const outer = delimited(parts, index);
+    if (!outer) return { opening: '', closing: '' };
+
+    const pairs = [{ open: parts[index], close: outer.close }];
+    if (site.kind === 'oscillator' || site.kind === 'voice' || site.kind === 'chip' || site.kind === 'preset') {
+        const object = outer.entries.find(entry => entry[0].text === '{');
+        const fields = object && delimited(object, 0);
+        if (object && fields) pairs.push({ open: object[0], close: fields.close });
+    }
+    const hidden = pairs.filter(pair => pair.close.start >= lineEnd);
+    return {
+        opening: hidden.filter(pair => pair.open.start >= lineEnd).map(pair => pair.open.text).join(''),
+        closing: hidden.reverse().map(pair => pair.close.text).join(''),
+    };
+}
+
+/** Keep the real braces in Code and fold only the contents of a single-line instrument object. */
+export function inlineInstrumentFold(source: string, site: SoundConfiguration): Range | undefined {
+    if (site.kind !== 'oscillator' && site.kind !== 'voice' && site.kind !== 'chip' && site.kind !== 'preset') return undefined;
+    const parts = tokens(source, site);
+    const call = delimited(parts, parts.findIndex(token => token.text === '('));
+    const object = call?.entries.find(entry => entry[0].text === '{');
+    const fields = object && delimited(object, 0);
+    if (!object || !fields?.entries.length) return undefined;
+    return { start: object[0].end, end: fields.close.start };
 }
 
 function propertyName(entry: Token[]) {
@@ -103,6 +133,8 @@ export const instrumentFields = [
     { key: 'sustain', label: 'Sustain', value: 0.7, min: 0, max: 1 },
     { key: 'release', label: 'Release (s)', value: 0.3, min: 0, max: 120 },
     { key: 'detune', label: 'Detune (cents)', value: 0, min: -1200, max: 1200 },
+    { key: 'cutoff', label: 'Tracker cutoff', value: 127, min: 0, max: 127, advanced: true },
+    { key: 'resonance', label: 'Filter resonance', value: 0, min: 0, max: 127, advanced: true },
     { key: 'lowpass', label: 'Low-pass cutoff (Hz)', value: 20_000, min: 20, max: 20_000, advanced: true },
     { key: 'highpass', label: 'High-pass cutoff (Hz)', value: 20, min: 20, max: 20_000, advanced: true },
     { key: 'tremoloRate', label: 'Tremolo rate (Hz)', value: 1, min: 0.01, max: 20, advanced: true, config: 'tremolo_rate' },
@@ -117,7 +149,15 @@ export const effectFields = [
     { key: 'song.delayBeats', label: 'Delay length (beats)', min: 0.03125, max: 4, value: 0.5 },
     { key: 'song.delayFeedback', label: 'Delay feedback', min: 0, max: 0.85, value: 0.25 },
     { key: 'song.roomMix', label: 'Room mix', min: 0, max: 1, value: 0 },
-    { key: 'song.compressorThreshold', label: 'Compressor threshold (dBFS)', min: -60, max: 0, value: -24 },
+    { key: 'song.masterThreshold', label: 'Master threshold (dBFS)', min: -60, max: 0, value: -18 },
+    { key: 'song.masterRatio', label: 'Master ratio', min: 1, max: 20, value: 2 },
+    { key: 'song.masterKnee', label: 'Master knee (dB)', min: 0, max: 24, value: 6 },
+    { key: 'song.masterAttack', label: 'Master attack (seconds)', min: 0.0001, max: 1, value: 0.02 },
+    { key: 'song.masterRelease', label: 'Master release (seconds)', min: 0.001, max: 5, value: 0.15 },
+    { key: 'song.masterMakeup', label: 'Master compressor makeup (dB)', min: -24, max: 24, value: 0 },
+    { key: 'song.peakCeilingDbtp', label: 'Peak ceiling (dBTP)', min: -12, max: -0.1, value: -1 },
+    { key: 'song.masterGainDb', label: 'Saved loudness gain (dB)', min: -36, max: 24, value: 0 },
+    { key: 'song.compressorThreshold', label: 'Legacy compressor threshold (dBFS)', min: -60, max: 0, value: -24 },
 ] as const;
 
 export type InstrumentKey = typeof instrumentFields[number]['key'];
@@ -210,7 +250,7 @@ export class SoundSource {
             const value = this.assignmentFor(ancestor.track, child.source_start);
             inherited = value ? { value, placement: parent } : this.inheritedAssignment(parent);
         } else if (child) {
-            const assignment = this.effects.get('track.instrument')?.filter(value => value.span_end <= child.source_start).at(-1);
+            const assignment = this.effects.get('song.instrument')?.filter(value => value.span_end <= child.source_start).at(-1);
             if (assignment) inherited = { value: assignment };
         }
         this.inherited.set(index, inherited ?? null);
@@ -270,23 +310,89 @@ export class SoundSource {
         return binding.resolved ? this.usageBySource.get(binding.resolved.range.start) ?? [] : [];
     }
 
+    voiceEdits(site: SoundConfiguration, values: Partial<VoiceConfig>): Edit[] {
+        if (site.kind !== 'voice') throw Error('Select a Voice declaration.');
+        const { formant_scale, ...fields } = values;
+        return this.configurationEdits(site, formant_scale === undefined ? fields : { ...fields, formantScale: formant_scale });
+    }
+
+    chipEdits(site: SoundConfiguration, values: {
+        file?: string; mode?: string; track?: number; mute?: string[]; sample?: string; overlap?: string; release?: string;
+    }): Edit[] {
+        if (site.kind !== 'chip') throw Error('Select a Chip declaration.');
+        return this.configurationEdits(site, values);
+    }
+
+    literalConfigurationFields(site: SoundConfiguration, keys: string[]): ReadonlySet<string> {
+        const args = site.expression?.FunctionCall?.args ?? [];
+        if (args.some(arg => !arg.ObjectLit)) return new Set();
+        const object = new Map(args[0]?.ObjectLit ?? []);
+        return new Set(keys.filter(key => {
+            const name = key === 'formant_scale' ? 'formantScale' : key;
+            const field = object.get(name);
+            return !field || field.StringLit !== undefined || field.Number !== undefined ||
+                field.Array?.every(item => item.StringLit !== undefined);
+        }));
+    }
+
+    private configurationEdits(site: SoundConfiguration, values: Record<string, string | number | string[]>): Edit[] {
+        const range = site.binding?.resolved?.range;
+        if (!range) throw Error('Select an instrument declaration.');
+        const parts = tokens(this.source, range);
+        const call = delimited(parts, parts.findIndex(token => token.text === '('));
+        if (!call) throw Error('The instrument declaration changed.');
+        const object = call.entries[0];
+        const fields = object?.[0].text === '{' ? delimited(object, 0) : undefined;
+        if (object && !fields) throw Error('Edit the computed configuration in Code.');
+        const expressions = new Map(site.expression?.FunctionCall?.args[0]?.ObjectLit ?? []);
+        const edits: Edit[] = [];
+        const additions: string[] = [];
+        for (const [name, value] of Object.entries(values)) {
+            const field = fields?.entries.find(entry => propertyName(entry) === name);
+            if (!field) {
+                const property = name === 'track' ? '"track"' : name;
+                additions.push(`${property}: ${JSON.stringify(value)}`);
+                continue;
+            }
+            const expression = expressions.get(name);
+            const editable = typeof value === 'string' ? expression?.StringLit !== undefined :
+                typeof value === 'number' ? expression?.Number !== undefined :
+                    expression?.Array?.every(item => item.StringLit !== undefined);
+            if (!editable) throw Error(`Edit the computed ${name} in Code.`);
+            const current = bounds(field.slice(2))!;
+            edits.push({ ...current, text: JSON.stringify(value) });
+        }
+        const insert = fields ? addToList(this.source, fields, additions) :
+            additions.length ? { start: call.close.start, end: call.close.start, text: `{${additions.join(', ')}}` } : undefined;
+        return insert ? [...edits, insert] : edits;
+    }
+
     configurations(): SoundConfiguration[] {
         if (this.configurationSites) return this.configurationSites;
         const result: SoundConfiguration[] = [];
         const makeBinding = (statement: Declaration | Assignment, name?: string): SoundBinding | undefined => {
             const range = assignmentValue(this.source, this.range(statement));
             const call = statement.value.FunctionCall;
-            if (!range || !call || !['Oscillator', 'loadPreset'].includes(call.function)) return;
+            if (!range || !call || !['Oscillator', 'Voice', 'Chip', 'loadPreset'].includes(call.function)) return;
             const fields = new Map(call.args.find(arg => arg.ObjectLit)?.ObjectLit ?? []);
             const waveform = fields.get('type')?.StringLit ?? 'triangle';
             const preset = call.function === 'loadPreset' && call.args[0]?.StringLit !== 'Oscillator'
                 ? call.args[0]?.StringLit : undefined;
             return { name, local: range, resolved: { expression: statement.value, range }, preset,
-                config: this.configBySource.get(range.start) ?? {
+                config: this.configBySource.get(range.start) ?? (name
+                    ? this.song.instruments.find(item => item.key === 'const:' + name)?.config : undefined) ?? {
                     waveform, mixer: (fields.get('mixer') ?? fields.get('gain'))?.Number,
                     attack: fields.get('attack')?.Number, decay: fields.get('decay')?.Number,
                     sustain: fields.get('sustain')?.Number, release: fields.get('release')?.Number,
                     detune: fields.get('detune')?.Number,
+                    voice: call.function === 'Voice' ? {
+                        preset: (fields.get('preset')?.StringLit ?? 'soft') as VoiceConfig['preset'],
+                        overlap: (fields.get('overlap')?.StringLit ?? 'polyphonic') as VoiceConfig['overlap'],
+                        release: (fields.get('release')?.StringLit ?? 'natural') as VoiceConfig['release'],
+                        gain: fields.get('gain')?.Number ?? 0.7,
+                        formant_scale: fields.get('formantScale')?.Number ?? 1,
+                        breath: fields.get('breath')?.Number ?? 1,
+                    } : undefined,
                 } };
         };
         walk(this.song.program.statements, statement => {
@@ -297,7 +403,8 @@ export class SoundSource {
                 const binding = makeBinding(value, declaration?.name);
                 if (!binding) return;
                 const call = value.value.FunctionCall!;
-                const kind = call.function === 'Oscillator' || call.args[0]?.StringLit === 'Oscillator' ? 'oscillator' : 'preset';
+                const kind = call.function === 'Voice' ? 'voice' : call.function === 'Chip' ? 'chip' :
+                    call.function === 'Oscillator' || call.args[0]?.StringLit === 'Oscillator' ? 'oscillator' : 'preset';
                 result.push({ ...this.range(value), kind, binding, expression: value.value,
                     label: `${declaration?.name ?? 'track instrument'} ${kind}` });
             } else if (assignment?.value.ObjectLit && assignment.target.endsWith('.noteNames')) {
@@ -449,7 +556,7 @@ export class SoundSource {
         // Insert immediately before the earliest source expression that may need the copy.
         // A declaration derived from a named patch still has access to its preceding constants.
         const declaration = binding.name && this.declarations.get(binding.name);
-        const at = declaration ? this.range(declaration).start : this.timingHeaderEnd();
+        const at = declaration ? this.range(declaration).start : 0;
         let text = binding.resolved && this.source.slice(binding.resolved.range.start, binding.resolved.range.end);
         if (!declaration || text === undefined) {
             text = instrumentSource(binding.config);
@@ -458,11 +565,6 @@ export class SoundSource {
         const noteMap = Object.keys(aliases).length ? name + '.noteNames = ' + this.noteMapValue(aliases) + ';\n' : '';
         return [{ start: at, end: at, text: 'const ' + name + ' = ' + text + ';\n' + noteMap },
             this.rebind(binding, name)];
-    }
-
-    private timingHeaderEnd(): number {
-        const marker = this.effects.get('song.timing')?.[0];
-        return marker ? this.afterStatement(this.range(marker).end) : 0;
     }
 
     private afterStatement(end: number): number {
@@ -482,7 +584,7 @@ export class SoundSource {
     changeKitAliases(binding: SoundBinding, aliases: Record<string, KitAlias>, rename: ReadonlyMap<string, string> = new Map()): Edit[] {
         const name = binding.name;
         const declaration = name && this.declarations.get(name);
-        if (!declaration || !this.song.explicit_timing) throw Error('Use a named kit in an explicit-timing song.');
+        if (!declaration) throw Error('Use a named kit.');
         const target = name + '.noteNames';
         const previous = this.effects.get(target)?.[0];
         const text = this.noteMapValue(aliases);
@@ -555,20 +657,19 @@ export class SoundSource {
     }
 
     upgradeKit(binding: SoundBinding, library: SampleLibrary, presetName: string, aliases: Record<string, KitAlias>): Edit[] {
-        const marker = this.timingHeaderEnd();
-        const declaration = binding.name && this.declarations.get(binding.name);
-        if (!declaration || !binding.resolved || !marker) throw Error('Use a named kit in an explicit-timing song.');
+        if (!binding.name || !this.declarations.has(binding.name) || !binding.resolved) throw Error('Use a named kit.');
         const definition = 'library(' + [library.alias, library.index, library.sha256].map(value => JSON.stringify(value)).join(', ') + ');';
         return [
-            { start: marker, end: marker, text: '\n' + definition + '\n' },
+            { start: 0, end: 0, text: definition + '\n' },
             ...this.replacePreset(binding, library.alias + '/' + presetName),
             ...this.changeKitAliases(binding, aliases),
         ];
     }
 
     effectsValue(key: EffectKey): number | undefined {
-        const literal = this.song.score.events.find(event => event.kind.SetProperty?.target === key)?.kind.SetProperty?.value;
-        return literal === undefined ? undefined : Number(literal);
+        const entry = this.song.score.events.find(event => event.time === 0
+            && (event.kind.SongWrite?.property === key || event.kind.SetProperty?.target === key));
+        return entry?.kind.SetProperty ? Number(entry.kind.SetProperty.value) : entry?.kind.SongWrite?.value;
     }
 
     addPinnedPreset(binding: SoundBinding, library: SampleLibrary, preset: string): Edit[] {
@@ -579,7 +680,7 @@ export class SoundSource {
         }
         const edits = this.replacePreset(binding, library.alias + '/' + preset);
         if (!current) {
-            const at = this.timingHeaderEnd();
+            const at = 0;
             const args = [library.alias, library.index, library.sha256].map(value => JSON.stringify(value));
             edits.push({ start: at, end: at, text: (at ? '\n' : '') + `library(${args.join(', ')});\n` });
         }
@@ -617,7 +718,7 @@ export class SoundSource {
                 return { ...range, text: String(value) };
             });
         }
-        const at = this.timingHeaderEnd();
+        const at = 0;
         return [{ start: at, end: at, text: (at ? '\n' : '') + key + ' = ' + value + ';\n' }];
     }
 }

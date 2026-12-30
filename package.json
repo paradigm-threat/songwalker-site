@@ -9,8 +9,12 @@
     "preview": "vite preview",
     "indexnow": "node scripts/submit-indexnow.mjs",
     "build:webos": "node scripts/package-webos.mjs",
-    "test:source": "node --test tests/source-edit.test.mjs",
-    "test:browser": "node tests/stream-smoke.mjs"
+    "test:source": "node --test tests/source-edit.test.mjs tests/mastering.test.mjs",
+    "test:browser": "node tests/stream-smoke.mjs",
+    "build:source-panel": "vite build --config vite.source-panel.config.ts",
+    "build:instrument-hooks": "bash scripts/instrument-hooks.sh build",
+    "test:instrument-hooks": "bash scripts/instrument-hooks.sh test",
+    "build:visualizer": "node scripts/import-visualizer.mjs"
   },
   "devDependencies": {
     "typescript": "^5.7.0",
@@ -19,6 +23,6 @@
   "dependencies": {
     "fflate": "^0.8.2",
     "monaco-editor": "^0.55.1",
-    "songwalker-js": "gitlab:clevertree/songwalker-js#5c31b102c7846061f0bffa9a29c32b7f22dc1e90"
+    "songwalker-js": "gitlab:clevertree/songwalker-js#d0fabb08094bbcde7414012f992f08242bda5787"
   }
 }

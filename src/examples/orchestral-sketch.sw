@@ -1,9 +1,11 @@
-song.timing = "explicit";
+song.masterGainDb = -1.74;
+song.peakCeilingDbtp = -1;
+
 // Orchestral Sketch — Strings and brass ensemble
 const strings = loadPreset("FluidR3_GM/String Ensemble 1")
 const brass = loadPreset("FluidR3_GM/Brass Section")
 const timpani = loadPreset("FluidR3_GM/Timpani")
-track.beatsPerMinute = 88
+song.beatsPerMinute = 44
 
 strings_part()
 brass_part()
