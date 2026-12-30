@@ -68,7 +68,7 @@ export type EffectNode = {
 };
 export type Origin = {
     placement?: number; instrument?: number; chord_member?: number; member_span?: [number, number];
-    alias?: string; step?: number; generated: boolean;
+    alias?: string; choir_vowel?: string; step?: number; generated: boolean;
     written_pitch?: string; pitch_shift?: number; track_shift?: number; pitch_target?: string;
 };
 export type Placement = {
@@ -149,8 +149,13 @@ export function displayBeat(beat: number): string {
     return beatText(beat);
 }
 
+export function quotedCue(note: PlottedNote) {
+    const vowel = note.origin.choir_vowel;
+    return note.instrument.voice_cue ?? (vowel ? { text: vowel, pitched: true } : undefined);
+}
+
 export function displayNoteName(note: PlottedNote): string {
-    const cue = note.instrument.voice_cue;
+    const cue = quotedCue(note);
     return cue ? `${cue.text}${cue.pitched ? ' · ' + note.pitch : ''}` : note.origin.alias ?? note.pitch;
 }
 
@@ -209,7 +214,7 @@ export function rootPlacement(inspection: Inspection, index: number | undefined)
 export function pitchSpan(source: string, offset: (byte: number) => number, note: PlottedNote): [number, number] {
     const [memberStart, memberEnd] = note.origin.member_span ?? [note.source_start, note.source_end];
     const start = offset(memberStart), end = offset(memberEnd);
-    if (note.instrument.voice_cue) return [start, end];
+    if (quotedCue(note)) return [start, end];
     let from = start;
     if (!note.origin.member_span && note.origin.chord_member !== undefined) {
         from++;

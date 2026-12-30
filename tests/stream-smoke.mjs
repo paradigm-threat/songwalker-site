@@ -16,6 +16,7 @@ const storageKey = JSON.stringify(isSnesology ? 'snesology_source' : 'songwalker
 const types = { '.html':'text/html', '.css':'text/css', '.js':'text/javascript', '.wasm':'application/wasm', '.svg':'image/svg+xml' };
 let suppressChoirSample = false;
 const choirRequests = [];
+const vowelRequests = [];
 const drumRequests = [];
 const archiveRequests = [];
 const archivePath = (slug, bytes) => `/songs/${slug}-${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.swa`;
@@ -31,6 +32,7 @@ const server = createServer(async (req, res) => {
             return res.writeHead(200, { 'Content-Type': asset.endsWith('.json') ? 'application/json' : 'application/octet-stream' }).end(file);
         }
         if (name.startsWith('/songwalker-samples/')) choirRequests.push(name);
+        if (name.startsWith('/songwalker-vowels/')) vowelRequests.push(name);
         if (name.startsWith('/songwalker-drums/')) drumRequests.push(name);
         if (name.endsWith('.swa')) archiveRequests.push(name);
         if (suppressChoirSample && name === '/songwalker-samples/a3.wav') return res.writeHead(503).end();
@@ -184,6 +186,10 @@ browserSuite: try {
           AudioBufferSourceNode.prototype.start = function (...args) {
             if (!window.audioChunks.length) window.firstAudioChunkAt = performance.now();
             window.audioChunks.push(this.buffer?.length || 0);
+            if (window.checkChoirSignal && this.buffer) {
+                window.choirPeak = this.buffer.getChannelData(0).reduce(
+                    (peak, value) => Math.max(peak, Math.abs(value)), window.choirPeak || 0);
+            }
             return start.apply(this, args);
           };`,
     });
@@ -205,6 +211,35 @@ browserSuite: try {
         assert.deepEqual(pageErrors, []);
         await evalJs(`document.querySelector('#stop-btn').click()`);
         console.log('Chrome opened the versioned Voice Greeting archive and played it offline.');
+        break browserSuite;
+    }
+    if (process.env.SONGWALKER_VOWEL_CHOIR_ONLY === '1' || process.env.SONGWALKER_TALKING_CHOIR_ONLY === '1') {
+        const talking = process.env.SONGWALKER_TALKING_CHOIR_ONLY === '1';
+        const slug = talking ? 'talking-choir' : 'vowel-choir';
+        const title = talking ? 'Frère Jacques (Talking Choir)' : 'Twinkle, Twinkle (Vowel Choir)';
+        await send('Network.enable');
+        await send('Emulation.setCPUThrottlingRate', { rate: 4 });
+        const address = 'http://127.0.0.1:' + server.address().port + '/?example=' + slug;
+        await send('Page.navigate', { url: address });
+        await until(() => evalJs(`window.musicPlayAttached &&
+            document.querySelector('#status').hasAttribute('data-example-ready') &&
+            document.querySelector('#save-btn').textContent === 'Download .swa'`), title + ' archive did not open');
+        assert.equal(await evalJs(`document.querySelector('#song-select option[value="${slug}"]').textContent`), title);
+        assert.equal(archiveRequests.length, 1);
+        assert.match(archiveRequests[0], new RegExp('^/songs/' + slug + '-[a-f0-9]{16}[.]swa$'));
+        assert.deepEqual(vowelRequests, []);
+        await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+        await evalJs(`window.checkChoirSignal = true; document.querySelector('#play-btn').focus()`);
+        for (const type of ['rawKeyDown', 'keyUp']) {
+            await send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+        }
+        await until(() => evalJs('window.choirPeak > 0.02'), 'No audible choir playback after the browser went offline');
+        assert.equal(await evalJs('document.querySelector("#status-errors").textContent'), '');
+        assert.equal(await evalJs('document.querySelector("#status-warnings").textContent'), '');
+        assert.ok(await evalJs('window.choirPeak < 1'));
+        assert.deepEqual(pageErrors, []);
+        await evalJs(`document.querySelector('#stop-btn').click()`);
+        console.log(`Chrome played ${title} offline with no separate sample requests.`);
         break browserSuite;
     }
     if (process.env.SONGWALKER_MASTERING_ONLY === '1') {

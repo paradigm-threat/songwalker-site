@@ -38,6 +38,8 @@ if (process.env.SONGWALKER_MODERN_CATALOG && !modern) throw Error('Modern Essent
 const exampleList = [
     ['first-groove', 'First Groove'],
     ['sleep-choir', 'Evening Choir'],
+    ['vowel-choir', 'Twinkle, Twinkle (Vowel Choir)'],
+    ['talking-choir', 'Frère Jacques (Talking Choir)'],
     ['synth-waves', 'Synth Waves'],
     ['slow-echo', 'Slow Echo'],
     ['voice-greeting', 'Voice Greeting'],
