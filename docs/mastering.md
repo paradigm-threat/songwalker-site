@@ -21,20 +21,31 @@ track bass() {
 
 ## Demo measurements
 
-FFmpeg measured each stereo WAV before and after at 48 kHz. The 44.1 kHz column reports the independently measured peak of the finished WAV at the web player’s export rate. Limiter reduction is the maximum measured by Songwalker in the finished 48 kHz render.
+FFmpeg measured all 19 bundled stereo WAV exports using their pinned samples and each export’s sample rate. The baseline is the preceding production release. The release check requires all 19 examples and a measured true peak below −1 dBTP at both rates.
 
-| Demo | Before LUFS | Before dBTP | After LUFS | After dBTP | After 44.1 kHz dBTP | Limiter reduction |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Chiptune March | −21.4 | −8.6 | −16.0 | −2.8 | −2.9 | 0.0 dB |
-| Composite Demo | −28.2 | −18.4 | −16.0 | −6.2 | −6.2 | 0.0 dB |
-| First Groove | −24.9 | −11.7 | −16.0 | −2.6 | −2.6 | 0.0 dB |
-| Rock Beat | −27.1 | −9.8 | −17.6 | −1.2 | −1.2 | 1.0 dB |
-| Evening Choir | −31.8 | −20.8 | −20.0 | −9.0 | −9.0 | 0.0 dB |
-| Slow Echo | −23.8 | −13.6 | −16.0 | −5.8 | −5.8 | 0.0 dB |
-| Synth Waves | −25.2 | −9.5 | −16.2 | −1.2 | −1.2 | 1.0 dB |
-| Voice Greeting | −16.4 | −14.1 | −16.0 | −13.6 | −13.7 | 0.0 dB |
+| Demo | Target LUFS | Before 48 kHz LUFS / dBTP | After 48 kHz LUFS / dBTP | After 44.1 kHz LUFS / dBTP |
+| --- | ---: | ---: | ---: | ---: |
+| 432 Hz Meditation | −20 | −6.7 / −0.8 | −20.0 / −14.2 | −20.0 / −14.2 |
+| Additive Keys | −16 | −25.1 / −15.6 | −16.1 / −6.6 | −16.0 / −6.3 |
+| Ambient Drift | −20 | −7.7 / −0.5 | −20.0 / −12.8 | −20.1 / −12.8 |
+| Chiptune March | −16 | −16.0 / −2.8 | −16.0 / −2.8 | −16.1 / −2.9 |
+| Composite Demo | −16 | −16.0 / −6.2 | −16.0 / −6.2 | −16.0 / −6.2 |
+| First Groove | −16 | −16.0 / −2.6 | −16.0 / −2.6 | −16.0 / −2.6 |
+| Funk Slap | −16 | −13.4 / −1.7 | −16.0 / −4.3 | −16.0 / −4.3 |
+| Harp & Strings | −16 | −8.0 / −0.7 | −16.0 / −8.6 | −16.0 / −8.6 |
+| Jazz Café | −16 | −7.9 / −0.4 | −16.0 / −8.6 | −16.0 / −8.6 |
+| Latin Groove | −16 | −9.3 / −0.9 | −16.0 / −7.7 | −16.0 / −7.7 |
+| Modern Groove | −16 | −24.1 / −11.8 | −16.0 / −3.7 | −16.0 / −3.7 |
+| Orchestral Sketch | −16 | −14.3 / −3.5 | −16.0 / −5.3 | −16.0 / −5.3 |
+| Piano Ballad | −16 | −13.3 / −2.0 | −16.1 / −4.8 | −16.0 / −5.0 |
+| Rock Beat | −16 | −17.6 / −1.2 | −17.6 / −1.2 | −17.6 / −1.2 |
+| Evening Choir | −20 | −20.0 / −9.0 | −20.0 / −9.0 | −20.1 / −9.0 |
+| Slow Echo | −16 | −16.0 / −5.8 | −16.0 / −5.8 | −16.1 / −5.8 |
+| Synth Waves | −16 | −16.2 / −1.2 | −16.2 / −1.2 | −16.2 / −1.2 |
+| Tidal Sleep | −20 | −32.3 / −23.1 | −20.0 / −10.8 | −20.0 / −10.9 |
+| Voice Greeting | −16 | −16.0 / −13.6 | −16.0 / −13.6 | −16.2 / −13.7 |
 
-Rock Beat keeps its drum transients. Evening Choir stays quieter as a sleep demo. Rock Beat’s kit already ships with the player, so the example is available in the base build. Eight other examples require the release sample catalog. Generated Modern Essentials examples require the factory bank. The verified catalogs for those demos were unavailable locally.
+432 Hz Meditation, Ambient Drift, Evening Choir and Tidal Sleep use the quieter −20 LUFS target. Rock Beat stays below its loudness target to preserve its drum transients. The 19-demo release uses the verified sample catalog and Modern Essentials factory bank.
 
 ## Build and verify
 
@@ -48,7 +59,7 @@ export SONGWALKER_JS_DIST="$PWD/../js/dist"
 npm run build
 npm run test:source
 SONGWALKER_MASTERING_ONLY=1 npm run test:browser
-node scripts/audit-demo-loudness.mjs
+node scripts/audit-demo-loudness.mjs --require-complete
 ```
 
-The demo audit requires Node 24, FFmpeg and FFprobe. Set `SONGWALKER_EXAMPLE_CATALOG` to the release catalog and `SONGWALKER_MODERN_CATALOG` to the factory bank parent directory when they are available. Add `--plan` to print proposed gains without editing source.
+The demo audit requires Node 24, FFmpeg and FFprobe. Set `SONGWALKER_EXAMPLE_CATALOG` to the release catalog and `SONGWALKER_MODERN_CATALOG` to the factory bank parent directory when they are available. Add `--plan` to print proposed gains without editing source. Set `SONGWALKER_DEMO_WAV_DIRECTORY` to retain both exported WAVs per demo.

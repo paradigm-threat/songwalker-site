@@ -1,3 +1,6 @@
+song.masterGainDb = -2.61;
+song.peakCeilingDbtp = -1;
+
 // Funk Slap — Slap bass, clavinet, and drums
 const clav = loadPreset("FluidR3_GM/Clavinet")
 const bass = loadPreset("FluidR3_GM/Slap Bass 1")

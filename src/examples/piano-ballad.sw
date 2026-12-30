@@ -1,3 +1,6 @@
+song.masterGainDb = -2.77;
+song.peakCeilingDbtp = -1;
+
 // Piano Ballad — Sampler preset + reverb, polyphonic chords
 const piano = loadPreset("FluidR3_GM/Acoustic Grand Piano")
 song.beatsPerMinute = 36

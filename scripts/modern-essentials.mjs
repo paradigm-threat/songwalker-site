@@ -6,6 +6,9 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export const modernExamples = [
     ['modern-groove', 'Modern Groove', `
+song.masterGainDb = 8.06;
+song.peakCeilingDbtp = -1;
+
 song.beatsPerMinute = 52;
 song.chorusMix = 0.09;
 song.roomMix = 0.055;
@@ -38,6 +41,9 @@ track percussion() {
 }
 `],
     ['additive-keys', 'Additive Keys', `
+song.masterGainDb = 9.05;
+song.peakCeilingDbtp = -1;
+
 song.beatsPerMinute = 48;
 song.delayMix = 0.10;
 song.delayBeats = 0.75;
@@ -53,6 +59,9 @@ track harmony() { track.instrument = organ; F3*44@1.8 A3*41@1.8 2 D3*43@1.8 G3*4
 track bells() { track.instrument = bell; C5*42@0.5 1.5 G5*32@0.5 1.5 E5*35@0.7 1 }
 `],
     ['tidal-sleep', 'Tidal Sleep · 432 Hz', `
+song.masterGainDb = 12.32;
+song.peakCeilingDbtp = -1;
+
 song.beatsPerMinute = 23;
 song.tuningPitch = 432;
 song.chorusMix = 0.045;
