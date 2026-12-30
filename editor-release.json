@@ -1,12 +1,12 @@
 {
-  "editor": "aa2db17d703c46d04b903be37d5638af9b1b9cd2",
-  "sdk": "8b092c5a4e226e165ff320890197ecce76bb767d",
+  "editor": "e322a2523c0e275f6eb78d5d3b75ec13b6b58915",
+  "sdk": "76d6d5f66a6a65eda6989510f87126aabfbc8dea",
   "site": "songwalker-web",
   "archiveFormat": 1,
   "sampleEditor": 1,
   "restMigration": false,
   "legacyRestPlayback": false,
-  "coreWasmSha256": "76a4c6d056875aa04587055f480852673947181640817f5acf0f268c2f9a05d7",
+  "coreWasmSha256": "492ab4746b257b8472e308ce3a2ac9ca62c8d57e2c5c70f7135077d18f492bcf",
   "codeCursor": 1,
   "firstGrooveSha256": "b7efb4e56685ff254aca50a07176a3a906b46fcdaea99fd6564bf3c922743da6",
   "tvAdjacentFocus": 1,
@@ -14,7 +14,7 @@
   "sleepChoirSha256": "bfc2dd6c5fb2d07abf54db5e1f7fcdc7913114cbf86e69421222ef295ed11a37",
   "continuousTracker": true,
   "editorDensityControls": true,
-  "core": "91e9d6d911f8bf8c5236dd4c3f400af78a800716",
+  "core": "76b81e8ebf3cddee7044c98e16e635da7e54d6ac",
   "modernCatalog": "2196b3ace302abe5c429ac555b5251fc10ae6e7e",
   "modernEssentials": true,
   "pitchAndFilterModulation": true,
@@ -65,15 +65,15 @@
   },
   "pitchedTrackCalls": true,
   "trackEffects": true,
-  "editorBundle": "assets/main-6AYaA2wM.js",
-  "coreWasm": "assets/songwalker_core_bg-UqI_0X5d.wasm",
+  "editorBundle": "assets/main-TPPCOMsz.js",
+  "coreWasm": "assets/songwalker_core_bg-CesHaTWh.wasm",
   "sampleWorkspace": true,
   "pitchAnalysis": true,
   "sampleRanges": true,
   "singleTimingModel": true,
   "isolatedTrackState": true,
   "retroDrumKit": "snesology-retro/v1",
-  "sdkPin": "8b092c5a4e226e165ff320890197ecce76bb767d",
+  "sdkPin": "76d6d5f66a6a65eda6989510f87126aabfbc8dea",
   "catalog": "68253d4543995fcf8353000419153694cc21a80c",
   "samplePreviewTrackTuning": true,
   "silentUnmappedKeys": true,
@@ -88,7 +88,7 @@
   "chipWasmSha256": "69f58841b94a8c212d6538ef0551ed70ce350acd42d7e1968db54e2a5203b26a",
   "mastering": true,
   "listeningLimiter": true,
-  "wasmSdkPackageSha256": "3d7d8bc5abfe22ef0721bc4409991570e969fc489b5d5f77efbd892e90ba4a13",
+  "wasmSdkPackageSha256": "d628bc82cc25249e37a9dad16ad4a0050e13339150f555ba6c6f8d02bdee8686",
   "demoLoudnessAudit": {
     "432hz-meditation": {
       "44100": {
@@ -311,5 +311,7 @@
       "targetLufs": -16
     }
   },
-  "choirVowels": true
+  "choirVowels": true,
+  "audioQa": true,
+  "audioQaWorker": "assets/song-quality.worker-BzsWCFWj.js"
 }

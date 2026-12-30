@@ -354,10 +354,10 @@
             }
         }
     </style>
-  <script type="module" crossorigin src="/assets/main-6AYaA2wM.js"></script>
+  <script type="module" crossorigin src="/assets/main-TPPCOMsz.js"></script>
   <link rel="modulepreload" crossorigin href="/assets/monaco-editor-cmCfzw9_.js">
   <link rel="stylesheet" crossorigin href="/assets/monaco-editor-lE0XZrts.css">
-  <link rel="stylesheet" crossorigin href="/assets/main-BQX_5Ez8.css">
+  <link rel="stylesheet" crossorigin href="/assets/main-DbH1stW8.css">
 </head>
 
 <body>
@@ -379,6 +379,7 @@
         <div class="workspace-tabs" role="tablist" aria-label="Workspace">
             <button type="button" role="tab" id="tab-editor" aria-controls="panel-editor" aria-selected="true">Editor</button>
             <button type="button" role="tab" id="tab-library" aria-controls="panel-library" aria-selected="false" tabindex="-1">Songs</button>
+            <button type="button" role="tab" id="tab-quality" aria-controls="panel-quality" aria-selected="false" tabindex="-1">Audio QA<span id="qa-tab-count" hidden></span></button>
             <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
             <button type="button" role="tab" id="tab-commands" aria-controls="panel-commands" aria-selected="false" tabindex="-1">Commands</button>
         </div>
@@ -879,6 +880,26 @@
             </section>
         </div>
     </div>
+    <section class="workspace-panel" id="panel-quality" role="tabpanel" aria-labelledby="tab-quality" hidden>
+        <h2>Audio quality</h2>
+        <p>Check the first 90 seconds of the song render or a local PCM WAV.</p>
+        <div class="roll-tools">
+            <button id="qa-render" type="button" aria-disabled="true">Check song audio</button>
+            <button id="qa-cancel" type="button" aria-disabled="true">Cancel check</button>
+            <label>Local WAV <input id="qa-wav" type="file" accept=".wav,audio/wav,audio/x-wav"></label>
+        </div>
+        <p id="qa-audio-status" role="status"></p>
+        <audio id="qa-preview" controls aria-label="Local WAV playback" hidden></audio>
+        <ol id="qa-audio-findings" aria-label="Audio findings"></ol>
+        <h3>Notation</h3>
+        <label for="qa-rules">Optional harmony rules</label>
+        <p id="qa-rule-hint">Enter beat ranges and allowed pitch classes as JSON. Beats start at 0. Middle C has pitch class 0.</p>
+        <textarea id="qa-rules" rows="3" aria-describedby="qa-rule-hint"
+            placeholder='[{"start_beat":0,"end_beat":4,"pitch_classes":[0,4,7]}]'></textarea>
+        <button id="qa-check" type="button" aria-disabled="true">Check notation</button>
+        <p id="qa-score-status" role="status"></p>
+        <ol id="qa-score-findings" aria-label="Notation findings"></ol>
+    </section>
     <section class="workspace-panel" id="panel-commands" role="tabpanel" aria-labelledby="tab-commands" hidden>
         <label for="song-command-query">Find a command</label>
         <input id="song-command-query" type="search">
