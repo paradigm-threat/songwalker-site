@@ -679,56 +679,30 @@ function exampleSampleLoader() {
     return loader;
 }
 
-test('the offline choir archive preserves vowels in the score and on a late-joining receiver', async t => {
+test('Talking Choir plays the five published phonemes offline and survives a receiver seek', async t => {
     const examples = homepageExamples();
-    await homepageExamplesPlugin(examples, fileURLToPath(new URL('.', engine)), false, ['vowel-choir']);
-    const bytes = examples.assets.get('songs/vowel-choir.swa')[1];
-    const original = openSongArchive(bytes);
-    t.after(() => original.free());
-    assert.ok(bytes.length < 5_000_000);
-    assert.ok(original.manifest.files.every(file => 'embedded' in file.storage));
-    for (const vowel of ['ah', 'oh', 'ooh']) {
-        const data = original.embeddedFile('songwalker-vowels/' + vowel + '.wav');
-        const wav = new DataView(data.buffer, data.byteOffset, data.byteLength);
-        // The sample after the held loop matches its first sample, so pitch
-        // interpolation at the loop seam sees the same waveform as the tail.
-        assert.equal(wav.getInt16(44, true), wav.getInt16(44 + 38400 * 2, true));
-    }
-    const archive = openSongArchive(original.save(original.source()));
-    t.after(() => archive.free());
-    const doc = new SongDocument(archive.playbackSource());
-    t.after(() => doc.free());
-    const notes = plottedNotes(doc.inspection());
-    assert.equal(displayNoteName(notes[0]), 'Ah · C4');
-    assert.deepEqual(doc.inspection().required_presets, ['Vowels/Ah', 'Vowels/Oh', 'Vowels/Ooh']);
-    const fetch = t.mock.method(globalThis, 'fetch', () => { throw Error('A choir archive sample was fetched'); });
-    const pack = doc.package_bytes();
-    const prep = new SongPresetPreparation(exampleSampleLoader());
-    const prepared = await prep.preparePackage(pack, { ...archive.assetOptions(), fallback: 'error' });
-    assert.deepEqual(prepared.substitutions, []);
-    const host = doc.stream(24000, prepared.json);
-    const receiver = SongStream.from_package(pack, 24000, prepared.json);
-    t.after(() => { host.free(); receiver.free(); });
-
-    const target = 60000;
-    while (host.position < target) host.next_stereo(Math.min(4096, target - host.position));
-    receiver.seek(target);
-    const playing = host.next_stereo(1024);
-    assert.ok(playing.some(sample => Math.abs(sample) > 0.02));
-    assert.deepEqual(receiver.next_stereo(1024), playing);
-    assert.equal(fetch.mock.calls.length, 0);
-});
-
-test('Talking Choir speaks, sings, and renders all three embedded vowels in the round', async t => {
-    const examples = homepageExamples();
+    assert.ok(!examples.assets.has('songs/vowel-choir.sw'));
     await homepageExamplesPlugin(examples, fileURLToPath(new URL('.', engine)), false, ['talking-choir']);
     const bytes = examples.assets.get('songs/talking-choir.swa')[1];
-    const archive = openSongArchive(bytes);
+    const original = openSongArchive(bytes);
+    t.after(() => original.free());
+    const archive = openSongArchive(original.save(original.source()));
     t.after(() => archive.free());
+    assert.ok(bytes.length < 5_000_000);
     assert.ok(archive.manifest.files.every(file => 'embedded' in file.storage));
-    assert.deepEqual(archive.manifest.files.filter(file => file.path.endsWith('.wav')).map(file => file.path).sort(), [
-        'songwalker-vowels/ah.wav', 'songwalker-vowels/oh.wav', 'songwalker-vowels/ooh.wav',
-    ]);
+    const names = ['ah', 'mmm', 'oh', 'ooh', 'rrr'];
+    const bank = 'songwalker-vowels/v2/';
+    assert.deepEqual(archive.manifest.files.filter(file => file.path.endsWith('.wav')).map(file => file.path).sort(),
+        names.map(name => bank + name + '.wav'));
+    for (const name of names) {
+        const preset = JSON.parse(new TextDecoder().decode(archive.embeddedFile(bank + name + '.json')));
+        const zone = preset.node.config.zones[0];
+        assert.ok(preset.metadata.license && preset.metadata.source);
+        const data = archive.embeddedFile(bank + name + '.wav');
+        const wav = new DataView(data.buffer, data.byteOffset, data.byteLength);
+        assert.equal(wav.getInt16(44, true), wav.getInt16(44 + zone.loop.end * 2, true));
+        if (name === 'ooh') assert.equal(zone.pitch.rootNote, 45);
+    }
 
     const doc = new SongDocument(archive.playbackSource());
     t.after(() => doc.free());
@@ -743,22 +717,31 @@ test('Talking Choir speaks, sings, and renders all three embedded vowels in the 
 
     const choir = notes.filter(note => note.origin.choir_vowel);
     const starts = choir.filter(note => note.time === 8 || note.time === 16);
-    assert.deepEqual(starts.map(note => note.origin.choir_vowel).sort(), ['Ah', 'Ah', 'Oh']);
+    assert.deepEqual(starts.map(note => note.origin.choir_vowel).sort(), ['Ah', 'Ah', 'Oh', 'Ooh', 'Ooh']);
+    assert.ok(choir.filter(note => note.origin.choir_vowel === 'Ooh').every(note => midiPitch(note.pitch) <= 48));
     assert.deepEqual([...new Set(choir.map(note => note.instrument.preset_ref))].sort(), [
-        'Vowels/Ah', 'Vowels/Oh', 'Vowels/Ooh',
+        'Vowels/Ah', 'Vowels/Mmm', 'Vowels/Oh', 'Vowels/Ooh', 'Vowels/Rrr',
     ]);
 
     const fetch = t.mock.method(globalThis, 'fetch', () => { throw Error('External choir sample fetch'); });
-    const prepared = await new SongPresetPreparation(exampleSampleLoader()).preparePackage(doc.package_bytes(),
+    const pack = doc.package_bytes();
+    const prepared = await new SongPresetPreparation(exampleSampleLoader()).preparePackage(pack,
         { ...archive.assetOptions(), fallback: 'error' });
     assert.deepEqual(prepared.substitutions, []);
     const stream = doc.stream(12000, prepared.json);
     t.after(() => stream.free());
-    for (const beat of [0.5, 3.5, 8.5, 16.5, 24.25]) {
+    for (const beat of [0.5, 3.5, 8.5, 16.5, 24.25, 49.45, 50.6]) {
         stream.seek(Math.round(beat * 60 / 88 * 12000));
         const peak = stream.next_stereo(1024).reduce((max, value) => Math.max(max, Math.abs(value)), 0);
         assert.ok(peak > 0.01 && peak < 1, `Beat ${beat} must produce clean audio`);
     }
+    const host = doc.stream(12000, prepared.json);
+    const receiver = SongStream.from_package(pack, 12000, prepared.json);
+    t.after(() => { host.free(); receiver.free(); });
+    const target = Math.round(16.5 * 60 / 88 * 12000);
+    while (host.position < target) host.next_stereo(Math.min(4096, target - host.position));
+    receiver.seek(target);
+    assert.deepEqual(receiver.next_stereo(1024), host.next_stereo(1024));
     assert.equal(fetch.mock.calls.length, 0);
 });
 

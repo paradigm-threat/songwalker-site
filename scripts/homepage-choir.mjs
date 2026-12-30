@@ -176,13 +176,24 @@ const retroVoices = [
 ];
 
 function vowelChoirAssets() {
-    const directory = 'songwalker-vowels';
+    const directory = 'songwalker-vowels/v2';
     const files = new URL('../src/examples/choir-vowels/', import.meta.url);
     const attribution = readFileSync(new URL('ATTRIBUTION.md', files), 'utf8');
     const entries = [];
     const assets = new Map();
     const integrity = {};
-    for (const name of ['Ah', 'Oh', 'Ooh']) {
+    const vocalSet = {
+        license: 'CC-BY-4.0', source: 'https://zenodo.org/records/1193957',
+        author: 'Julia Wilkins, Prem Seetharaman, Alison Wahl, and Bryan Pardo',
+    };
+    const voices = [
+        ['Ah', 60, 38_400, vocalSet],
+        ['Oh', 60, 38_400, vocalSet],
+        ['Ooh', 45, 33_600, { license: 'CC0-1.0', source: 'https://freesound.org/s/368729/', author: 'antoinevg' }],
+        ['Rrr', 46, 21_600, { license: 'CC-BY-3.0', source: 'https://freesound.org/s/210434/', author: 'Iwan Gabovitch (qubodup)' }],
+        ['Mmm', 60, 4_320, { license: 'CC0-1.0', source: 'https://freesound.org/s/469603/', author: 'bolkmar' }],
+    ];
+    for (const [name, rootNote, loopEnd, metadata] of voices) {
         const key = name.toLowerCase();
         const path = key + '.wav';
         const wav = readFileSync(new URL(path, files));
@@ -192,19 +203,14 @@ function vowelChoirAssets() {
         const presetPath = key + '.json';
         const preset = json({
             format: 'songwalker-preset', version: 1, name, category: 'sampler', tags: ['choir', 'voice'],
-            metadata: {
-                license: 'CC-BY-4.0',
-                source: 'https://zenodo.org/records/1193957',
-                author: 'Julia Wilkins, Prem Seetharaman, Alison Wahl, and Bryan Pardo',
-                description: attribution,
-            },
+            metadata: { ...metadata, description: attribution },
             fallback: { waveform: 'sine', gain: 0.06, attack: 0.6, release: 1.6 },
             node: { type: 'sampler', config: {
                 defaultEnvelope: { attack: 0.16, decay: 0.55, sustain: 0.78, release: 0.7 },
                 zones: [{
-                    pitch: { rootNote: 60, fineTuneCents: 0 },
+                    pitch: { rootNote, fineTuneCents: 0 },
                     sampleRate: 24_000,
-                    loop: { start: 0, end: 38_400 },
+                    loop: { start: 0, end: loopEnd },
                     audio: { type: 'external', path, codec: 'wav', sha256: integrity[path] },
                 }],
             }},
@@ -215,12 +221,9 @@ function vowelChoirAssets() {
     }
     const index = json({ format: 'songwalker-index', version: 1, name: 'Typed Vowel Choir', entries, integrity });
     assets.set(directory + '/index.json', ['application/json', index]);
-    const indexDigest = digest(index);
-    for (const name of ['vowel-choir', 'talking-choir']) {
-        const source = readFileSync(new URL(`../src/examples/${name}.sw`, import.meta.url), 'utf8')
-            .replace('@VOWEL_INDEX_SHA256@', indexDigest);
-        assets.set(`songs/${name}.sw`, ['text/plain; charset=utf-8', Buffer.from(source)]);
-    }
+    const source = readFileSync(new URL('../src/examples/talking-choir.sw', import.meta.url), 'utf8')
+        .replace('@VOWEL_INDEX_SHA256@', digest(index));
+    assets.set('songs/talking-choir.sw', ['text/plain; charset=utf-8', Buffer.from(source)]);
     return assets;
 }
 

@@ -213,10 +213,9 @@ browserSuite: try {
         console.log('Chrome opened the versioned Voice Greeting archive and played it offline.');
         break browserSuite;
     }
-    if (process.env.SONGWALKER_VOWEL_CHOIR_ONLY === '1' || process.env.SONGWALKER_TALKING_CHOIR_ONLY === '1') {
-        const talking = process.env.SONGWALKER_TALKING_CHOIR_ONLY === '1';
-        const slug = talking ? 'talking-choir' : 'vowel-choir';
-        const title = talking ? 'Frère Jacques (Talking Choir)' : 'Twinkle, Twinkle (Vowel Choir)';
+    if (process.env.SONGWALKER_TALKING_CHOIR_ONLY === '1') {
+        const slug = 'talking-choir';
+        const title = 'Frère Jacques (Talking Choir)';
         await send('Network.enable');
         await send('Emulation.setCPUThrottlingRate', { rate: 4 });
         const address = 'http://127.0.0.1:' + server.address().port + '/?example=' + slug;
@@ -225,6 +224,7 @@ browserSuite: try {
             document.querySelector('#status').hasAttribute('data-example-ready') &&
             document.querySelector('#save-btn').textContent === 'Download .swa'`), title + ' archive did not open');
         assert.equal(await evalJs(`document.querySelector('#song-select option[value="${slug}"]').textContent`), title);
+        assert.equal(await evalJs(`document.querySelector('#song-select option[value="vowel-choir"]') === null`), true);
         assert.equal(archiveRequests.length, 1);
         assert.match(archiveRequests[0], new RegExp('^/songs/' + slug + '-[a-f0-9]{16}[.]swa$'));
         assert.deepEqual(vowelRequests, []);
