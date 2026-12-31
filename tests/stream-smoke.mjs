@@ -161,6 +161,16 @@ browserSuite: try {
         source: `window.audioChunks = [];
           window.workspaceNavigation = Math.random();
           try {
+              // Editor fixtures enter Studio before exercising hidden editor controls.
+              // The shell fixture deliberately starts with no workspace preference.
+              if (location.search !== '?shell-test') {
+                  const fixturePage = ${storageKey} + '_browser_fixture_page';
+                  if (sessionStorage.getItem(fixturePage) !== location.href) {
+                      sessionStorage.setItem(fixturePage, location.href);
+                      sessionStorage.setItem(${storageKey} + '_workspace_tab_session',
+                          JSON.stringify({ mode: 'studio', linkedExample: new URLSearchParams(location.search).get('example') }));
+                  }
+              }
               if (location.search !== '?midi-connection') localStorage.removeItem(${storageKey} + '_midi_input');
               if (location.search !== '?workspace-persistence' && !new URLSearchParams(location.search).has('full-window-test')) {
                   localStorage.removeItem(${storageKey} + '_workspace_tab');
@@ -3605,7 +3615,8 @@ browserSuite: try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
     assert.equal(await evalJs('document.activeElement.id'), 'tab-commands');
     assert.equal(await evalJs('document.activeElement.getAttribute("aria-selected")'), 'true');
-    assert.equal(await evalJs('document.querySelector(".workspace-navigation").querySelectorAll("button").length'), 8);
+    assert.equal(await evalJs('document.querySelector(".workspace-navigation").querySelectorAll("button").length'), 4);
+    assert.equal(await evalJs('document.querySelector("#panel-studio > .workspace-tabs").querySelectorAll("button").length'), 6);
     assert.equal(await evalJs('document.querySelector("#song-midi-settings")'), null);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
@@ -3615,6 +3626,7 @@ browserSuite: try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await until(() => evalJs('document.querySelector("#panel-commands").hidden && document.activeElement.id === "tab-help"'),
         'Escape should return to the previous workspace');
+    await evalJs('document.querySelector("#tab-studio").focus()');
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     assert.equal(await evalJs('document.activeElement.id'), 'full-window-btn', 'Tab should move from the workspace tabs to Full window');
@@ -3743,7 +3755,7 @@ browserSuite: try {
     await evalJs('document.querySelector("#stop-btn").click()');
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/' });
     await until(() => evalJs('window.musicPlayAttached && document.querySelector(".monaco-editor")'), 'Songwalker editor did not load');
-    assert.equal(await evalJs('document.querySelector("h1").textContent.trim()'), isSnesology ? 'SNESology' : 'Songwalker');
+    assert.equal(await evalJs('document.querySelector("h1").textContent.trim()'), isSnesology ? 'SNESology' : 'SongWalker');
     assert.equal(await evalJs('document.querySelector("link[rel=canonical]").href'),
         isSnesology ? 'https://snesology.org/' : 'https://songwalker.net/');
     console.log('Cold editor timing:', await evalJs(`JSON.stringify({
@@ -3867,10 +3879,10 @@ browserSuite: try {
         await evalJs('document.querySelector("#play-btn").focus()');
         await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 });
         await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 });
-        assert.equal(await evalJs('document.activeElement.id'), 'tab-editor', `Up from Play must reach the workspace tabs at ${width}px`);
+        assert.equal(await evalJs('document.activeElement.id'), 'tab-studio', `Up from Play must reach the active workspace tab at ${width}px`);
         await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
         await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
-        assert.equal(await evalJs('document.activeElement.id'), 'play-btn', `Down from Editor must return to Play at ${width}px`);
+        assert.equal(await evalJs('document.activeElement.id'), 'play-btn', `Down from Studio must return to Play at ${width}px`);
     }
     const homepage = 'http://127.0.0.1:' + server.address().port + '/?sample-test';
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
@@ -3903,6 +3915,7 @@ browserSuite: try {
     assert.equal(await evalJs('document.activeElement.id'), 'sample-fallback');
     assert.equal(await evalJs('localStorage.getItem("songwalker_sample_fallback")'), 'sine');
     console.log('Chrome passed choir preload, cold cache, unavailable-sample fallback, and Settings persistence.');
+    await evalJs('document.querySelector("#tab-editor").click()');
     const dragUrl = 'http://127.0.0.1:' + server.address().port + '/?drag-test';
     await send('Page.navigate', { url: dragUrl });
     await until(() => evalJs('window.musicPlayAttached && document.querySelector("#song-grid button")'), 'Dense song did not open');

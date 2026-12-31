@@ -103,9 +103,12 @@ export function mountWorkspaceTabs() {
     function activate(id: string, focus = false) {
         if (id === 'player' || id === 'library' || id === 'studio') {
             showMode(id, focus);
-        } else {
-            showMode('studio');
+        } else if (workspace.dataset.workspaceMode === 'studio') {
             showStudio(id, focus);
+        } else {
+            showStudio(id);
+            showMode('studio');
+            if (focus) document.getElementById('tab-' + id)?.focus();
         }
     }
 
