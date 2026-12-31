@@ -91,7 +91,6 @@ function compile(source: string, playbackSource = source): Snapshot {
 }
 
 type WorkspaceOptions = {
-    startInArrange?: boolean;
     showTab: (tab: string, focus?: boolean) => void;
     arrangeSeek: (beat: number) => void;
     arrangeLoop: (range?: LoopRange) => void;
@@ -122,8 +121,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
     const trackList = required<HTMLSelectElement>('song-track');
     const view = required<HTMLSelectElement>('song-view');
     const savedView = readWorkspacePreference('view');
-    if (savedView && [...view.options].some(option => option.value === savedView)) view.value = savedView;
-    else if (options.startInArrange) view.value = 'arrange';
+    view.value = savedView && [...view.options].some(option => option.value === savedView) ? savedView : 'piano';
     const undo = required<HTMLButtonElement>('song-undo');
     const redo = required<HTMLButtonElement>('song-redo');
     const canvas = required('song-grid');

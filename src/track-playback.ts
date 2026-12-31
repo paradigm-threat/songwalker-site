@@ -1,5 +1,5 @@
 import type { SongMonitorMix, SongPlaybackOptions } from 'songwalker-js';
-import type { Inspection, Placement } from './song-edit.ts';
+import { midiPitch, type Inspection, type Placement } from './song-edit.ts';
 
 export type CallReference = { lane: string; occurrence: number; count: number };
 export type TrackCall = CallReference & { name: string; start: number; end: number };
@@ -85,4 +85,42 @@ export function playbackOptions(
     const call = named.find(call => call.occurrence === target.call.occurrence && call.count === target.call.count);
     if (!call) throw Error('The selected track call no longer has a playable range.');
     return { range: { start: call.start, end: call.end, repeat: target.mode === 'loop' }, mix };
+}
+
+/** Index the sounding score once for inexpensive playhead and seek updates. */
+export function pianoPlayback(song: Inspection, { mix, range }: SongPlaybackOptions) {
+    const muted = new Set(mix?.mutedInstruments);
+    const isolated = mix?.placements && !(mix.backing && mix.backing > 0) ? new Set(mix.placements) : undefined;
+    const windows = new Map<number, Array<{ start: number; end: number }>>();
+    song.score.events.forEach(({ time, kind }, index) => {
+        const note = kind.Note;
+        const origin = song.origins[index];
+        if (!note || note.velocity <= 0 || note.instrument.waveform === 'silence'
+            || (note.state?.gain ?? 1) <= 0 || (note.instrument.mixer ?? 1) <= 0
+            || (origin?.instrument != null && muted.has(origin.instrument))
+            || (isolated && (origin?.placement == null || !isolated.has(origin.placement)))) return;
+        const pitch = midiPitch(note.pitch);
+        const start = Math.max(time, range?.start ?? 0);
+        const end = Math.min(time + note.gate, range?.end ?? Infinity);
+        if (!Number.isInteger(pitch) || pitch < 0 || pitch > 127 || !(end > start)) return;
+        const notes = windows.get(pitch) ?? [];
+        windows.set(pitch, notes);
+        const previous = notes.at(-1);
+        if (previous && previous.end >= start) previous.end = Math.max(end, previous.end);
+        else notes.push({ start, end });
+    });
+    return function pitchesAt(beat: number) {
+        const pitches: number[] = [];
+        for (const [pitch, notes] of windows) {
+            let low = 0;
+            let high = notes.length;
+            while (low < high) {
+                const middle = (low + high) >>> 1;
+                if (notes[middle].end <= beat) low = middle + 1;
+                else high = middle;
+            }
+            if (low < notes.length && notes[low].start <= beat) pitches.push(pitch);
+        }
+        return pitches;
+    };
 }
