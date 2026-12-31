@@ -54,3 +54,7 @@ Search filters the Examples and My Songs lists without opening a project. Choose
 ## Piano Roll and keyboard
 
 A fresh workspace starts in Piano Roll. A returning workspace restores its saved notation view. In the piano dock, a dot marks notes under the playback cursor and a bar marks held MIDI input. A key can receive both sources, and clearing one source keeps the other active.
+
+## Playback output
+
+Output sits immediately after Record in the transport, across workspace tabs. Record and Output wrap together on narrow screens. Switching devices uses the shared playback and audition output, and the status bar reports routing results. Listening processing remains in Settings.

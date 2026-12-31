@@ -442,6 +442,21 @@ html.songwalker-expanded .site-header h1 a { display: none; }
     gap: .3rem;
     padding-inline: .55rem;
 }
+.transport-record-output, .transport-output-label {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+}
+.transport-record-output > #song-record { flex: none; }
+.transport-output-label { font-size: .85rem; }
+#song-audio-output {
+    inline-size: clamp(6.5rem, 14vw, 12rem);
+    min-inline-size: 0;
+    min-block-size: 32px;
+    text-overflow: ellipsis;
+}
 .transport-midi-octave { display: inline-flex; align-items: center; gap: .35rem; font-size: .85rem; }
 #song-midi-octave { padding: .25rem .4rem; font-variant-numeric: tabular-nums; }
 #song-midi-quick-connect { min-block-size: 40px; padding-inline: .8rem; }
@@ -529,7 +544,7 @@ html.songwalker-expanded .site-header h1 a { display: none; }
 
 @media (max-width: 760px), (pointer: coarse) and (hover: none) {
     .toolbar { padding: .4rem .65rem; }
-    .transport-actions button, .editor-tools button, .compact-disclosure > summary { min-block-size: 40px; }
+    .transport-actions button, #song-audio-output, .editor-tools button, .compact-disclosure > summary { min-block-size: 40px; }
     .transport-sliders { inline-size: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .transport-sliders label { display: flex; flex-wrap: wrap; }
     .transport-sliders input { flex: 1 1 5.5rem; min-inline-size: 3rem; max-inline-size: 100%; }
@@ -709,7 +724,6 @@ html.songwalker-expanded .site-header h1 a { display: none; }
 .settings-group input[type="range"] { min-block-size: 24px; max-inline-size: 100%; accent-color: var(--accent); }
 .settings-fields > button { justify-self: start; }
 .settings-group button { min-block-size: 28px; }
-#song-audio-output-choose { margin-block-start: .25rem; }
 .settings-help, .settings-status { color: var(--subtext); font-size: .78rem; overflow-wrap: anywhere; }
 .settings-help:not(:empty), p.settings-status:not(:empty) { margin-block-start: .15rem; }
 .settings-automation {
