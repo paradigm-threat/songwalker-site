@@ -6,3 +6,6 @@ dist/
 /public/_songwalker-visualizer/
 
 /public/shared-music/
+/note-engine/target/
+/public/_note-engine/
+/public/_phrase-engine/

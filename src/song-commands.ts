@@ -109,6 +109,7 @@ export function mountSongCommands(host: Host) {
         { label: 'Focus Code', group: 'Views', key: 'C', run: host.showCode },
         { label: 'Show Instruments', group: 'Views', key: 'I', run: () => host.showTab('instruments', true) },
         { label: 'Show Player', group: 'Views', run: () => host.showTab('player', true) },
+        { label: 'Detect Notes', group: 'Recording', run: () => { host.showTab('editor'); click('song-detect-notes')(); }, enabled: () => !host.recording() },
         { label: 'Show Settings', group: 'Views', run: () => host.showTab('settings', true) },
         { label: 'Show Help', group: 'Views', run: () => host.showTab('help', true) },
         { label: 'Choose phrase to place', group: 'Arrange', run: () => {
@@ -240,7 +241,7 @@ export function mountSongCommands(host: Host) {
             else if (!(target?.closest('dialog'))) open();
             return;
         }
-        if (!panel.hidden || isFormShortcut(target)) return;
+        if (!panel.hidden || target?.closest('dialog') || isFormShortcut(target)) return;
         const space = event.code === 'Space' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
         if (space && (host.recording() || target?.closest('button, summary, a, [role=tab], #tracker-grid, #song-grid'))) return;
         const command = (modified || space) && direct.get(event.code);
