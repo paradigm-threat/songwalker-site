@@ -1,7 +1,7 @@
 {
     "id": "/",
-    "name": "Songwalker",
-    "short_name": "Songwalker",
+    "name": "SongWalker Studio",
+    "short_name": "SongWalker",
     "start_url": "/",
     "scope": "/",
     "display": "standalone",

@@ -25,3 +25,26 @@ Run `bash scripts/stage-shared-player.sh /path/to/clevos-home`, then
 the Music revision and required assets. The generated assets belong in deployment
 artifacts. For the shared playback regression, run
 `SONGWALKER_LIBRARY_ONLY=1 npm run test:browser` against that build.
+## Detect Notes and Phrase Sampler
+
+Open **Detect Notes** in the Editor and select up to 30 seconds from a local
+recording. Use single notes for an isolated voice, bass, or lead, or chords
+for an isolated polyphonic instrument. Compare the source with the detected
+notes and add the result as an editable track. Timing quantization is optional.
+
+Single-note analysis can also create an editable **Phrase Sampler**. Open it
+from **Instruments → New sampler → Phrase** or after analyzing a passage.
+Try the audition keys or connected MIDI, then choose **Add Phrase Sampler**
+to keep the source and analysis in the song archive. Choose **Render to
+Audio** when you want an ordinary audio sample of a specific note sequence.
+See [Sampler playback modes](docs/sample-libraries.md#sampler-playback-modes)
+for the playback rules and settings.
+
+The web build uses Rust 1.91 or newer, its `wasm32-unknown-unknown` target,
+and `wasm-pack`. The model is loaded only when analysis runs. The AudioWorklet
+uses a separate WASM build without the transcription model. Chord detection
+uses the [Basic Pitch Rust port](https://docs.rs/basic-pitch-rs/latest/basic_pitch/)
+and Spotify’s Apache-2.0 Basic Pitch model.
+
+Check the implementation with `npm run test:note-engine`, `npm run test:source`,
+`npm run build`, and `SONGWALKER_NOTE_DETECTION_ONLY=1 npm run test:browser`.

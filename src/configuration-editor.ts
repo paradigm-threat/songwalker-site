@@ -135,7 +135,7 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
         close(true);
     };
     function onWorkspaceChange() {
-        if (session?.panel.closest('[hidden]')) close(false);
+        if (session && !session.panel.getClientRects().length) close(false);
     }
     document.addEventListener('workspacechange', onWorkspaceChange);
 

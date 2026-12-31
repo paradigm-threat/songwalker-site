@@ -16,7 +16,7 @@ import { codeMidiDestination, nextMidiBeat, planMidiChord, referenceTempo, valid
 import { planTrackerEdit, validateTrackerEdit } from './tracker-edit';
 import { automationSource, parameters, sourceDifference, type Curves, type Parameter, type Point } from './midi-automation';
 import { instrumentKey, trackerAlias, trackerCallAt, trackerColumns, type TrackerColumn } from './tracker-columns';
-import { recordedTrackNames, recordNotes, validateOverdub, type RecordingTarget, type TimedNote } from './song-recording-edit';
+import { noteToken, recordedTrackNames, recordNotes, validateOverdub, type RecordingTarget, type TimedNote } from './song-recording-edit';
 import {
     addNote, applyEdits, beatText, codeLocationAt, displayBeat, displayNoteName, insertPhrase, makeUnique, midiPitch, movePlacement, noteEdit,
     pitchName, pitchSpan, plottedNotes, quotedCue, removeNote, rootPlacement, sourceOffsets, tracksOf, tuningForSamplePreview,
@@ -1863,6 +1863,46 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
             options.midiSelectionChanged?.();
         },
         midiEditTarget, midiAuditionSelection, editMidiChord,
+        phraseSequence: (bpm: number) => {
+            const call = playbackCall();
+            if (!call || !song) return [];
+            const root = calls.indexOf(call);
+            const included = new Set<number>();
+            song.placements.forEach((item, index) => {
+                if (index === root || item.parent !== undefined && included.has(item.parent)) included.add(index);
+            });
+            return notes.filter(note => note.origin.placement !== undefined && included.has(note.origin.placement)
+                && note.time < call.end && note.time + note.gate > call.start).map(note => ({
+                start: Math.max(0, note.time - call.start) * 60 / bpm,
+                end: (Math.min(call.end, note.time + note.gate) - call.start) * 60 / bpm,
+                pitch: midiPitch(note.pitch),
+                strength: note.velocity / 127,
+            }));
+        },
+        appendDetectedNotes: (hits: ReadonlyArray<{ start: number; end: number; pitch: number; strength: number }>,
+            bpm: number, quantize: boolean) => run(score => {
+                const names = new Set(tracksOf(score).map(track => track.name));
+                let index = 1;
+                while (names.has('detectedNotes' + index)) index++;
+                const track = insertPhrase(source, score, 'detectedNotes' + index);
+                const notes = hits.map(hit => {
+                    const rawBeat = hit.start * bpm / 60;
+                    const rawEnd = hit.end * bpm / 60;
+                    const beat = quantize ? Math.round(rawBeat * 4) / 4 : rawBeat;
+                    const length = quantize ? Math.max(0.25, Math.round(rawEnd * 4) / 4 - beat) : rawEnd - rawBeat;
+                    return { beat, length, pitch: hit.pitch, velocity: Math.max(12, Math.round(Math.min(1, hit.strength) * 127)) };
+                }).sort((left, right) => left.beat - right.beat || left.pitch - right.pitch);
+                let previous = 0;
+                const lines: string[] = [];
+                for (const note of notes) {
+                    const elapsed = beatText(note.beat - previous);
+                    if (Number(elapsed) > 0) lines.push('    ' + elapsed);
+                    lines.push('    ' + noteToken(note));
+                    previous = note.beat;
+                }
+                track.text = track.text.replace('    track.instrument = Oscillator();\n', match => match + lines.join('\n') + '\n');
+                return [track];
+            }, 'Detected notes added as one track.'),
         clearArrangeLoop: arrange.clearLoop,
         selectedInstrumentContext, openSelectedInstrument, applySelectedInstrument,
         setRackMute, setRackSolo, rackGain, endRackGesture, moveRackInstrument, addRackPreset, selectRackUse,

@@ -1,10 +1,10 @@
-# Songwalker workspace states
+# SongWalker Studio workspace states
 
 See the [desktop and mobile boards](boards/track-editor.svg) for the layout.
 
 ## Simple
 
-The Editor shows one Play/Pause/Resume button, Stop, and Record. Position and listening volume stay together. The Playback menu contains Play from here and playback-dependent actions. Player contains Examples, My Songs, the queue, and file tools. Instruments has its own workspace.
+Studio shows one Play/Pause/Resume button, Stop, and Record. Position and listening volume stay together. The Playback menu contains Play from here and playback-dependent actions. The shared Library contains Examples and My Songs. Studio has Song files for creating, opening, saving, and exporting projects. Instruments has its own workspace.
 
 Wide screens show the visual editor and Code with a draggable, keyboard-adjustable divider. Phones open the visual editor by default. Show Code swaps panes and Show visual editor returns. The editor keeps the selection, scroll positions, and draft during the swap.
 
@@ -45,11 +45,13 @@ The instrument picker drives both the inspector and MIDI preview. The inspector 
 
 Visualizer is a dedicated editor view. Playback and Commands can also open a compact, collapsible strip that stays visible while editing. Both show the audible output and share a pause state. The strip uses spectrum bars and a short source label. The dedicated view has labeled SPC voice meters when the decoder supplies them. Reduce Motion starts the visualizer paused, and switching to a different editor view preserves the compact strip.
 
-## Player and Editor
+## Player and Studio
 
-Player is a top-level tab beside Editor. Wide layouts put the song browser beside the upcoming queue. On phones the current song and its Edit action come first, then the browser and queue. Search filters both Examples and My Songs without changing playback. Play starts the selected result and queues the results below it in the current list. Add to queue leaves the current song in place. Tabs share one transport, listening volume, output device, and playhead.
+Player only fills the client area under one header. Keep the window action, Settings, and Open Studio in that header. Put Now Playing and the active destination side by side when at least 720 CSS pixels are available to the player. Stack Now Playing above the destination at narrower widths. The queue and library results scroll inside their pane. Keep DAW status, MIDI, piano, and editor docks inside Studio. A full-window URL uses this same geometry and respects device safe areas.
 
-Songwalker and SNESology set `data-default-workspace="editor"` on the Studio root. An embed without it starts in Player. The most recently selected workspace and notation view are restored on returning visits. Editing a song or switching tabs leaves the browser filter and in-session queue intact.
+Studio opens the last editing tab and keeps its transport above the work area. **Queue and Library** opens the same player pane beside the editor on wide screens. It fills the work area below the transport at 760 CSS pixels or less. Opening the pane uses the last selected destination. Escape closes the pane from within it and returns focus to the opener. Closing the pane restores the editor, including its current draft, selection, and scroll position. The collapse preference is local to the device. File actions remain in the **Song files** disclosure.
+
+The selected Player palette supplies the semantic tokens for both workspaces. The display names are **SongWalker** in Player and **SongWalker Studio** for the combined product. A fresh visit starts in Player and a direct example link enters Studio. SNESology uses its own Editor label. **Back to Player** and Escape from Studio navigation return focus to **Open Studio** without restarting playback.
 
 When a song ends, the next item starts if the current revision can be reopened. My Songs lists per-song autosaves, including embedded assets from archives. With unsaved edits, show Save and continue, Discard and continue, and Stay here. Focus starts on Stay here and Escape leaves the next item pending. A failed save keeps the song and its edits open. Pause, Stop, and the end of a track audition leave the queue in place.
 

@@ -1,3 +1,4 @@
+import type { PhrasePlayback, PhraseSettings } from 'songwalker-js';
 import { openSongArchive, SongArchiveBuilder, type OpenSongArchive, type SampleLibrary, type SongPresetPreparation } from 'songwalker-js';
 
 const projectAlias = 'ProjectSamples';
@@ -20,7 +21,7 @@ type Zone = {
     sampleRate: number;
     audio: { type: string; path?: string; url?: string; codec?: string; sha256?: string };
 };
-type Graph = { type: 'sampler'; config: { zones: Zone[]; oneShot?: boolean; isDrumKit?: boolean } };
+type Graph = { type: 'sampler'; config: { zones: Zone[]; oneShot?: boolean; isDrumKit?: boolean; playbackMode?: "classic" | "phrase"; phrase?: PhrasePlayback } };
 type Preset = { name: string; node?: Graph; graph?: Graph; kitVoices?: { id: string; note: number }[] };
 type Kit = NonNullable<ReturnType<typeof findKit>>;
 export type SampleArchiveChange = { source: string; bytes: Uint8Array; reference: string };
@@ -38,7 +39,7 @@ export async function importSample(file: File, context: AudioContext): Promise<I
     return encodeSample(audio, label);
 }
 
-function encodeSample(audio: AudioBuffer, label: string): ImportedSample {
+export function encodeSample(audio: AudioBuffer, label: string): ImportedSample {
     const rate = audio.sampleRate;
     if (!audio.length || audio.length > 2_000_000 || rate < 8000 || rate > 96000) {
         throw Error('Choose a shorter sample at a rate from 8 to 96 kHz.');
@@ -171,6 +172,21 @@ export function sampleZones(archive: OpenSongArchive | undefined, libraries: Sam
     });
 }
 
+export function phraseSettings(archive: OpenSongArchive | undefined, libraries: SampleLibrary[], reference: string) {
+    const config = embeddedSampler(archive, libraries, reference)?.graph.config;
+    return config?.playbackMode === 'phrase' ? config.phrase?.config : undefined;
+}
+
+export async function changePhraseSettings(source: string, archive: OpenSongArchive, libraries: SampleLibrary[],
+    reference: string, config: PhraseSettings): Promise<SampleArchiveChange> {
+    const target = embeddedSampler(archive, libraries, reference);
+    if (!target?.graph.config.phrase || target.graph.config.playbackMode !== 'phrase') {
+        throw Error('The Phrase sampler changed. Open it again.');
+    }
+    target.graph.config.phrase.config = config;
+    return saveSampler(source, archive, target);
+}
+
 export async function changeSampleMappings(source: string, archive: OpenSongArchive, libraries: SampleLibrary[],
     reference: string, mappings: SampleMapping[]): Promise<SampleArchiveChange> {
     const target = embeddedSampler(archive, libraries, reference);
@@ -261,7 +277,7 @@ function asset(path: string, value: string | Uint8Array): Asset {
 }
 
 export async function addSampleInstrument(source: string, archive: OpenSongArchive | undefined, libraries: SampleLibrary[], sample: ImportedSample,
-    mapping: SampleMapping = {low: 0, high: 127, root: 60, cents: 0, fixedPitch: false}): Promise<SampleArchiveChange> {
+    mapping: SampleMapping = {low: 0, high: 127, root: 60, cents: 0, fixedPitch: false}, phrase?: PhrasePlayback): Promise<SampleArchiveChange> {
     const error = mappingError([mapping]);
     if (error) throw Error(error);
     return addProjectPreset(source, archive, libraries, sample.label, async (dir, id, name) => {
@@ -270,7 +286,7 @@ export async function addSampleInstrument(source: string, archive: OpenSongArchi
         return {
             preset: {
                 format:'songwalker-preset', version:1, name, category:'sampler', tags:[],
-                node: { type:'sampler', config:{ oneShot:true, zones:[{
+                node: { type:'sampler', config:{ oneShot: !phrase, ...(phrase && { playbackMode: 'phrase' as const, phrase }), zones:[{
                     keyRange: { low:mapping.low, high:mapping.high },
                     pitch: { rootNote:mapping.root, fineTuneCents:mapping.cents, ...(mapping.fixedPitch ? { fixedPitch:true } : {}) },
                     sampleRate:sample.rate, audio:{ type:'external', path:`${id}.wav`, codec:'wav', sha256:digest },

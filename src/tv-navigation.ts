@@ -13,17 +13,30 @@ export function enableRemoteNavigation() {
     const controls = () => Array.from(document.querySelectorAll<HTMLElement>(
         '.site-header a, .site-header button:not(:disabled), main button:not(:disabled), main input:not(:disabled), main select:not(:disabled), main summary',
     )).filter(element => element.getClientRects().length && getComputedStyle(element).visibility === 'visible');
-    document.querySelector<HTMLElement>('#play-btn')?.focus({ preventScroll: true });
+    const firstControl = () => document.querySelector<HTMLElement>(
+        document.body.dataset.songWorkspaceMode === 'studio' ? '#play-btn' : '#song-shared-player [data-ct="play"]',
+    );
+    const focusInitialControl = () => {
+        if (document.activeElement === document.body) firstControl()?.focus({ preventScroll: true });
+    };
+    focusInitialControl();
+    document.addEventListener('songwalker-player-ready', focusInitialControl, { once: true });
     document.addEventListener('keydown', event => {
         if (event.defaultPrevented) return;
         const active = document.activeElement;
         if (!(active instanceof HTMLElement) || active.closest('.monaco-editor')) return;
         if (event.key === 'Back' || event.key === 'BrowserBack' || event.keyCode === 461) {
             const details = active.closest('details[open]');
-            if (!(details instanceof HTMLDetailsElement)) return;
+            if (details instanceof HTMLDetailsElement) {
+                event.preventDefault();
+                details.open = false;
+                details.querySelector('summary')?.focus();
+                return;
+            }
+            if (document.querySelector('dialog[open]') || document.body.dataset.songWorkspaceMode !== 'studio') return;
             event.preventDefault();
-            details.open = false;
-            details.querySelector('summary')?.focus();
+            const paneToggle = document.querySelector<HTMLButtonElement>('#tab-player[aria-expanded="true"]');
+            (paneToggle ?? document.querySelector<HTMLButtonElement>('#song-workspace-mode'))?.click();
             return;
         }
         const arrow = arrows[event.key];

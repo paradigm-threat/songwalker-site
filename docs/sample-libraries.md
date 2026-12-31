@@ -115,3 +115,34 @@ to the Clevertree Music desktop installer. With a local Core and SDK build,
 use `SONGWALKER_JS_DIST` for both editor builds.
 
 See the [sample tuning audit](sample-tuning-audit.md) for measured results and review targets.
+
+## Sampler playback modes
+
+In the Instrument rack, **New sampler** offers **Classic** and **Phrase**. Classic uses regular sample zones, pitch mapping, and kit presets. Phrase takes one analyzed recording up to 30 seconds. Use **Add Phrase Sampler** to store the source, pitch contour, and settings in the song archive. It adds an editable trigger track after the current arrangement. **Render to Audio** turns a preview sequence into an ordinary sample.
+
+Phrase starts with one voice and a 25 ms pitch slide. Releasing the last note pauses the source. Harmony notes join the current source position and share its clock, so changing pitch leaves the playback speed unchanged. The Phrase settings include restart on each note, looping, polyphony, attack, release, pitch correction, expression, tuning, unpitched sound level, playback speed, and velocity response. Slide can also follow known note overlap in the arrangement. To revisit settings, choose the preset in **Instruments → Samples** and select **Edit Phrase settings**.
+
+Each authored track call gets its own playback state. A child call inherits the parent sampler's position when both use the same binding. Root notes keep playing across the call boundary, and the child plays when it receives its own notes. Repeated or parallel calls can advance independently. They share the source audio and analysis data.
+
+Phrase requires the matching SDK and an authored Songwalker source. The existing compiled score package omits track-call placement metadata. Use the source archive for editable playback and export WAV when a receiver needs portable audio.
+
+### Instrument bends
+
+Use **Detect Notes → Instrument bends** for an isolated recording that plays
+one note at a time. A measured slide between stable notes becomes two overlapping
+notes in a mono Phrase sampler. The overlap is the duration of the glide. The
+sampler follows the recording's source position at arrangement note starts, so
+rests won't shift the recording against the notes. Keyboard and MIDI audition
+retain the usual pause-and-resume behavior.
+
+A bend without a stable destination preserves the recorded pitch contour. Its
+time range appears in **Bends to review**, with a button that plays that part of
+the original. These ranges are also saved with the sampler. Instrument imports
+retain source timing. Single-note and chord detection still offer quantization.
+
+**Phrase Sampler Harmony** starts with Linda Johnson's original spoken waveform.
+**Phrase Sampler Instrument** starts with an original instrumental waveform
+that already contains notes, bends, and rests. In each example the first section
+plays the sample at its original speed and pitch. After a short pause, the
+same source plays as new notes and overlapping harmony using Phrase mode.
+[Recording and transcript](../src/examples/audio/README.md)

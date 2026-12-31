@@ -1,6 +1,6 @@
-import type { OpenSongArchive, SampleLibrary } from 'songwalker-js';
+import type { OpenSongArchive, PhraseSettings, SampleLibrary } from 'songwalker-js';
 import { addSampleInstrument, appendKitSample, changeSampleMappings, findKit, importSample, mappingError, noteName,
-    projectInstruments, projectSample, sampleZones, type ImportedSample, type SampleArchiveChange, type SampleMapping } from './archive-samples';
+    projectInstruments, projectSample, phraseSettings, sampleZones, type ImportedSample, type SampleArchiveChange, type SampleMapping } from './archive-samples';
 import { mountSampleMappingForm } from './sample-mapping-form';
 import type { PianoZone } from './piano-dock';
 
@@ -8,6 +8,7 @@ type Context = { source: string; archive?: OpenSongArchive; libraries: SampleLib
 type Hooks = {
     current: () => Context;
     publish: (change: SampleArchiveChange) => void;
+    editPhrase: (trigger: HTMLButtonElement, context: Context, reference: string, settings: PhraseSettings) => void;
     preview: (reference: string, mapping?: SampleMapping) => Promise<string | undefined>;
     previewDraft: (change: SampleArchiveChange, mapping: SampleMapping, signal: AbortSignal) => Promise<string | undefined>;
     stopPreview: () => void;
@@ -113,6 +114,8 @@ export function mountArchiveSampleControls(root: HTMLElement, hooks: Hooks) {
         const busy = working || Boolean(pending);
         preview.disabled = busy || !list.value;
         edit.disabled = busy || !list.value;
+        const phrase = phraseSettings(context.archive, context.libraries, list.value);
+        edit.textContent = phrase ? 'Edit Phrase settings' : 'Edit sample mapping';
         copy.hidden = !canCopy;
         copy.disabled = busy;
         assign.disabled = busy || !list.value || !context.assignedTrack;
@@ -232,6 +235,8 @@ export function mountArchiveSampleControls(root: HTMLElement, hooks: Hooks) {
     };
     edit.onclick = () => {
         const context = hooks.current();
+        const phrase = phraseSettings(context.archive, context.libraries, list.value);
+        if (phrase) { hooks.editPhrase(edit, context, list.value, phrase); return; }
         const sampleList = sampleZones(context.archive, context.libraries, list.value);
         if (sampleList.length) show({ kind:'edit', title:'Edit ' + list.selectedOptions[0].text, context,
             index:0, reference:list.value, zones:sampleList, mappings:sampleList.map(zone => zone.mapping) });

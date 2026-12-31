@@ -84,6 +84,7 @@ export async function mountSharedPlayer(host: HTMLElement, engine: ProjectEngine
     beforeTrackChange: MusicPlayer['beforeTrackChange'];
     hasUnsavedProject: MusicPlayer['hasUnsavedProject'];
     change(state: MediaState): void;
+    themeChanged?(theme: HTMLElement): void;
 }) {
     loading ??= loadAssets();
     await loading;
@@ -174,6 +175,35 @@ export async function mountSharedPlayer(host: HTMLElement, engine: ProjectEngine
     player.beforeTrackChange = options.beforeTrackChange;
     player.hasUnsavedProject = options.hasUnsavedProject;
     host.replaceChildren(player);
+    if (document.body.dataset.siteWorkspace === 'player') {
+        const root = document.documentElement;
+        const syncTheme = () => {
+            for (const attr of ['data-theme', 'data-ct-theme']) {
+                const value = player.getAttribute(attr);
+                if (value) root.setAttribute(attr, value);
+                else root.removeAttribute(attr);
+            }
+            for (const property of Array.from(player.style)) {
+                if (property.startsWith('--ct-')) root.style.setProperty(property, player.style.getPropertyValue(property));
+            }
+            for (const property of Array.from(root.style)) {
+                if (property.startsWith('--ct-') && !player.style.getPropertyValue(property)) root.style.removeProperty(property);
+            }
+            options.themeChanged?.(root);
+        };
+        new MutationObserver(syncTheme).observe(player, {
+            attributes: true, attributeFilter: ['data-theme', 'data-ct-theme', 'style'],
+        });
+        syncTheme();
+        const settingsDialog = player.querySelector<HTMLDialogElement>('[data-ct="settings-dialog"]');
+        const studioFade = player.querySelector<HTMLButtonElement>('[data-ct="studio-crossfade"]');
+        if (studioFade) settingsDialog?.querySelector('form')?.before(studioFade);
+        settingsDialog?.addEventListener('close', () => {
+            const id = document.body.dataset.songWorkspaceMode === 'studio'
+                ? 'song-studio-player-settings' : 'song-player-settings';
+            document.getElementById(id)?.focus();
+        });
+    }
     await player.musicReady;
     return {
         player,

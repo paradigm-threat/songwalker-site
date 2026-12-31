@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -199,9 +199,14 @@ browserSuite: try {
           }
           window.workspaceNavigation = Math.random();
           try {
+              if (${process.env.SONGWALKER_LIBRARY_ONLY !== '1'}) {
+                  localStorage.setItem(${storageKey} + '_workspace_mode', 'studio');
+              }
               if (location.search !== '?midi-connection') localStorage.removeItem(${storageKey} + '_midi_input');
               if (location.search !== '?player-workspace' && location.search !== '?workspace-persistence' && !new URLSearchParams(location.search).has('full-window-test')) {
                   localStorage.removeItem(${storageKey} + '_workspace_tab');
+                  localStorage.removeItem(${storageKey} + '_workspace_studio-tab');
+                  localStorage.removeItem(${storageKey} + '_workspace_player-pane');
                   localStorage.removeItem(${storageKey} + '_workspace_view');
               }
               if (location.search === '?sample-test') localStorage.setItem(${storageKey}, ${JSON.stringify(homepageChoir().source)});
@@ -211,8 +216,8 @@ browserSuite: try {
               else if (location.search === '?configuration-test') localStorage.setItem(${storageKey}, ${JSON.stringify(configurationExample)});
               else if (location.search === '?mastering-test') localStorage.setItem(${storageKey}, 'song.beatsPerMinute = 120; C4@2 2; E4@2 2;');
               else if (location.search === '?isolated-effects-test') localStorage.setItem(${storageKey}, ${JSON.stringify(isolatedExample)});
-              else if (location.search === '?sample-new' || location.search === '?player-workspace' ||
-                  new URLSearchParams(location.search).has('example')) localStorage.removeItem(${storageKey});
+              else if (location.search === '?sample-new' || location.search === '?player-workspace') localStorage.removeItem(${storageKey});
+              else if (new URLSearchParams(location.search).has('example')) localStorage.setItem(${storageKey}, ${JSON.stringify(source)});
               else if (location.search === '?drag-test') localStorage.setItem(${storageKey}, ${JSON.stringify(denseSong)});
               else if (location.search === '?completion-test') localStorage.setItem(${storageKey}, 'track.no');
               else if (location.search === '?pitch-target-test') localStorage.setItem(${storageKey}, ${JSON.stringify(pitchedSong)});
@@ -248,6 +253,244 @@ browserSuite: try {
           };`,
     });
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+    if (process.env.SONGWALKER_NOTE_DETECTION_ONLY === '1') {
+        const address = 'http://127.0.0.1:' + server.address().port + '/?notes#song-editor';
+        await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+            if (location.search === '?notes') localStorage.setItem(${storageKey},
+                'song.beatsPerMinute = 120; opening(); track opening() { C4@0.25 1 }');
+        ` });
+        await send('Page.navigate', { url: address });
+        await until(() => evalJs('window.musicPlayAttached'), 'Note test editor did not initialize');
+        await click('song-detect-notes');
+        assert.equal(await evalJs('document.activeElement.id'), 'note-detection-file');
+        await evalJs(`window.setDetectionWave = (chords = false) => {
+            const rate = 22050, frames = 2 * rate;
+            const bytes = new Uint8Array(44 + frames * 2);
+            const view = new DataView(bytes.buffer);
+            for (const [offset, header] of [[0,'RIFF'], [8,'WAVEfmt '], [36,'data']]) {
+                bytes.set(new TextEncoder().encode(header), offset);
+            }
+            for (const [offset, value] of [[4,bytes.length-8],[16,16],[24,rate],[28,rate*2],[40,frames*2]]) view.setUint32(offset, value, true);
+            for (const [offset, value] of [[20,1],[22,1],[32,2],[34,16]]) view.setUint16(offset, value, true);
+            for (let frame = 0; frame < frames; frame++) {
+                const t = frame / rate;
+                const f = t < .8 ? 440 : t > 1 ? 523.25 : 0;
+                const chord = [261.63, 329.63, 392.0].reduce((value, hz) => value
+                    + (Math.sin(t * hz * Math.PI * 2) + .25 * Math.sin(t * hz * Math.PI * 4)) * .23, 0);
+                const sample = chords ? chord * Math.exp(-t * 0.8) : Math.sin(t * f * Math.PI * 2);
+                view.setInt16(44 + 2 * frame, Math.round(12000 * sample), true);
+            }
+            const files = new DataTransfer();
+            files.items.add(new File([bytes], 'two-test-tones.wav', { type: 'audio/wav' }));
+            const input = document.querySelector('#note-detection-file');
+            input.files = files.files;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+        }; window.setDetectionWave()`);
+        const status = () => evalJs('document.querySelector("#note-detection-status").textContent');
+        await until(() => evalJs('!document.querySelector("#note-detection-scan").disabled'), 'WAV was not decoded');
+        await click('note-detection-scan');
+        await until(async () => !/Detecting notes/.test(await status()), 'WASM detection did not finish');
+        assert.match(await status(), /2 notes detected/);
+        assert.match(await evalJs('document.querySelector("#note-detection-results").textContent'), /MIDI 69.*MIDI 72/);
+        await click('note-detection-phrase');
+        await click('note-phrase-load');
+        await until(async () => !/Preparing the Phrase Instrument/.test(await status()), 'Phrase AudioWorklet did not respond');
+        assert.match(await status(), /Phrase ready/);
+        await evalJs('document.querySelector("#note-phrase-keys button").click()');
+        await click('note-phrase-preview');
+        await until(async () => !/Rendering the phrase/.test(await status()), 'Phrase rendering did not finish');
+        assert.match(await status(), /Playing the rendered phrase/);
+        await click('note-phrase-embed');
+        await until(async () => !/Rendering the phrase/.test(await status()), 'Phrase insert did not finish');
+        assert.match(await status(), /Rendered phrase added/);
+        assert.equal(await evalJs('document.querySelector("#save-btn").textContent'), 'Download .swa');
+        await click('note-detection-apply');
+        assert.equal(await evalJs('document.querySelector("#note-detection-dialog").open'), false);
+        await until(() => evalJs('document.activeElement.id === "song-detect-notes"'), 'Focus did not return to Detect Notes');
+        await evalJs(`
+            window.phraseWav = undefined;
+            const createPhraseUrl = URL.createObjectURL;
+            URL.createObjectURL = function (blob) {
+                if (blob.type === 'audio/wav') window.phraseWav = blob;
+                return createPhraseUrl.call(this, blob);
+            };
+            document.querySelector('#tab-player').click();
+            document.querySelector('.song-file-tools').open = true;
+            document.querySelector('#export-btn').click();
+        `);
+        await until(() => evalJs('window.phraseWav?.size > 10000'), 'The project with the rendered phrase did not export WAV');
+        assert.equal(await evalJs(`(async () => {
+            const ctx = new AudioContext();
+            try {
+                const decoded = await ctx.decodeAudioData(await window.phraseWav.arrayBuffer());
+                return decoded.duration >= 2 && decoded.getChannelData(0).slice(Math.floor(decoded.sampleRate * 1.7))
+                    .some(sample => Math.abs(sample) > 0.02);
+            } finally { await ctx.close(); }
+        })()`), true, 'The rendered phrase must be audible in the exported WAV');
+        await click('tab-editor');
+        await click('song-undo');
+        await click('song-undo');
+        await until(() => evalJs('document.querySelector("#save-btn").textContent === "Export .sw"'), 'Undo did not restore the plain project');
+        await click('song-detect-notes');
+        await evalJs('window.setDetectionWave()');
+        await until(() => evalJs('!document.querySelector("#note-detection-scan").disabled'), 'Phrase source was not decoded');
+        await click('note-detection-scan');
+        await until(() => evalJs('!document.querySelector("#note-detection-phrase").disabled'), 'Phrase analysis was unavailable');
+        await click('note-detection-phrase');
+        await click('note-phrase-save');
+        await until(() => evalJs('!document.querySelector("#note-detection-dialog").open'), 'Phrase Sampler did not save');
+        assert.equal(await evalJs('document.querySelector("#save-btn").textContent'), 'Download .swa');
+        await evalJs(`
+            window.phraseWav = undefined;
+            document.querySelector('#tab-player').click();
+            document.querySelector('.song-file-tools').open = true;
+            document.querySelector('#export-btn').click();
+        `);
+        await until(() => evalJs('window.phraseWav?.size > 10000'), 'The live Phrase Sampler did not export WAV');
+        assert.equal(await evalJs(`(async () => {
+            const ctx = new AudioContext();
+            try {
+                const wav = await ctx.decodeAudioData(await window.phraseWav.arrayBuffer());
+                return wav.getChannelData(0).slice(Math.round(wav.sampleRate * 1.5))
+                    .some(sample => Math.abs(sample) > 0.02);
+            } finally { await ctx.close(); }
+        })()`), true, 'The saved Phrase sampler must be audible in the exported WAV');
+        await click('tab-editor');
+        await click('tab-instruments');
+        await click('sound-tab-samples');
+        await evalJs(`
+            const sampler = document.querySelector('#song-sample-instruments');
+            sampler.value = [...sampler.options].find(option => option.textContent === 'Phrase Sampler').value;
+            sampler.dispatchEvent(new Event('change', { bubbles: true }));
+        `);
+        assert.equal(await evalJs('document.querySelector("#song-sample-edit").textContent'), 'Edit Phrase settings');
+        await click('song-sample-edit');
+        assert.equal(await evalJs('document.querySelector("#note-detection-source").hidden'), true);
+        assert.equal(await evalJs('document.activeElement.value'), '1');
+        await evalJs('document.activeElement.value = "2"');
+        await click('note-phrase-save');
+        await until(() => evalJs('!document.querySelector("#note-detection-dialog").open'), 'Phrase settings did not save');
+        await click('song-sample-edit');
+        assert.equal(await evalJs('document.activeElement.value'), '2');
+        await click('note-detection-close');
+        await click('song-undo');
+        await click('song-undo');
+        await until(() => evalJs('document.querySelector("#save-btn").textContent === "Export .sw"'), 'Undo did not remove the Phrase sampler');
+        await click('song-detect-notes');
+        await evalJs(`const control = document.querySelector('#note-detection-mode'); control.value = 'chords';
+            control.dispatchEvent(new Event('change')); window.setDetectionWave(true)`);
+        await until(() => evalJs('!document.querySelector("#note-detection-scan").disabled'), 'Chord WAV was not decoded');
+        await evalJs(`document.querySelector('#note-detection-scan').click(); document.querySelector('#note-detection-cancel').click();`);
+        assert.equal(await status(), 'Processing canceled.');
+        await click('note-detection-scan');
+        await until(async () => !/Detecting notes/.test(await status()), 'Chord detection did not finish');
+        const chordResult = await evalJs('document.querySelector("#note-detection-results").textContent');
+        for (const pitch of [60, 64, 67]) assert.match(chordResult, new RegExp('MIDI ' + pitch), (await status()) + ' ' + chordResult);
+        await click('note-detection-close');
+        await click('tab-instruments');
+        await evalJs('document.querySelector("#song-new-sampler summary").click()');
+        assert.equal(await evalJs('document.querySelector("#song-new-sampler").open'), true);
+        await click('song-open-phrase');
+        assert.equal(await evalJs('document.querySelector("#note-detection-mode").value'), 'solo');
+        await click('note-detection-close');
+        await until(() => evalJs('document.activeElement.id === "song-open-phrase"'), 'Focus did not return to the Instrument rack');
+        assert.equal(await evalJs(`(() => {
+            const menu = document.querySelector('#song-new-sampler');
+            document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            return !menu.open && document.activeElement === menu.querySelector('summary');
+        })()`), true, 'Escape should close New Sampler and return focus to its summary');
+        await click('song-detect-notes');
+        await evalJs(`
+            const rate = 22050, frames = rate * 2;
+            const buffer = new Uint8Array(44 + frames * 2);
+            const wav = new DataView(buffer.buffer);
+            for (const [offset, text] of [[0,'RIFF'], [8,'WAVEfmt '], [36,'data']]) buffer.set(new TextEncoder().encode(text), offset);
+            for (const [offset, value] of [[4,buffer.length-8],[16,16],[24,rate],[28,rate*2],[40,frames*2]]) wav.setUint32(offset, value, true);
+            for (const [offset, value] of [[20,1],[22,1],[32,2],[34,16]]) wav.setUint16(offset, value, true);
+            let phase = 0;
+            for (let frame = 0; frame < frames; frame++) {
+                const t = frame / rate;
+                const pitch = 69 + 5 * Math.min(1, Math.max(0, (t - .45) / .26)) + 7 * Math.max(0, (t - 1.35));
+                phase += 2 * Math.PI * 440 * 2 ** ((pitch - 69) / 12) / rate;
+                wav.setInt16(44 + 2 * frame, Math.round(10000 * Math.sin(phase)), true);
+            }
+            const selector = document.querySelector('#note-detection-mode');
+            selector.value = 'instrument';
+            selector.dispatchEvent(new Event('change', { bubbles: true }));
+            const files = new DataTransfer();
+            files.items.add(new File([buffer], 'rising-bend.wav', { type: 'audio/wav' }));
+            const input = document.querySelector('#note-detection-file');
+            input.files = files.files;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+        `);
+        await until(() => evalJs('!document.querySelector("#note-detection-scan").disabled'), 'Instrument fixture did not load');
+        await click('note-detection-scan');
+        await until(() => evalJs('!document.querySelector("#note-phrase-save").disabled'), 'Instrument analysis did not complete');
+        assert.match(await evalJs('document.querySelector("#note-detection-results").textContent'), /MIDI 69.*MIDI 74.*slide in/);
+        assert.match(await evalJs('document.querySelector("#note-phrase-bend-review").textContent'), /Review bend/);
+        await click('note-phrase-save');
+        await until(() => evalJs('!document.querySelector("#note-detection-dialog").open'), 'Instrument Phrase sampler did not save');
+        assert.equal(await evalJs('document.querySelector("#save-btn").textContent'), 'Download .swa');
+        for (const example of [
+            { slug: 'phrase-sampler-harmony', source: 'speech.wav', next: 8, harmony: 9 },
+            { slug: 'phrase-sampler-instrument', source: 'instrument.wav', next: 3.6, harmony: 4.4 },
+        ]) {
+            await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?example=' + example.slug });
+            await until(() => evalJs('document.querySelector("[data-example-ready]") !== null'), example.slug + ' did not open');
+            assert.ok(archiveRequests.some(path => path.includes(example.slug) && path.endsWith('.swa')), 'Example should load as an archive');
+            await evalJs(`
+                const createExampleUrl = URL.createObjectURL;
+                URL.createObjectURL = function (blob) {
+                    if (blob.type === 'audio/wav') window.exampleWav = blob;
+                    return createExampleUrl.call(this, blob);
+                };
+                document.querySelector('#tab-player').click();
+                document.querySelector('.song-file-tools').open = true;
+                document.querySelector('#export-btn').click();
+            `);
+            await until(() => evalJs('window.exampleWav?.size > 10000'), example.slug + ' did not export WAV');
+            const result = await evalJs(`(async () => {
+                const demo = ${JSON.stringify(example)};
+                const ctx = new AudioContext({ sampleRate: 22050 });
+                try {
+                    const response = await fetch('/songwalker-phrase/v1/' + demo.source);
+                    const original = await ctx.decodeAudioData(await response.arrayBuffer());
+                    const rendered = await ctx.decodeAudioData(await window.exampleWav.arrayBuffer());
+                    const source = original.getChannelData(0);
+                    const pcm = rendered.getChannelData(0);
+                    const rate = rendered.sampleRate;
+                    const peak = (start, stop) => pcm.slice(start * rate, stop * rate)
+                        .reduce((largest, sample) => Math.max(largest, Math.abs(sample)), 0);
+                    const correlation = (start, stop) => {
+                        let best = 0;
+                        for (let delay = -100; delay <= 100; delay++) {
+                            let xy = 0, xx = 0, yy = 0;
+                            for (let frame = Math.ceil(start * rate); frame < stop * rate; frame++) {
+                                const x = source[frame], y = pcm[frame + delay];
+                                xy += x * y; xx += x * x; yy += y * y;
+                            }
+                            if (xx && yy) best = Math.max(best, xy / Math.sqrt(xx * yy));
+                        }
+                        return best;
+                    };
+                    return {
+                        opening: correlation(0.16, 0.75),
+                        ending: correlation(original.duration - 0.8, original.duration - 0.24),
+                        gap: peak(original.duration + 0.08, demo.next - 0.08),
+                        pitched: peak(demo.next, demo.next + 0.62),
+                        harmony: peak(demo.harmony, demo.harmony + 0.6),
+                    };
+                } finally { await ctx.close(); }
+            })()`);
+            assert.ok(result.opening > 0.9 && result.ending > 0.9,
+                example.slug + ' original waveform should match at both ends: ' + JSON.stringify(result));
+            assert.ok(result.gap < 0.004 && result.pitched > 0.01 && result.harmony > 0.01,
+                example.slug + ' should pause between the source and pitched passages: ' + JSON.stringify(result));
+        }
+        assert.deepEqual(pageErrors, []);
+        console.log('PASS Phrase regressions, both original waveforms, and separate pitched and harmony playback');
+        break browserSuite;
+    }
     if (process.env.SONGWALKER_PIANO_PLAYBACK_ONLY === '1') {
         const address = 'http://127.0.0.1:' + server.address().port + '/';
         await send('Page.addScriptToEvaluateOnNewDocument', { source: `
@@ -307,6 +550,14 @@ browserSuite: try {
             for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode });
         };
 
+        const screenshots = process.env.SONGWALKER_LAYOUT_SCREENSHOTS;
+        async function captureLayout(name) {
+            if (!screenshots) return;
+            await mkdir(screenshots, { recursive: true });
+            const screenshot = await send('Page.captureScreenshot', { format: 'png' });
+            await writeFile(join(screenshots, name + '.png'), Buffer.from(screenshot.data, 'base64'));
+        }
+
         async function expectPlayerLayout(desktop) {
             await until(() => evalJs(`(() => {
                 const player = document.querySelector('#song-shared-player ct-music[layout="player"]');
@@ -316,6 +567,11 @@ browserSuite: try {
                 const active = player.querySelector('.ct-player-tabs [aria-selected="true"]');
                 const panel = document.getElementById(active.getAttribute('aria-controls'));
                 if (Math.min(now.width, library.width, queue.width) <= 0 || !panel?.getClientRects().length) return false;
+                const shell = document.querySelector('#song-editor').getBoundingClientRect();
+                if (Math.abs(library.bottom - shell.bottom) > 12 ||
+                    player.querySelector('.ct-player-head').getClientRects().length ||
+                    document.querySelector('.editor-statusbar').getClientRects().length ||
+                    document.querySelector('.footer').getClientRects().length) return false;
                 return ${desktop} ? now.right <= library.left && Math.abs(now.top - library.top) < 3
                     : now.bottom <= library.top && Math.abs(now.left - library.left) < 3;
             })()`), desktop ? 'Expected Now Playing to the left of the queue' : 'Expected the queue below Now Playing');
@@ -324,28 +580,64 @@ browserSuite: try {
         await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
         await send('Page.navigate', { url: address + '/?player-workspace' });
         await ready();
-        assert.ok(await visible('panel-editor'));
-        await click('tab-player');
         assert.ok(await visible('panel-player'));
+        assert.equal(await visible('panel-editor'), false);
+        assert.equal(await evalJs('document.querySelector("#song-workspace-mode").textContent'), 'Open Studio');
         await expectPlayerLayout(true);
+        await captureLayout('player-wide');
+        await evalJs(`document.querySelector('ct-music [data-player-tab="library"]').click();
+            document.querySelector('ct-music [data-mode="songs"]').click();
+            const search = document.querySelector('ct-music [data-role="search"]');
+            search.value = 'slow echo';
+            search.dispatchEvent(new Event('input'));
+        `);
+        await until(() => evalJs(`[...document.querySelectorAll('ct-music [data-a="play"]')]
+            .some(button => button.getClientRects().length && /Slow Echo/.test(button.getAttribute('aria-label')))`),
+            'The shared Library did not show a playable SongWalker project');
+        assert.equal(await visible('song-select'), false);
+        await evalJs(`document.querySelector('ct-music [data-player-tab="queue"]').click()`);
+        await click('song-player-settings');
+        assert.ok(await evalJs('document.querySelector(\'ct-music [data-ct="settings-dialog"]\').open'));
+        await evalJs(`const appearance = document.querySelector('ct-music [data-ct="appearance"]');
+            appearance.value = 'light'; appearance.dispatchEvent(new Event('change'));
+            document.querySelector('ct-music [data-ct="settings-dialog"]').close();`);
+        assert.equal(await evalJs('document.documentElement.dataset.theme'), 'light');
+        await until(() => evalJs('document.activeElement.id === "song-player-settings"'), 'Settings did not restore focus');
+        await click('full-window-btn');
+        await expectPlayerLayout(true);
+        await click('full-window-btn');
         await evalJs(`window.sharedPlayer = document.querySelector('ct-music');
-            const example = document.querySelector('#song-select');
-            example.value = 'slow-echo'; example.dispatchEvent(new Event('change'));
-            document.querySelector('#song-example-open').click();`);
+            sharedPlayer.querySelector('[data-player-tab="library"]').click();
+            [...sharedPlayer.querySelectorAll('[data-a="play"]')]
+                .find(button => /Slow Echo/.test(button.getAttribute('aria-label'))).click();`);
         await until(playing, 'The packaged Slow Echo project did not start');
+        await evalJs(`sharedPlayer.addTracks([{ id: 'qa-second', title: 'Fixture second',
+            url: 'songwalker:example/first-groove' }]);
+            sharedPlayer.querySelector('[data-player-tab="queue"]').click();`);
         const initialQueue = await queue();
-        assert.equal(initialQueue[0], 'Slow Echo');
-        assert.ok(initialQueue.length > 1);
+        assert.deepEqual(initialQueue, ['Slow Echo', 'Fixture second']);
         await click('song-workspace-mode');
+        assert.equal(await evalJs('document.body.dataset.songWorkspaceMode'), 'studio');
+        assert.ok(await visible('panel-editor'));
+        assert.equal(await evalJs('document.activeElement.id'), 'tab-editor');
+        await key('Escape', 'Escape', 27);
         assert.equal(await evalJs('document.body.dataset.songWorkspaceMode'), 'player');
+        assert.equal(await evalJs('document.activeElement.id'), 'song-workspace-mode');
         await expectPlayerLayout(true);
         await click('song-workspace-mode');
-        await click('tab-editor');
         await until(async () => await position() > 150, 'Opening Studio interrupted the playhead');
         assert.ok(await playing());
         await click('tab-player');
+        assert.equal(await evalJs('document.querySelector("#tab-player").getAttribute("aria-expanded")'), 'true');
+        assert.ok(await visible('panel-editor'));
+        assert.ok(await visible('panel-player'));
+        await captureLayout('studio-wide');
+        assert.ok(await evalJs('!document.querySelector("ct-music .ct-music-bar").getClientRects().length'));
         assert.equal(await evalJs('window.sharedPlayer === document.querySelector("ct-music")'), true);
         assert.deepEqual(await queue(), initialQueue);
+        await key('Escape', 'Escape', 27);
+        assert.equal(await evalJs('document.activeElement.id'), 'tab-player');
+        assert.equal(await evalJs('document.querySelector("#tab-player").getAttribute("aria-expanded")'), 'false');
         await click('stop-btn');
         await sleep(250);
         assert.equal(await playing(), false);
@@ -358,7 +650,7 @@ browserSuite: try {
         await until(() => evalJs('document.querySelector("#song-draft-status").textContent === "Unsaved edits"'), 'Code edit did not register');
         await evalJs(`window.originalDraftPut = IDBObjectStore.prototype.put;
             IDBObjectStore.prototype.put = function() { throw new DOMException('Disk full', 'QuotaExceededError'); };`);
-        await click('tab-player');
+        await click('song-workspace-mode');
         await evalJs(`document.querySelector('ct-music [data-ct="next"]').focus()`);
         await nextTrack();
         await dirtyDialog();
@@ -391,6 +683,7 @@ browserSuite: try {
         await until(() => evalJs(`ClevertreeMediaController.getState().url?.endsWith('/test-tone.wav?b') &&
             ClevertreeMediaController.getState().playing`), 'Natural ending did not advance the shared queue');
         assert.deepEqual(await queue(), ['Fixture A', 'Fixture B']);
+        await click('song-workspace-mode');
         await click('tab-editor');
         assert.ok(await visible('songwalker-media-studio'));
         assert.ok(await playing());
@@ -401,10 +694,17 @@ browserSuite: try {
         assert.ok(await visible('panel-player'));
         assert.ok(await evalJs('document.documentElement.scrollWidth <= innerWidth + 1'));
         await expectPlayerLayout(false);
+        await captureLayout('player-narrow');
         assert.deepEqual(await queue(), ['Fixture A', 'Fixture B']);
-        await send('Emulation.clearDeviceMetricsOverride');
         await click('song-workspace-mode');
         await click('tab-player');
+        assert.equal(await visible('panel-editor'), false);
+        await captureLayout('studio-library-narrow');
+        await key('Escape', 'Escape', 27);
+        assert.ok(await visible('panel-editor'));
+        await send('Emulation.clearDeviceMetricsOverride');
+        await click('tab-player');
+        await evalJs('document.querySelector("#song-file-drawer").open = true');
         await evalJs(`window.showOpenFilePicker = async () => [{ async getFile() {
             return new File(['const tone = Oscillator(); verse(); track verse() { track.instrument = tone; C4@1 8 }'], "Studio fixture.sw");
         } }]`);
@@ -417,7 +717,19 @@ browserSuite: try {
         await click('play-btn');
         await until(playing, 'The open Studio song did not play');
         assert.deepEqual(await queue(), ['Fixture A', 'Fixture B', 'Studio fixture']);
-        console.log('Chrome verified both modes, shared transport and seek, queue identity, natural advance, and the draft save and focus guards.');
+        await send('Page.navigate', { url: address + '/?mode=player&tv=1' });
+        await ready();
+        await until(() => evalJs('document.activeElement.dataset.ct === "play"'), 'TV Player did not focus Play');
+        await key('ArrowRight', 'ArrowRight', 39);
+        assert.notEqual(await evalJs('document.activeElement.dataset.ct'), 'play');
+        await click('song-workspace-mode');
+        await click('tab-player');
+        await evalJs(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'BrowserBack', bubbles: true, cancelable: true }))`);
+        assert.equal(await evalJs('document.querySelector("#tab-player").getAttribute("aria-expanded")'), 'false');
+        await evalJs(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'BrowserBack', bubbles: true, cancelable: true }))`);
+        assert.equal(await evalJs('document.body.dataset.songWorkspaceMode'), 'player');
+        assert.deepEqual(pageErrors, []);
+        console.log('Chrome verified viewport fill, shared appearance and playback, wide and narrow Studio panes, and draft save and focus guards.');
         break browserSuite;
     }
     if (process.env.SONGWALKER_FIRST_CALL_ONLY === '1') {
@@ -916,7 +1228,7 @@ browserSuite: try {
         await evalJs(`window.showOpenFilePicker = async () => [{ async getFile() {
             return new File([Uint8Array.from(${bytes})], "tempo-change.mid", {type: 'audio/midi'});
         }}];
-        document.querySelector('#tab-player[aria-selected="false"]')?.click();
+        document.querySelector('#tab-player[aria-expanded="false"]')?.click();
         document.querySelector('#open-btn').focus();`);
         for (const type of ['rawKeyDown', 'keyUp']) {
             await send('Input.dispatchKeyEvent', {type, key:' ', code:'Space', windowsVirtualKeyCode:32});
@@ -940,7 +1252,7 @@ browserSuite: try {
                 async close() {}
             }; }
         });
-        document.querySelector('#tab-player[aria-selected="false"]')?.click(); document.querySelector('#export-midi-btn').click();`);
+        document.querySelector('#tab-player[aria-expanded="false"]')?.click(); document.querySelector('#export-midi-btn').click();`);
         await until(async () => (await fileStatus()).startsWith('Exported MIDI.'), 'Edited MIDI did not export');
         assert.equal(await evalJs('window.exportedMidiName'), 'song.mid');
         assert.deepEqual(await evalJs('window.exportedMidi.slice(0, 14)'), [77,84,104,100,0,0,0,6,0,1,0,3,1,224]);
@@ -962,7 +1274,7 @@ browserSuite: try {
         await evalJs(`window.showOpenFilePicker = async () => [{ async getFile() {
             return new File([Uint8Array.from([0, 1, 2])], 'invalid.mid');
         }}];
-        document.querySelector('#tab-player[aria-selected="false"]')?.click();
+        document.querySelector('#tab-player[aria-expanded="false"]')?.click();
         document.querySelector('#open-btn').focus();`);
         assert.equal(await evalJs('document.activeElement.id'), 'open-btn');
         for (const type of ['rawKeyDown', 'keyUp']) {
@@ -1243,7 +1555,7 @@ browserSuite: try {
                 if (blob.type === 'audio/wav') window.wavBlobs.push(blob);
                 return create.call(this, blob);
             };
-            document.querySelector('#tab-player[aria-selected="false"]')?.click();
+            document.querySelector('#tab-player[aria-expanded="false"]')?.click();
             document.querySelector('.song-file-tools').open = true;
             document.querySelector('#export-btn').click();
         })()`);
@@ -1252,7 +1564,7 @@ browserSuite: try {
             document.querySelector('#tab-settings').click();
             document.querySelector('#song-listening-limiter').click();
             document.querySelector('#song-playback-boost').click();
-            document.querySelector('#tab-player[aria-selected="false"]')?.click();
+            document.querySelector('#tab-player[aria-expanded="false"]')?.click();
             document.querySelector('.song-file-tools').open = true;
             document.querySelector('#export-btn').click();
         })()`);
@@ -1655,11 +1967,11 @@ browserSuite: try {
         await check('editor', 'piano');
         await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
         assert.equal(await evalJs(`(() => {
-            const top = [...document.querySelectorAll('.site-header .workspace-navigation button')];
-            const heights = new Set(top.map(button => button.getBoundingClientRect().height));
-            return top.length === 8 && heights.size === 1 &&
-                top.every(button => button.getBoundingClientRect().right <= innerWidth);
-        })()`), true, 'All eight controls must have the same height and fit at a narrow width');
+            const tabs = [...document.querySelectorAll('.workspace-tabs button')];
+            const actions = [...document.querySelectorAll('.workspace-navigation > button:not([hidden])')];
+            return tabs.length === 6 && new Set(tabs.map(tab => tab.offsetTop)).size === 1 &&
+                actions.every(button => button.getBoundingClientRect().right <= innerWidth);
+        })()`), true, 'Studio tabs scroll in one row and workspace actions fit at a narrow width');
         await evalJs('document.querySelector("#tab-help").click(); document.querySelector("#help-tracker summary").click()');
         assert.match(await evalJs('document.querySelector("#tracker-shortcuts").textContent'), /ModPlug \/ OpenMPT shortcuts/);
         assert.equal(await evalJs(`document.querySelector('#panel-help').scrollWidth <=
@@ -1678,7 +1990,7 @@ browserSuite: try {
         assert.equal(await evalJs(`document.querySelector('${automation}').open`), true);
         assert.equal(await evalJs(`document.querySelector('#panel-settings').scrollWidth <=
             document.querySelector('#panel-settings').clientWidth + 1`), true, 'Opening MIDI Automation must preserve one-axis scroll');
-        await evalJs(`localStorage.setItem(${storageKey} + '_workspace_tab', 'removed-tab');
+        await evalJs(`localStorage.setItem(${storageKey} + '_workspace_studio-tab', 'removed-tab');
             localStorage.setItem(${storageKey} + '_workspace_view', 'removed-view');`);
         await reload();
         await check('editor', 'piano');
@@ -3867,7 +4179,8 @@ browserSuite: try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
     assert.equal(await evalJs('document.activeElement.id'), 'tab-commands');
     assert.equal(await evalJs('document.activeElement.getAttribute("aria-selected")'), 'true');
-    assert.equal(await evalJs('document.querySelector(".workspace-navigation").querySelectorAll("button").length'), 8);
+    assert.equal(await evalJs('document.querySelectorAll(".workspace-navigation [role=tab]").length'), 6);
+    assert.ok(await evalJs('document.querySelector("#tab-player").matches("[aria-controls=panel-player]")'));
     assert.equal(await evalJs('document.querySelector("#song-midi-settings")'), null);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
@@ -3877,12 +4190,11 @@ browserSuite: try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await until(() => evalJs('document.querySelector("#panel-commands").hidden && document.activeElement.id === "tab-help"'),
         'Escape should return to the previous workspace');
-    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    assert.equal(await evalJs('document.activeElement.id'), 'full-window-btn', 'Tab should move from the workspace tabs to Full window');
-    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    assert.equal(await evalJs('document.activeElement.id'), 'play-btn', 'Tab should move from Full window to playback');
+    for (const id of ['tab-player', 'song-workspace-mode', 'full-window-btn', 'play-btn']) {
+        await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+        assert.equal(await evalJs('document.activeElement.id'), id, 'Studio tab order should reach ' + id);
+    }
     await evalJs(`document.querySelector('#tab-editor').click();
         const view = document.querySelector('#song-view');
         view.value = 'tracker'; view.dispatchEvent(new Event('change'));
@@ -4005,7 +4317,7 @@ browserSuite: try {
     await evalJs('document.querySelector("#stop-btn").click()');
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/' });
     await until(() => evalJs('window.musicPlayAttached && document.querySelector(".monaco-editor")'), 'Songwalker editor did not load');
-    assert.equal(await evalJs('document.querySelector("h1").textContent.trim()'), isSnesology ? 'SNESology' : 'Songwalker');
+    assert.equal(await evalJs('document.querySelector("h1").textContent.trim()'), isSnesology ? 'SNESology' : 'SongWalker');
     assert.equal(await evalJs('document.querySelector("link[rel=canonical]").href'),
         isSnesology ? 'https://snesology.org/' : 'https://songwalker.net/');
     console.log('Cold editor timing:', await evalJs(`JSON.stringify({
@@ -4021,7 +4333,7 @@ browserSuite: try {
     assert.equal(await evalJs('document.querySelector(".preset-browser").hidden'), true);
     await evalJs(`(() => {
         const trigger = document.querySelector('#preset-btn');
-        document.querySelector('#tab-player[aria-selected="false"]')?.click();
+        document.querySelector('#tab-player[aria-expanded="false"]')?.click();
         document.querySelector('.song-file-tools > summary').click();
         trigger.click();
     })()`);
@@ -4083,15 +4395,20 @@ browserSuite: try {
     await evalJs('document.querySelector("#tab-editor").focus()');
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'End', code: 'End', windowsVirtualKeyCode: 35 });
     assert.equal(await evalJs('document.activeElement.id'), 'tab-help');
-    assert.equal(await evalJs(`(() => {
-        const tabs = document.querySelector('.workspace-tabs').getBoundingClientRect();
-        const focusedTab = document.activeElement.getBoundingClientRect();
-        return focusedTab.left >= tabs.left && focusedTab.right <= tabs.right;
-    })()`), true, 'Keyboard focus must reveal the last tab on narrow screens');
+    const tabFocus = await evalJs(`(() => {
+        const tabs = document.querySelector('.workspace-tabs');
+        const bounds = tabs.getBoundingClientRect();
+        const focused = document.activeElement.getBoundingClientRect();
+        return { left: focused.left - bounds.left, right: bounds.right - focused.right,
+            scrollLeft: tabs.scrollLeft, width: tabs.clientWidth, scrollWidth: tabs.scrollWidth };
+    })()`);
+    assert.ok(tabFocus.left >= -1 && tabFocus.right >= -1,
+        'Keyboard focus must reveal the last tab on narrow screens: ' + JSON.stringify(tabFocus));
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
-    assert.equal(await evalJs('document.activeElement.id'), 'tab-player');
-    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
     assert.equal(await evalJs('document.activeElement.id'), 'tab-editor');
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    assert.equal(await evalJs('document.activeElement.id'), 'tab-instruments');
+    await click('tab-editor');
     assert.equal(await evalJs('document.querySelector("#song-panel-divider").hidden'), true);
     assert.equal(await evalJs('document.querySelector("#song-panel-width-label").hidden'), true);
     await evalJs('document.querySelector("#song-code-toggle").click()');
@@ -4113,7 +4430,7 @@ browserSuite: try {
     assert.match(await evalJs(`localStorage.getItem(${storageKey})`), /C4@0.5/);
     assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth + 1'), true, 'Workspace must reflow without page-wide horizontal scrolling');
     await evalJs(`(() => {
-        document.querySelector('#tab-player[aria-selected="false"]')?.click();
+        document.querySelector('#tab-player[aria-expanded="false"]')?.click();
         document.querySelector('#song-project-save').click();
     })()`);
     await until(() => evalJs('!document.querySelector("#song-project-open").disabled'), 'The plain project was not saved');
@@ -4511,7 +4828,7 @@ browserSuite: try {
     await until(() => evalJs('document.querySelector("#song-sample-mapping").textContent.includes("MIDI 37")'),
         'Undo did not restore the previous archive assets');
     await evalJs('document.querySelector("#song-sample-cancel").click(); document.querySelector("#song-redo").click();');
-    await evalJs(`document.querySelector('#tab-player[aria-selected="false"]')?.click();
+    await evalJs(`document.querySelector('#tab-player[aria-expanded="false"]')?.click();
         document.querySelector('#song-project-name').value = 'Offline archive';
         document.querySelector('#song-project-save').click();`);
     await until(() => evalJs('document.querySelector("#song-project-status").textContent.includes("Saved Offline archive")'),
@@ -4528,7 +4845,7 @@ browserSuite: try {
     await evalJs(`localStorage.setItem('songwalker.projects.v1', JSON.stringify([{
         id:'legacy-song',name:'Legacy text song',source:'song.beatsPerMinute = 104;'
     }]));
-    document.querySelector("#tab-player[aria-selected=false]")?.click()`);
+    document.querySelector("#tab-player[aria-expanded=false]")?.click()`);
     await until(() => evalJs('[...document.querySelector("#song-projects").options].some(option => option.text === "Offline archive")'),
         'The saved archive was unavailable after reload');
     await evalJs(`const menu = document.querySelector('#song-projects');
@@ -4543,7 +4860,7 @@ browserSuite: try {
             async close() {}
         } }
     });
-    document.querySelector('#tab-player[aria-selected="false"]')?.click();
+    document.querySelector('#tab-player[aria-expanded="false"]')?.click();
     document.querySelector('#save-btn').click();`);
     await until(() => evalJs('window.savedArchiveName === "song.swa" && window.savedArchiveBytes.length > 1000'),
         'Download did not write the archive to the file picker');
@@ -4572,7 +4889,7 @@ browserSuite: try {
     await until(() => evalJs('window.musicPlayAttached && !navigator.onLine'), 'The editor could not reload while disconnected');
     assert.match(await evalJs("fetch('/editor-icons.svg').then(response => response.text())"), /symbol id="play"/,
         'Playback icons must remain available offline');
-    await evalJs('document.querySelector("#tab-player[aria-selected=false]")?.click()');
+    await evalJs('document.querySelector("#tab-player[aria-expanded=false]")?.click()');
     await until(() => evalJs('[...document.querySelector("#song-projects").options].some(option => option.text === "Offline archive")'),
         'My Songs could not reopen while disconnected');
     await evalJs(`(() => {

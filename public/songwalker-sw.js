@@ -12,8 +12,10 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
     const request = event.request;
     const url = new URL(request.url);
+    const sharedPlayer = url.pathname.startsWith('/shared-music/');
     if (request.method !== 'GET' || url.origin !== location.origin ||
-        !(request.mode === 'navigate' || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/songs/') || url.pathname.startsWith('/sound-bank/') || url.pathname === '/editor-icons.svg')) return;
+        !(request.mode === 'navigate' || sharedPlayer || url.pathname.startsWith('/assets/') ||
+            url.pathname.startsWith('/songs/') || url.pathname.startsWith('/sound-bank/') || url.pathname === '/editor-icons.svg')) return;
     event.respondWith((async () => {
         const cache = await caches.open(cacheName);
         const hit = await cache.match(request);

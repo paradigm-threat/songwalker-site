@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+
+const appName = JSON.parse(readFileSync(new URL('../public/songwalker.webmanifest', import.meta.url), 'utf8')).short_name;
 
 const [site = 'https://songwalker.net/', output = 'webos-dist', preview] = process.argv.slice(2);
 const url = new URL(site);
@@ -15,13 +17,13 @@ const staging = mkdtempSync(join(destination, 'songwalker-app-'));
 try {
     const config = {
         id: app, version: '0.1.0', vendor: 'Clevertree', type: 'web',
-        main: 'index.html', requiredACG: [], title: preview === '--preview' ? 'Songwalker Preview' : 'Songwalker', icon: 'icon.png',
+        main: 'index.html', requiredACG: [], title: preview === '--preview' ? `${appName} Preview` : appName, icon: 'icon.png',
     };
     writeFileSync(join(staging, 'appinfo.json'), JSON.stringify(config, null, 2) + '\n');
     copyFileSync(new URL('../public/icon.png', import.meta.url), join(staging, 'icon.png'));
     const address = JSON.stringify(url.href).replaceAll('<', '\\u003c');
     writeFileSync(join(staging, 'index.html'), '<!doctype html><html lang="en"><meta charset="utf-8">' +
-        '<title>Songwalker</title><p>Opening Songwalker…</p><script>location.replace(' + address + ');</script></html>');
+        `<title>${appName}</title><p>Opening ${appName}…</p><script>location.replace(` + address + ');</script></html>');
     execFileSync('ares-package', ['--no-minify', '-o', destination, staging], { stdio: 'inherit' });
 } finally {
     rmSync(staging, { recursive: true, force: true });

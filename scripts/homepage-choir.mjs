@@ -11,7 +11,7 @@ const json = value => Buffer.from(JSON.stringify(value));
 
 const rate = 22_000;
 
-function pcmWave(frames, sampleAt) {
+function pcmWave(frames, sampleAt, sampleRate = rate) {
     const wav = Buffer.alloc(44 + frames * 2);
     wav.write('RIFF', 0);
     wav.writeUInt32LE(wav.length - 8, 4);
@@ -19,8 +19,8 @@ function pcmWave(frames, sampleAt) {
     wav.writeUInt32LE(16, 16);
     wav.writeUInt16LE(1, 20);
     wav.writeUInt16LE(1, 22);
-    wav.writeUInt32LE(rate, 24);
-    wav.writeUInt32LE(rate * 2, 28);
+    wav.writeUInt32LE(sampleRate, 24);
+    wav.writeUInt32LE(sampleRate * 2, 28);
     wav.writeUInt16LE(2, 32);
     wav.writeUInt16LE(16, 34);
     wav.write('data', 36);
@@ -355,6 +355,96 @@ function auditionBank() {
     return assets;
 }
 
+function instrumentalPhrase(sampleRate) {
+    const duration = 3.2;
+    const notes = [
+        { start: 0, end: 0.94, points: [[0, 55], [0.28, 55], [0.58, 58], [0.94, 58]] },
+        { start: 1.07, end: 1.72, points: [[1.07, 53], [1.72, 53]] },
+        { start: 1.9, end: 3.12, points: [[1.9, 60], [2.29, 60], [2.66, 55], [3.12, 55]] },
+    ];
+    function pitchAt(time, note) {
+        const end = note.points.findIndex(([at]) => at > time);
+        const [fromTime, fromPitch] = note.points[end - 1];
+        const [toTime, toPitch] = note.points[end];
+        const weight = (time - fromTime) / (toTime - fromTime);
+        return 440 * 2 ** ((fromPitch + (toPitch - fromPitch) * weight - 69) / 12);
+    }
+    let phase = 0;
+    const wav = pcmWave(Math.round(duration * sampleRate), frame => {
+        const at = frame / sampleRate;
+        const note = notes.find(item => at >= item.start && at < item.end);
+        if (!note) { phase = 0; return 0; }
+        phase += 2 * Math.PI * pitchAt(at, note) / sampleRate;
+        const envelope = Math.min(1, (at - note.start) * 70, (note.end - at) * 30);
+        return envelope * (0.31 * Math.sin(phase) + 0.14 * Math.sin(2 * phase) + 0.06 * Math.sin(3 * phase));
+    }, sampleRate);
+    const contour = Array.from({ length: Math.ceil(duration * 100) }, (_, frame) => {
+        const at = frame / 100;
+        const note = notes.find(item => at >= item.start && at < item.end);
+        return { at, hz: note ? pitchAt(at, note) : 0 };
+    });
+    return { wav, contour };
+}
+
+function phraseExampleAssets() {
+    const sampleRate = 22_050;
+    const speech = {
+        wav: readFileSync(new URL('../src/examples/audio/LJ001-0009.wav', import.meta.url)),
+        contour: JSON.parse(readFileSync(new URL('../src/examples/audio/LJ001-0009.pitch.json', import.meta.url), 'utf8')),
+        path: 'speech.wav',
+        metadata: { license: 'Public domain (US)', source: 'LJ001-0009, LJSpeech 1.1, Linda Johnson (LibriVox), https://keithito.com/LJ-Speech-Dataset/' },
+    };
+    const instrument = {
+        ...instrumentalPhrase(sampleRate),
+        path: 'instrument.wav',
+        metadata: { license: 'MIT', source: 'Original Songwalker instrument phrase generated at build time' },
+    };
+    const makePreset = (name, input, polyphony) => json({
+        format: 'songwalker-preset', version: 1, name, category: 'sampler', tags: ['phrase'],
+        metadata: input.metadata,
+        node: { type: 'sampler', config: {
+            oneShot: !polyphony,
+            ...(polyphony ? {
+                playbackMode: 'phrase',
+                phrase: { version: 1, contour: input.contour, config: {
+                    polyphony, slideMs: 25, restartOnNote: false, loopSource: false, correction: 0.75,
+                    expression: 1, tuning: 440, unvoicedGain: 1, speed: 1, attackMs: 5, releaseMs: 12,
+                    velocityResponse: 0.6, overlapSlide: false,
+                } },
+            } : { playbackMode: 'classic' }),
+            zones: [{
+                pitch: { rootNote: 60, fineTuneCents: 0, fixedPitch: !polyphony }, sampleRate,
+                audio: { type: 'external', path: input.path, codec: 'wav', sha256: digest(input.wav) },
+            }],
+        } },
+    });
+    const definitions = [
+        ['Original Speech', 'speech.json', speech, 0],
+        ['Speech Lead', 'lead.json', speech, 1],
+        ['Speech Harmony', 'harmony.json', speech, 3],
+        ['Original Instrument', 'instrument-original.json', instrument, 0],
+        ['Instrument Phrase', 'instrument-phrase.json', instrument, 3],
+    ];
+    const presets = definitions.map(([name, path, input, polyphony]) => [path, makePreset(name, input, polyphony)]);
+    const index = json({
+        format: 'songwalker-index', version: 1, name: 'Phrase Sampler Demos',
+        entries: definitions.map(([name, path]) => ({ type: 'preset', name, path, category: 'sampler', tags: [] })),
+        integrity: Object.fromEntries([...presets, [speech.path, speech.wav], [instrument.path, instrument.wav]]
+            .map(([path, bytes]) => [path, digest(bytes)])),
+    });
+    const demos = ['phrase-sampler-harmony', 'phrase-sampler-instrument'].map(slug => {
+        const source = readFileSync(new URL(`../src/examples/${slug}.sw`, import.meta.url), 'utf8')
+            .replace('@PHRASE_INDEX_SHA256@', digest(index));
+        return [`songs/${slug}.sw`, ['text/plain; charset=utf-8', Buffer.from(source)]];
+    });
+    return new Map([
+        ['songwalker-phrase/v1/index.json', ['application/json', index]],
+        ...presets.map(([path, bytes]) => [`songwalker-phrase/v1/${path}`, ['application/json', bytes]]),
+        ...[speech, instrument].map(input => [`songwalker-phrase/v1/${input.path}`, ['audio/wav', input.wav]]),
+        ...demos,
+    ]);
+}
+
 export function homepageExamples() {
     const choir = homepageChoir();
     const drums = proceduralDrums('songwalker-drums', 'Workshop Kit', 'Workshop drums', workshopVoices);
@@ -368,7 +458,7 @@ export function homepageExamples() {
     const source = readFileSync(new URL('../src/examples/first-groove.sw', import.meta.url), 'utf8')
         .replace('@DRUM_INDEX_SHA256@', drums.digest);
     const assets = new Map([
-        ...choir.assets, ...vowelChoirAssets(), ...auditionBank(), ...drums.assets, ...rhythm.assets, ...electro.assets, ...retro.assets,
+        ...choir.assets, ...phraseExampleAssets(), ...vowelChoirAssets(), ...auditionBank(), ...drums.assets, ...rhythm.assets, ...electro.assets, ...retro.assets,
         ['songs/first-groove.sw', ['text/plain; charset=utf-8', Buffer.from(source)]],
         ['songs/synth-waves.sw', ['text/plain; charset=utf-8', Buffer.from(synthWaves)]],
         ['songs/chiptune-march.sw', ['text/plain; charset=utf-8', Buffer.from(chiptune)]],
@@ -389,6 +479,7 @@ function assetPath(reference, base = archiveOrigin) {
 
 function packExampleAssets(builder, song, assets) {
     const added = new Set();
+    let needsSource = false;
     function embedded(path, sha) {
         const data = assets.get(path)?.[1];
         if (!data || typeof sha !== 'string' || digest(data) !== sha.toLowerCase()) {
@@ -414,7 +505,9 @@ function packExampleAssets(builder, song, assets) {
         const root = indexPath.slice(0, indexPath.lastIndexOf('/') + 1);
         if (!presetPath.startsWith(root)) throw Error('Preset escapes its library: ' + ref);
         const preset = JSON.parse(embedded(presetPath, index.integrity[entry.path]));
-        for (const sample of externalAudio(preset.node ?? preset.graph)) {
+        const node = preset.node ?? preset.graph;
+        needsSource ||= node?.type === 'sampler' && node.config?.playbackMode === 'phrase';
+        for (const sample of externalAudio(node)) {
             const path = assetPath(sample.path ?? sample.url, new URL(presetPath, archiveOrigin));
             if (!path.startsWith(root) || index.integrity[path.slice(root.length)] !== sample.sha256) {
                 throw Error('Sample is missing from the pinned index: ' + path);
@@ -422,6 +515,7 @@ function packExampleAssets(builder, song, assets) {
             embedded(path, sample.sha256);
         }
     }
+    return needsSource;
 }
 
 export async function homepageExamplesPlugin({ assets }, sdkDirectory, buildPackage, slugs = ['first-groove', 'sleep-choir']) {
@@ -439,7 +533,7 @@ export async function homepageExamplesPlugin({ assets }, sdkDirectory, buildPack
         const builder = new sdk.SongArchiveBuilder(name);
         try {
             builder.append(name, source);
-            packExampleAssets(builder, document.inspection(), assets);
+            const needsSource = packExampleAssets(builder, document.inspection(), assets);
             const archive = builder.finish();
             if (archive.length >= sdk.SONG_ARCHIVE_LIMIT) throw Error('Example archive exceeds 5 MB');
             const entry = ['application/octet-stream', archive];
@@ -447,7 +541,7 @@ export async function homepageExamplesPlugin({ assets }, sdkDirectory, buildPack
             assets.set(versionedPath, entry);
             assets.set(`songs/${slug}.swa`, entry);
             archivePaths[slug] = versionedPath;
-            if (buildPackage) compiled.set(`songs/${slug}.score.json`, document.package_bytes());
+            if (buildPackage && !needsSource) compiled.set(`songs/${slug}.score.json`, document.package_bytes());
         } catch (error) {
             throw Error(`Cannot package ${slug}: ${error.message}`, { cause: error });
         } finally {

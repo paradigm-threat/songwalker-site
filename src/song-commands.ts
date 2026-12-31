@@ -4,6 +4,7 @@ type Host = {
     showTab: (id: string, focus?: boolean) => void;
     showView: (id: string, focus?: boolean) => void;
     showCode: () => void;
+    browseSongProjects: (playlist: string) => void;
     codeOutline: () => Pick<Command, 'label' | 'run'>[];
 };
 
@@ -61,7 +62,7 @@ export function mountSongCommands(host: Host) {
         return { label, group: 'MIDI and settings', run: () => { host.showTab('settings'); act(); } };
     }
     function library(label: string, id: string, act = click(id)): Command {
-        return { label, group: 'Songs', run: () => { host.showTab('player'); act(); }, enabled: () => !host.recording() };
+        return { label, group: 'Songs', run: () => { host.showTab('library'); act(); }, enabled: () => !host.recording() };
     }
 
     const commands: Command[] = [
@@ -109,6 +110,7 @@ export function mountSongCommands(host: Host) {
         { label: 'Focus Code', group: 'Views', key: 'C', run: host.showCode },
         { label: 'Show Instruments', group: 'Views', key: 'I', run: () => host.showTab('instruments', true) },
         { label: 'Show Player', group: 'Views', run: () => host.showTab('player', true) },
+        { label: 'Detect Notes', group: 'Recording', run: () => { host.showTab('editor'); click('song-detect-notes')(); }, enabled: () => !host.recording() },
         { label: 'Show Settings', group: 'Views', run: () => host.showTab('settings', true) },
         { label: 'Show Help', group: 'Views', run: () => host.showTab('help', true) },
         { label: 'Choose phrase to place', group: 'Arrange', run: () => {
@@ -157,10 +159,14 @@ export function mountSongCommands(host: Host) {
         library('Browse presets', 'preset-btn'),
         library('New song', 'new-btn'),
         library('Open song file', 'open-btn'),
-        library('Choose an example song', 'song-select', focus('song-select')),
+        document.body.dataset.siteWorkspace === 'player'
+            ? { label: 'Browse SongWalker Examples', group: 'Songs', run: () => host.browseSongProjects('SongWalker Examples') }
+            : library('Choose an example song', 'song-select', focus('song-select')),
         library('Save to My Songs', 'song-project-save'),
-        library('Choose a saved song', 'song-projects', focus('song-projects')),
-        library('Play selected saved song', 'song-project-open'),
+        ...(document.body.dataset.siteWorkspace === 'player'
+            ? [{ label: 'Browse My Songs', group: 'Songs', run: () => host.browseSongProjects('My Songs') }]
+            : [library('Choose a saved song', 'song-projects', focus('song-projects')),
+                library('Play selected saved song', 'song-project-open')]),
         library('Export song or archive', 'save-btn'),
         library('Export WAV', 'export-btn'),
     ];
@@ -240,7 +246,7 @@ export function mountSongCommands(host: Host) {
             else if (!(target?.closest('dialog'))) open();
             return;
         }
-        if (!panel.hidden || isFormShortcut(target)) return;
+        if (!panel.hidden || target?.closest('dialog') || isFormShortcut(target)) return;
         const space = event.code === 'Space' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
         if (space && (host.recording() || target?.closest('button, summary, a, [role=tab], #tracker-grid, #song-grid'))) return;
         const command = (modified || space) && direct.get(event.code);
