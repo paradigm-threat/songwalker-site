@@ -1,5 +1,5 @@
 {
-  "editor": "08f4827e78b983015698a77369e91bfe3785a5a8",
+  "editor": "59393b2b6f7838785a43273c2758dddfd87aaef6",
   "sdk": "07376a17c5551f2b8a62e96b8a7b648da82770cc",
   "site": "songwalker-web",
   "archiveFormat": 1,
@@ -18,7 +18,7 @@
   "modernCatalog": "2196b3ace302abe5c429ac555b5251fc10ae6e7e",
   "modernEssentials": true,
   "pitchAndFilterModulation": true,
-  "offlineExampleCount": 27,
+  "offlineExampleCount": 28,
   "exampleArchives": {
     "432hz-meditation": "cf625ed333d18b6429c7da2e274729a2c0c0d9bea64ae170421f92bae6f0dbd4",
     "additive-keys": "a2a66b5f8130f65eb5983cb5c9457ec01ea57a9e3dfa25ce98c7fb514673161e",
@@ -46,7 +46,8 @@
     "talking-choir": "8bb17ae96a4b972eadf9d3a5b691d0a0a845b32adf98e0deacea75c4bff72b76",
     "tidal-sleep": "5bda4599a800097c479670312c76d8ff326b88b6184ed30b8558740027ac18f5",
     "voice-greeting": "2044474093c2845d2b82ada4b313f9675ab3cd0d0dbdb6ed322434137ab6b2dc",
-    "feel-the-rhythm-vocal": "522d992a8a1dd6458ee4805514138bf5fbb99a97717d4509c4945715a770771a"
+    "feel-the-rhythm-vocal": "522d992a8a1dd6458ee4805514138bf5fbb99a97717d4509c4945715a770771a",
+    "slow-vocal-melodies": "996ee90d85148518db6057b1c593fc9057181665dd0f733d5ddcb9a1ca7e1e01"
   },
   "versionedExampleArchives": {
     "432hz-meditation": "songs/432hz-meditation-cf625ed333d18b64.swa",
@@ -75,11 +76,12 @@
     "talking-choir": "songs/talking-choir-8bb17ae96a4b972e.swa",
     "tidal-sleep": "songs/tidal-sleep-5bda4599a800097c.swa",
     "voice-greeting": "songs/voice-greeting-2044474093c2845d.swa",
-    "feel-the-rhythm-vocal": "songs/feel-the-rhythm-vocal-522d992a8a1dd645.swa"
+    "feel-the-rhythm-vocal": "songs/feel-the-rhythm-vocal-522d992a8a1dd645.swa",
+    "slow-vocal-melodies": "songs/slow-vocal-melodies-996ee90d85148518.swa"
   },
   "pitchedTrackCalls": true,
   "trackEffects": true,
-  "editorBundle": "assets/main-BkZw6Gzg.js",
+  "editorBundle": "assets/main-ByPOI34P.js",
   "coreWasm": "assets/songwalker_core_bg-CU1NRggS.wasm",
   "sampleWorkspace": true,
   "pitchAnalysis": true,
@@ -336,6 +338,13 @@
         "dbtp": -6.9
       },
       "targetLufs": -16
+    },
+    "slow-vocal-melodies": {
+      "48000": {
+        "lufs": -16.1,
+        "dbtp": -9.9
+      },
+      "targetLufs": -16
     }
   },
   "choirVowels": true,
@@ -380,5 +389,6 @@
   "studioWorkspaceRedesign": true,
   "vocalAnalysisSidecar": 1,
   "vocalComparison": "silver-moon-vocal",
-  "humanVocalComparison": "feel-the-rhythm-vocal"
+  "humanVocalComparison": "feel-the-rhythm-vocal",
+  "slowVocalMelodies": "slow-vocal-melodies"
 }
