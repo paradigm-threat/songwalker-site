@@ -44,3 +44,9 @@ The instrument picker drives both the inspector and MIDI preview. The inspector 
 ## Visualizer
 
 Visualizer is a dedicated editor view. Playback and Commands can also open a compact, collapsible strip that stays visible while editing. Both show the audible output and share a pause state. The strip uses spectrum bars and a short source label. The dedicated view has labeled SPC voice meters when the decoder supplies them. Reduce Motion starts the visualizer paused, and switching to a different editor view preserves the compact strip.
+
+## Song library
+
+Songwalker and SNESology share one Studio layout. At 1050 CSS pixels and wider, the editor opens beside the Songs library. The Songs button collapses the pane, and the site remembers that choice. On narrow screens the editor starts in view. Songs opens the library in the same workspace and Close or Escape returns to the editor and restores focus.
+
+Search filters the Examples and My Songs lists without opening a project. Choose a row, then use Open example or Open saved song. Keep the current project while browsing or downloading. Ask before replacing unsaved edits, and keep the current project if an example download fails or the draft changes before the download completes. My Songs uses the site's existing local storage. The site continues to supply its own branding and example catalog.

@@ -51,21 +51,39 @@ export function mountLocalLibrary(readContent: () => { content: SongContent; per
     const save = library.querySelector<HTMLButtonElement>('#song-project-save')!;
     const open = library.querySelector<HTMLButtonElement>('#song-project-open')!;
     const status = library.querySelector<HTMLElement>('#song-project-status')!;
+    const empty = library.querySelector<HTMLElement>('#song-saved-empty')!;
+    const search = document.querySelector<HTMLInputElement>('#song-library-search')!;
     let songs: SavedSong[] = [];
+    let selected = '';
     let busy = false;
 
-    function render(selected = picker.value) {
-        picker.replaceChildren(new Option('Choose a song', ''));
-        for (const song of songs) picker.add(new Option(song.name, song.id));
-        if (selected) picker.value = selected;
+    function render() {
+        const query = search.value.trim().toLocaleLowerCase();
+        const matches = songs.filter(song => song.name.toLocaleLowerCase().includes(query));
+        picker.replaceChildren(...matches.map(song => new Option(song.name, song.id)));
+        picker.value = selected;
         open.disabled = busy || !picker.value;
         save.disabled = busy;
+        empty.hidden = matches.length > 0;
+        empty.textContent = songs.length ? 'No matching saved songs.' : 'No songs saved on this device.';
     }
 
-    picker.onchange = () => { open.disabled = busy || !picker.value; };
-    library.closest('[role=tabpanel]')!.addEventListener('workspaceactivate', async () => {
+    picker.onchange = () => {
+        selected = picker.value;
+        open.disabled = busy || !selected;
+    };
+    search.addEventListener('input', render);
+    busy = true;
+    render();
+    void readSongs().then(saved => { songs = saved; })
+        .catch(() => { status.textContent = 'Saved songs could not be read.'; })
+        .finally(() => { busy = false; render(); });
+    library.closest('#panel-library')!.addEventListener('songlibraryopen', async () => {
         if (busy) return;
-        try { songs = await readSongs(); render(); } catch { status.textContent = 'Saved songs could not be read.'; }
+        try {
+            const saved = await readSongs();
+            if (!busy) { songs = saved; render(); }
+        } catch { status.textContent = 'Saved songs could not be read.'; }
     });
     save.onclick = async () => {
         if (busy) return;
@@ -84,7 +102,7 @@ export function mountLocalLibrary(readContent: () => { content: SongContent; per
             await withLibrary('readwrite', store => store.add(song));
             persisted();
             songs = [song, ...existing];
-            render(id);
+            selected = id;
             status.textContent = 'Saved ' + value + ' on this device.';
         } catch (error) {
             status.textContent = 'Could not save song. ' + String(error);
@@ -97,9 +115,7 @@ export function mountLocalLibrary(readContent: () => { content: SongContent; per
         try {
             const song = songs.find(entry => entry.id === picker.value);
             if (!song) return;
-            status.textContent = openContent(song)
-                ? 'Opened ' + song.name + '.'
-                : 'A converted copy is ready in Songs.';
+            if (openContent(song)) status.textContent = 'Opened ' + song.name + '.';
         } catch (error) {
             status.textContent = 'Could not open song. ' + String(error);
         }

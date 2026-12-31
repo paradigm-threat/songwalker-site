@@ -368,6 +368,15 @@ async function main() {
     const draftStatus = document.getElementById('song-draft-status')!;
     const editVersion = () => editor.getModel()!.getAlternativeVersionId();
     let savedArchiveVersion: number | undefined;
+    let lastSavedVersion = draft === null ? editVersion() : undefined;
+    function confirmSongChange() {
+        if (workspace.recordingLocked()) {
+            showStatusError('Stop recording before switching songs.');
+            return false;
+        }
+        return lastSavedVersion === editVersion()
+            || window.confirm('Open a different song and discard unsaved edits?');
+    }
     function updateDraftStatus(message: string) {
         if (draftStatus.textContent !== message) draftStatus.textContent = message;
     }
@@ -618,6 +627,27 @@ async function main() {
     const exportBtn = document.getElementById('export-btn')!;
     const presetBtn = document.getElementById('preset-btn')!;
     const songSelect = document.getElementById('song-select') as HTMLSelectElement;
+    const examples = [...songSelect.options];
+    const exampleOpen = document.querySelector<HTMLButtonElement>('#song-example-open')!;
+    const exampleStatus = document.querySelector<HTMLElement>('#song-example-status')!;
+    const exampleEmpty = document.querySelector<HTMLElement>('#song-examples-empty')!;
+    const librarySearch = document.querySelector<HTMLInputElement>('#song-library-search')!;
+    let selectedExample = '';
+    function filterExamples() {
+        const query = librarySearch.value.trim().toLocaleLowerCase();
+        const matches = examples.filter(option => option.text.toLocaleLowerCase().includes(query));
+        songSelect.replaceChildren(...matches);
+        songSelect.value = selectedExample;
+        exampleEmpty.hidden = matches.length > 0;
+        exampleOpen.disabled = !songSelect.value;
+    }
+    filterExamples();
+    librarySearch.addEventListener('input', filterExamples);
+    songSelect.addEventListener('change', () => {
+        selectedExample = songSelect.value;
+        exampleOpen.disabled = !selectedExample;
+    });
+
     const statusEl = document.getElementById('status')!;
     const statusErrorsEl = document.getElementById('status-errors')!;
     const statusWarningsEl = document.getElementById('status-warnings')!;
@@ -1972,7 +2002,7 @@ async function main() {
         const request = new AbortController();
         exampleLoad = request;
         const initialRevision = editor.getModel()?.getVersionId();
-        const option = [...songSelect.options].find(item => item.value === slug);
+        const option = examples.find(item => item.value === slug);
         const title = option?.text ?? slug;
         clearStatusErrors();
         playBtn.setAttribute('aria-disabled', 'true');
@@ -1988,30 +2018,41 @@ async function main() {
             const resp = await fetch(url, { signal: request.signal });
             if (!resp.ok) throw Error(`Could not load ${title} (HTTP ${resp.status}).`);
             const bytes = await resp.arrayBuffer();
-            if (!request.signal.aborted && (!initial || editor.getModel()?.getVersionId() === initialRevision)) {
-                openArchive(bytes, true);
+            if (request.signal.aborted) return false;
+            if (editor.getModel()?.getVersionId() !== initialRevision || workspace.recordingLocked()) {
+                if (!initial) exampleStatus.textContent = 'The project changed during download. Open the example again when ready.';
+                return false;
             }
+            openArchive(bytes, true);
+            return true;
         } catch (error) {
-            if (!request.signal.aborted) showStatusError(String(error));
+            if (!request.signal.aborted) {
+                if (!initial) exampleStatus.textContent = String(error);
+                showStatusError(String(error));
+            }
+            return false;
         } finally {
             finishExampleLoad(request);
         }
     }
 
-    // Song selector
     const linkedExample = new URLSearchParams(location.search).get('example');
-    if (linkedExample && [...songSelect.options].some(option => option.value === linkedExample)) {
-        void loadExampleSong(linkedExample);
+    if (linkedExample && examples.some(option => option.value === linkedExample)) {
+        if (confirmSongChange()) void loadExampleSong(linkedExample);
     } else if (draft === null) {
         void loadExampleSong('first-groove', true);
     }
-    songSelect.addEventListener('change', () => {
+    exampleOpen.onclick = async () => {
         const slug = songSelect.value;
-        if (slug) {
-            loadExampleSong(slug);
-            songSelect.value = ''; // reset so user can re-select same song
+        if (!slug || !confirmSongChange()) return;
+        exampleStatus.textContent = 'Opening example…';
+        if (await loadExampleSong(slug)) {
+            exampleStatus.textContent = 'Example opened.';
+            showTab('editor', true);
+        } else if (exampleStatus.textContent === 'Opening example…' && !exampleLoad) {
+            exampleStatus.textContent = '';
         }
-    });
+    };
 
     // Export as WAV
     async function exportWav() {
@@ -2090,7 +2131,8 @@ async function main() {
             editor.executeEdits('songwalker-open', [{ range: model.getFullModelRange(), text: source }]);
             editor.pushUndoStop();
         }
-        savedArchiveVersion = archive ? editVersion() : undefined;
+        lastSavedVersion = editVersion();
+        savedArchiveVersion = archive ? lastSavedVersion : undefined;
         if (archive) updateDraftStatus('');
         workspace.refresh();
         workspace.restoreFolding();
@@ -2210,6 +2252,7 @@ async function main() {
 
     function markCurrentDraftSaved(version: number) {
         if (editVersion() !== version) return;
+        lastSavedVersion = version;
         if (openedArchive) savedArchiveVersion = version;
         updateDraftStatus('');
     }
@@ -2222,6 +2265,7 @@ async function main() {
                 persisted: () => markCurrentDraftSaved(version) };
         },
         saved => {
+            if (!confirmSongChange()) return false;
             if ('archive' in saved) openArchive(saved.archive);
             else openSource(saved.source);
             showTab('editor', true);
@@ -2293,6 +2337,7 @@ async function main() {
     callBtn.addEventListener('click', () => playCall('call'));
     loopBtn.addEventListener('click', () => playCall('loop'));
     document.getElementById('new-btn')!.addEventListener('click', () => {
+        if (!confirmSongChange()) return;
         replaceSource(DEFAULT_SONG);
         showTab('editor', true);
     });
@@ -2308,7 +2353,7 @@ async function main() {
     }
 
     openBtn.addEventListener('click', async () => {
-        if (midiFileBusy) return;
+        if (midiFileBusy || !confirmSongChange()) return;
         finishExampleLoad();
         const version = editVersion();
         setMidiFileBusy(true);
