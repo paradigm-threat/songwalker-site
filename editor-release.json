@@ -1,5 +1,5 @@
 {
-  "editor": "b994b87b8c981aa692f688ab2c2c65008c8068e6",
+  "editor": "dc4c6a37fbe01a042121615b44f7e09cc566a0df",
   "sdk": "ae2662f0edcbe9cd46ee3ddf761c386daf3c34f4",
   "site": "songwalker-web",
   "archiveFormat": 1,
@@ -71,7 +71,7 @@
   },
   "pitchedTrackCalls": true,
   "trackEffects": true,
-  "editorBundle": "assets/main-DG25sSVu.js",
+  "editorBundle": "assets/main-BhBDjvK0.js",
   "coreWasm": "assets/songwalker_core_bg-DtG9vzAi.wasm",
   "sampleWorkspace": true,
   "pitchAnalysis": true,
@@ -330,5 +330,8 @@
     "sha256": "cd950ea0ee919070f49ad3646f0d4ab2e3e4a7c3a8a7e54e9876b3da103b55a1",
     "instrumentCount": 11
   },
-  "demoLoudnessAuditEditor": "34eec863f54be7fc188a2c9b04d89a4dadafed1d"
+  "demoLoudnessAuditEditor": "34eec863f54be7fc188a2c9b04d89a4dadafed1d",
+  "defaultNotationView": "piano",
+  "studioSongLibrary": true,
+  "pianoKeyActivity": true
 }
