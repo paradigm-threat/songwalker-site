@@ -16,7 +16,7 @@ import { mountArchiveSampleControls } from './archive-sample-controls';
 import { addSampleInstrument, changePhraseSettings, changeSampleMappings, copySampleInstrument, encodeSample, sampleZones, writeArchive, sourcePins, type SampleArchiveChange, type SampleMapping } from './archive-samples';
 import { initWasm, core_version, SongDocument, prepareChipRenders, inspectChipFile, SongPlayer, PresetLoader, PresetBrowser, SongPresetPreparation, openSongArchive, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback, type PresetDescriptor, type PresetNode, type SampleLibrary } from 'songwalker-js';
 import { LANGUAGE_ID } from 'songwalker-js/monaco';
-import { createSongSourceEditor } from './source-editor';
+import { applySongSourceTheme, createSongSourceEditor } from './source-editor';
 import * as monaco from 'monaco-editor';
 import { applyEdits, beatText, DEFAULT_SONG, insertPhrase, instrumentSource, midiPitch, pitchName, sourceOffsets, tracksOf, type Inspection, type Instrument, type VoiceConfig } from './song-edit';
 import { mountSongWorkspace, type Snapshot } from './song-workspace';
@@ -2726,6 +2726,17 @@ async function main() {
         showView: workspace.showView,
         showCode: workspace.focusCode,
         codeOutline: workspace.codeOutline,
+        browseSongProjects(playlist) {
+            showTab('player');
+            document.querySelector<HTMLButtonElement>('ct-music [data-player-tab="library"]')?.click();
+            document.querySelector<HTMLButtonElement>('ct-music [data-mode="songs"]')?.click();
+            const facet = document.querySelector<HTMLSelectElement>('ct-music [data-role="facet"]');
+            if (facet && Array.from(facet.options).some(option => option.value === playlist)) {
+                facet.value = playlist;
+                facet.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+            document.querySelector<HTMLInputElement>('ct-music [data-role="search"]')?.focus();
+        },
     });
     let playheadFrame: number | undefined;
     function refreshPlayhead() {
@@ -2795,6 +2806,7 @@ async function main() {
         beforeTrackChange: () => !workspace.recordingLocked() && !saves.size && lastSavedVersion === editVersion()
             ? true : confirmSongChange('another track'),
         hasUnsavedProject: () => lastSavedVersion !== editVersion(),
+        themeChanged: applySongSourceTheme,
         change(state) {
             const media = Boolean(state.active && state.url && !state.url.startsWith('songwalker:'));
             mediaPanel.hidden = !media;
@@ -2814,6 +2826,7 @@ async function main() {
         shared = session;
         session.player.setListeningVolume(volume.valueAsNumber / 100);
         syncProjectLibrary();
+        document.dispatchEvent(new Event('songwalker-player-ready'));
     }).catch(error => { showStatusError(String(error)); });
 }
 

@@ -106,13 +106,15 @@ const isSnesology = process.env.VITE_SITE_VARIANT === 'snesology';
 const chatBase = 'https://api.clevertree.chat/fronts/room/';
 
 function siteBranding(): Plugin {
-    const name = isSnesology ? 'SNESology' : 'Songwalker';
+    const app = JSON.parse(readFileSync(resolve(rootDirectory, 'public/songwalker.webmanifest'), 'utf8'));
     const values = {
-        NAME: name,
-        TITLE: isSnesology ? 'SNESology — Retro Music Composer' : 'Songwalker — Song Editor',
+        NAME: isSnesology ? 'SNESology' : app.short_name,
+        WORKSPACE: isSnesology ? 'Editor' : 'Studio',
+        WORKSPACE_MODE: isSnesology ? 'studio' : 'player',
+        TITLE: isSnesology ? 'SNESology — Retro Music Composer' : `${app.name} — Media Player and DAW`,
         DESCRIPTION: isSnesology
             ? 'Compose retro music in the browser with Songwalker and the SNESology instrument library.'
-            : 'Write and play music in the browser with Songwalker, a music programming language and visual editor.',
+            : 'Play and compose music in the browser with SongWalker Studio, a media player and digital audio workstation.',
         URL: isSnesology ? 'https://snesology.org/' : 'https://songwalker.net/',
         ICON: isSnesology ? '/logos/icon.ico' : '/icon.ico',
     };
@@ -123,7 +125,7 @@ function siteBranding(): Plugin {
             order: 'pre',
             handler(html, context) {
                 if (context.path !== '/index.html' && context.path !== '/') return html;
-                return html.replace(/%SITE_(NAME|TITLE|DESCRIPTION|URL|ICON)%/g,
+                return html.replace(/%SITE_(NAME|TITLE|DESCRIPTION|URL|ICON|WORKSPACE|WORKSPACE_MODE)%/g,
                     (_, field: keyof typeof values) => values[field])
                     .replace('<!-- bundled-examples -->', exampleList.map(([slug, name]) =>
                         `<option value="${slug}">${name}</option>`).join(''))
@@ -134,7 +136,7 @@ function siteBranding(): Plugin {
                     .replace('<!-- site-downloads-link -->', isSnesology ? '' :
                         '<a href="/vsti.html" class="nav-link">Downloads</a>')
                     .replace('<!-- site-footer-link -->', isSnesology
-                        ? 'Powered by <a href="https://songwalker.net/">Songwalker</a>'
+                        ? 'Powered by <a href="https://songwalker.net/">SongWalker</a>'
                         : '<a href="https://songwalker.net/">songwalker.net</a>')
                     .replace('<!-- site-integrations -->', isSnesology ? [
                         ...['tokens.css', 'themes/index.css', 'clevertree-room.css?v=chatif2']

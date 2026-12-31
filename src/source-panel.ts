@@ -1,5 +1,5 @@
 import { initWasm, openSongArchive, SongDocument, SONG_ARCHIVE_LIMIT, type OpenSongArchive } from 'songwalker-js';
-import { createSongSourceEditor } from './source-editor';
+import { applySongSourceTheme, createSongSourceEditor } from './source-editor';
 
 type Host = { save(data: Blob, filename: string): Promise<void> };
 
@@ -10,9 +10,11 @@ export function mountSongSourcePanel(container: HTMLElement, host: Host) {
     file.hidden = true;
     const open = document.createElement('button');
     open.type = 'button';
-    open.textContent = 'Open Songwalker file';
+    open.className = 'ct-btn';
+    open.textContent = 'Open SongWalker file';
     const save = document.createElement('button');
     save.type = 'button';
+    save.className = 'ct-btn';
     save.textContent = 'Save song copy';
     save.disabled = true;
     const status = document.createElement('p');
@@ -27,6 +29,9 @@ export function mountSongSourcePanel(container: HTMLElement, host: Host) {
     let filename: string | undefined;
     let savedSource = '';
     let revision = 0;
+    const root = document.documentElement;
+    const theme = new MutationObserver(() => { if (editor) applySongSourceTheme(root); });
+    theme.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-ct-theme', 'style'] });
 
     async function openFile(selected: File) {
         if (editor && editor.getValue() !== savedSource && !confirm('Open another song and discard this draft?')) return;
@@ -42,7 +47,10 @@ export function mountSongSourcePanel(container: HTMLElement, host: Host) {
             const source = next?.source() ?? new TextDecoder('utf-8', {fatal: true}).decode(bytes);
             new SongDocument(next?.playbackSource(source) ?? source).free();
             surface.hidden = false;
-            editor ??= createSongSourceEditor(surface, source);
+            if (!editor) {
+                editor = createSongSourceEditor(surface, source);
+                applySongSourceTheme(root);
+            }
             editor.setValue(source);
             archive?.free();
             archive = next;
@@ -89,6 +97,7 @@ export function mountSongSourcePanel(container: HTMLElement, host: Host) {
         focus() { if (editor) editor.focus(); else open.focus(); },
         dispose() {
             revision++;
+            theme.disconnect();
             const model = editor?.getModel();
             editor?.dispose();
             model?.dispose();
