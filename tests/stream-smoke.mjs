@@ -290,6 +290,45 @@ browserSuite: try {
         console.log('Chrome opened and played ' + examples.length + ' examples offline from their versioned archives.');
         break browserSuite;
     }
+    if (process.env.SONGWALKER_SHELL_ONLY === '1') {
+        await send('Page.enable');
+        const base = 'http://127.0.0.1:' + server.address().port + '/';
+        await send('Page.navigate', { url: base + '?shell-test' });
+        await until(() => evalJs('window.musicPlayAttached'), 'SongWalker did not initialize');
+        assert.equal(await evalJs('document.querySelector("#tab-player").ariaSelected'), 'true');
+        assert.equal(await evalJs('document.querySelector("#panel-studio").hidden'), true);
+        assert.equal(await evalJs('document.querySelector("#preset-btn").hidden'), true);
+        await evalJs('document.querySelector("#song-player-studio").click()');
+        assert.equal(await evalJs('document.activeElement.id'), 'tab-studio');
+        assert.equal(await evalJs('document.querySelector("#panel-studio").hidden'), false);
+        await evalJs('document.querySelector("#tab-settings").click()');
+        const loaded = new Promise(resolve => {
+            const original = socket.onmessage;
+            socket.onmessage = event => {
+                original(event);
+                if (JSON.parse(event.data).method === 'Page.loadEventFired') resolve();
+            };
+        });
+        await send('Page.reload');
+        await loaded;
+        await until(() => evalJs('window.musicPlayAttached'), 'SongWalker did not restore after reload');
+        assert.equal(await evalJs('document.querySelector("#tab-studio").ariaSelected'), 'true');
+        assert.equal(await evalJs('document.querySelector("#tab-settings").ariaSelected'), 'true');
+        await evalJs('document.querySelector("#tab-library").click()');
+        assert.equal(await evalJs('document.querySelector("#preset-btn").hidden'), false);
+        await evalJs('document.querySelector("#tab-player").click(); document.querySelector("#tab-library").click()');
+        assert.equal(await evalJs('document.querySelector("#preset-btn").hidden'), true);
+        await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
+        await evalJs('document.querySelector("#tab-studio").focus()');
+        for (const type of ['rawKeyDown', 'keyUp']) {
+            await send('Input.dispatchKeyEvent', { type, key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
+        }
+        assert.equal(await evalJs('document.activeElement.id'), 'tab-library');
+        assert.equal(await evalJs(`[...document.querySelectorAll('.workspace-navigation button')].every(button =>
+            button.getBoundingClientRect().right <= innerWidth)`), true);
+        console.log('Chrome verified Player-first launch, Studio tab restore, preset exposure, and narrow keyboard navigation.');
+        break browserSuite;
+    }
     if (process.env.SONGWALKER_VOICE_ONLY === '1') {
         await send('Network.enable');
         const address = 'http://127.0.0.1:' + server.address().port + '/?example=voice-greeting';

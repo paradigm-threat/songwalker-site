@@ -280,6 +280,7 @@ async function main() {
     const presetLoader = new PresetLoader(import.meta.env.VITE_LIBRARY_URL);
     const preparation = new SongPresetPreparation(presetLoader);
     const { activate: showTab, restore: restoreWorkspaceTab } = mountWorkspaceTabs();
+    const playerTitle = document.getElementById('song-player-title')!;
     const showSounds = mountTabs(document.querySelector('.sound-mode-tabs')!, 'sound-tab-', () =>
         document.dispatchEvent(new Event('workspacechange')));
 
@@ -1990,6 +1991,7 @@ async function main() {
             const bytes = await resp.arrayBuffer();
             if (!request.signal.aborted && (!initial || editor.getModel()?.getVersionId() === initialRevision)) {
                 openArchive(bytes, true);
+                playerTitle.textContent = title;
             }
         } catch (error) {
             if (!request.signal.aborted) showStatusError(String(error));
@@ -2224,6 +2226,7 @@ async function main() {
         saved => {
             if ('archive' in saved) openArchive(saved.archive);
             else openSource(saved.source);
+            playerTitle.textContent = saved.name;
             showTab('editor', true);
             return true;
         },
@@ -2294,6 +2297,7 @@ async function main() {
     loopBtn.addEventListener('click', () => playCall('loop'));
     document.getElementById('new-btn')!.addEventListener('click', () => {
         replaceSource(DEFAULT_SONG);
+        playerTitle.textContent = 'Untitled song';
         showTab('editor', true);
     });
     stopBtn.addEventListener('click', () => stop());

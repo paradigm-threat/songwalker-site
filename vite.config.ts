@@ -103,10 +103,10 @@ const isSnesology = process.env.VITE_SITE_VARIANT === 'snesology';
 const chatBase = 'https://api.clevertree.chat/fronts/room/';
 
 function siteBranding(): Plugin {
-    const name = isSnesology ? 'SNESology' : 'Songwalker';
+    const name = isSnesology ? 'SNESology' : 'SongWalker';
     const values = {
         NAME: name,
-        TITLE: isSnesology ? 'SNESology — Retro Music Composer' : 'Songwalker — Song Editor',
+        TITLE: isSnesology ? 'SNESology — Retro Music Composer' : 'SongWalker — Media player and DAW',
         DESCRIPTION: isSnesology
             ? 'Compose retro music in the browser with Songwalker and the SNESology instrument library.'
             : 'Write and play music in the browser with Songwalker, a music programming language and visual editor.',

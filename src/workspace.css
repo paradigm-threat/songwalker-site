@@ -1069,3 +1069,14 @@ html.songwalker-expanded .site-header h1 a { display: none; }
 .rack-preset-browser li { margin-block: .25rem; }
 .rack-preset-browser li button { max-inline-size: 100%; overflow-wrap: anywhere; }
 #song-rack-status:empty, .rack-preset-browser [role=status]:empty { margin: 0; }
+
+.songwalker-player-panel {
+    padding: 1rem;
+}
+#song-editor:not([data-workspace-mode="studio"]) :is(
+    #song-record, #song-record-quantize, #song-midi-quick-connect,
+    #song-midi-edit, #song-midi-length-control, #song-midi-target,
+    #song-record-status, .midi-monitor
+) {
+    display: none;
+}

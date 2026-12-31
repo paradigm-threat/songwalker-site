@@ -15,7 +15,7 @@ export function saveWorkspacePreference(preference: WorkspacePreference, value: 
 }
 
 export function mountTabs(tablist: HTMLElement, prefix: string, changed?: (id: string) => void) {
-    const tabs = [...tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    const tabs = [...tablist.querySelectorAll<HTMLButtonElement>(':scope > [role="tab"]')];
 
     function activate(id: string, focus = false) {
         if (!tabs.some(tab => tab.id === prefix + id)) return;
@@ -66,19 +66,62 @@ export function mountWorkspaceTabs() {
     }
     placeToolbar();
     shortMobile.addEventListener('change', placeToolbar);
-    const activate = mountTabs(document.querySelector('.workspace-navigation > .workspace-tabs')!, 'tab-', id => {
-        saveWorkspacePreference('tab', id);
-        document.querySelector<HTMLElement>('.editor-tools')!.hidden = id !== 'editor';
+    const workspace = document.querySelector<HTMLElement>('#song-editor')!;
+    const editorTools = workspace.querySelector<HTMLElement>('.editor-tools')!;
+    const presets = document.querySelector<HTMLElement>('#preset-btn')!;
+    let studioTab = 'editor';
+    let studioContext = false;
+    const sessionKey = workspaceKey('tab') + '_session';
+    const linkedExample = new URLSearchParams(location.search).get('example');
+
+    function notify() {
+        editorTools.hidden = workspace.dataset.workspaceMode !== 'studio' || studioTab !== 'editor';
+        presets.hidden = !studioContext;
         document.dispatchEvent(new Event('workspacechange'));
+    }
+
+    function remember() {
+        try {
+            sessionStorage.setItem(sessionKey, JSON.stringify({
+                mode: workspace.dataset.workspaceMode, studioTab, studioContext, linkedExample,
+            }));
+        } catch { /* Keep the active view when session storage is unavailable. */ }
+    }
+
+    const showStudio = mountTabs(workspace.querySelector('#panel-studio > .workspace-tabs')!, 'tab-', id => {
+        studioTab = id;
+        remember();
+        notify();
     });
+    const showMode = mountTabs(document.querySelector('.workspace-navigation > .workspace-tabs')!, 'tab-', id => {
+        workspace.dataset.workspaceMode = id;
+        if (id !== 'library') studioContext = id === 'studio';
+        remember();
+        notify();
+    });
+
+    function activate(id: string, focus = false) {
+        if (id === 'player' || id === 'library' || id === 'studio') {
+            showMode(id, focus);
+        } else {
+            showMode('studio');
+            showStudio(id, focus);
+        }
+    }
+
+    document.querySelector<HTMLButtonElement>('#song-player-library')!.onclick = () => activate('library', true);
+    document.querySelector<HTMLButtonElement>('#song-player-studio')!.onclick = () => activate('studio', true);
+
     return {
         activate,
         restore() {
-            const saved = readWorkspacePreference('tab');
-            const view = readWorkspacePreference('view');
-            if (view === 'instruments' || view === 'visualizer') saveWorkspacePreference('view', '');
-            if (view === 'instruments' && (!saved || saved === 'editor')) activate('instruments');
-            else if (saved) activate(saved);
+            let saved: { mode?: string; studioTab?: string; studioContext?: boolean; linkedExample?: string | null } = {};
+            try { saved = JSON.parse(sessionStorage.getItem(sessionKey) || '{}') || {}; }
+            catch { /* A malformed or inaccessible preference starts in Player. */ }
+            if (saved.studioTab) showStudio(saved.studioTab);
+            studioContext = saved.studioContext === true;
+            const mode = saved.mode === 'studio' || saved.mode === 'library' ? saved.mode : 'player';
+            showMode(linkedExample && linkedExample !== saved.linkedExample ? 'studio' : mode);
         },
     };
 }
