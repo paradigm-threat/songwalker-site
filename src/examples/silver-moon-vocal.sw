@@ -5,7 +5,8 @@ const dry = loadPreset("SilverMoon/Dry Vocal");
 const natural = loadPreset("SilverMoon/Natural Vocal");
 const hard = loadPreset("SilverMoon/Hard Tune Vocal");
 song.beatsPerMinute = 60;
-song.masterGainDb = -3;
+song.masterGainDb = 8;
+song.peakCeilingDbtp = -1;
 
 original() 5;
 naturalTake() 5;
