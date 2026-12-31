@@ -671,6 +671,17 @@ browserSuite: try {
         const settings = 'document.querySelector("#tab-settings").click()';
         const switchTo = id => evalJs(`${picker}.value = ${JSON.stringify(id)}; ${picker}.dispatchEvent(new Event('change'))`);
         await until(() => evalJs('window.musicPlayAttached && ' + picker + '.options.length === 4'), 'Outputs did not load');
+        assert.ok(await evalJs(`(() => {
+            const output = ${picker};
+            const record = document.querySelector('#song-record');
+            const recordRect = record.getBoundingClientRect();
+            const outputRect = output.getBoundingClientRect();
+            return output.labels[0].previousElementSibling === record &&
+                output.closest('.transport-actions') !== null &&
+                outputRect.left > recordRect.right && outputRect.top < recordRect.bottom &&
+                document.querySelector('#panel-settings #song-audio-output') === null;
+        })()`), 'Audio output must sit directly to the right of Record in the transport');
+
         await evalJs(settings);
         assert.equal(await evalJs('document.querySelector("#panel-settings .shortcut-reference") === null'), true);
         assert.equal(await evalJs('document.querySelector("#tracker-profile").disabled'), false);
@@ -699,7 +710,7 @@ browserSuite: try {
         assert.equal(await evalJs(picker + '.value'), 'speakers');
         assert.equal(await evalJs(preference), 'speakers');
         await send('Page.reload');
-        await until(() => evalJs('window.musicPlayAttached && ' + picker + '.value === "speakers"'), 'Output was not restored in Settings');
+        await until(() => evalJs('window.musicPlayAttached && ' + picker + '.value === "speakers"'), 'Output was not restored in the transport');
         await evalJs('document.querySelector("#tab-editor").click(); document.querySelector("#play-btn").click()');
         await until(() => evalJs('window.audioChunks.length > 0'), 'Playback after reload failed');
         assert.deepEqual(await evalJs('window.routes'), ['speakers']);
@@ -724,6 +735,19 @@ browserSuite: try {
         assert.deepEqual(await evalJs('window.outputPermission'), { requested: 1, stopped: 1 });
         await switchTo('speakers');
         await until(() => evalJs(`${preference} === 'speakers'`), 'Could not route to the newly exposed output');
+        await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 760, deviceScaleFactor: 1, mobile: true });
+        await evalJs(`const output = ${picker};
+            output.add(new Option('Long external audio device name '.repeat(8), 'long-device'));
+            output.value = 'long-device';
+            output.focus();`);
+        assert.ok(await evalJs(`(() => {
+            const output = ${picker};
+            const record = document.querySelector('#song-record').getBoundingClientRect();
+            const bounds = output.getBoundingClientRect();
+            return document.activeElement === output && bounds.left > record.right &&
+                bounds.top < record.bottom && bounds.right <= innerWidth &&
+                document.documentElement.scrollWidth <= innerWidth + 1;
+        })()`), 'A long output name must fit beside Record on phones');
         assert.deepEqual(pageErrors, []);
         console.log('Chrome verified inline Help, device selection, shared playback and audition routing, restoration, device loss, and unsupported browsers.');
         break browserSuite;

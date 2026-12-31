@@ -19,6 +19,7 @@ export function mountAudioOutput(storageKey: string, openContext: () => Promise<
         !('setSinkId' in AudioContext.prototype)) {
         picker.disabled = true;
         help.textContent = 'Use system Sound settings to change the output in this browser.';
+        picker.parentElement!.title = help.textContent;
         return () => Promise.resolve();
     }
 
@@ -42,6 +43,8 @@ export function mountAudioOutput(storageKey: string, openContext: () => Promise<
         picker.replaceChildren(new Option('System default', ''),
             ...devices.map((device, index) => new Option(device.label || 'Audio output ' + (index + 1), device.deviceId)));
         picker.value = output;
+        picker.title = picker.selectedOptions[0]?.textContent ?? '';
+        choose.title = help.textContent;
     }
 
     function enqueue(work: () => Promise<void>) {
@@ -118,9 +121,7 @@ export function mountAudioOutput(storageKey: string, openContext: () => Promise<
         }
     };
     media.addEventListener('devicechange', () => { void enqueue(() => refresh()); });
-    document.addEventListener('workspacechange', () => {
-        if (!picker.closest('[hidden]')) void enqueue(() => refresh());
-    });
+    window.addEventListener('focus', () => { void enqueue(() => refresh()); });
     render();
     void enqueue(() => refresh());
 
