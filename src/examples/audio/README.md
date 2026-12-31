@@ -27,3 +27,16 @@ reviewed targets.
 - [Original WAV](https://archive.org/download/producer-space-cc0-sample-library/Producer%20Space/Packs/Soulful%20House%20Vocals/SHV%20-%20Ab%20minor%20-%20124%20BPM%20-%20Can%20You%20Feel%20The%20Rhythm.wav)
 - Original WAV SHA-256 `883f10d7e888cba3fcf2f571549c4ecfc21a38fa2261826137b84222413141f6`
 - Bundled mono WAV SHA-256 `9dd6a383c769ca927180f4fe93cfb1e1ccf6b417c1f45feede08426cd1c8bb3c`
+
+## Sustained vocal and two new melodies
+
+`maurolupo-aaahh-excerpt.wav` is the first 3.6 seconds of maurolupo's
+**Aaahh** (Freesound 211628), dedicated to the public domain under CC0 1.0.
+The fixture uses the openly published high-quality preview. SongWalker
+converts it to mono PCM16 at 22,050 Hz and applies a 20 ms fade at the trim.
+The dry pass otherwise keeps the original pitch and timing.
+
+- [Aaahh, CC0 source and recording credit](https://freesound.org/people/maurolupo/sounds/211628/)
+- [Public preview](https://cdn.freesound.org/previews/211/211628_3931578-hq.mp3)
+- Public preview SHA-256 `1638aa7d9a940bad14a872eccad7cf1b11d949e8f162717aec1b514d7ed5e8f2`
+- Bundled mono WAV SHA-256 `5216465e5f72f99e6f3fc4d53840d63812c1df36aa31a917283c1c68a07f5b63`

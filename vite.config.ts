@@ -69,6 +69,7 @@ const exampleList = [
     ['phrase-sampler-harmony', 'Phrase Sampler Harmony'],
     ['phrase-sampler-instrument', 'Phrase Sampler Instrument'],
     ['silver-moon-vocal', 'Silver Moon (Vocal Tuning)'],
+    ['slow-vocal-melodies', 'One Voice, Two New Melodies'],
     ['feel-the-rhythm-vocal', 'Feel the Rhythm (Human Vocal Tuning)'],
     ['synth-waves', 'Synth Waves'],
     ['slow-echo', 'Slow Echo'],

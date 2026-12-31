@@ -178,3 +178,8 @@ and one verified analysis file shared by both corrected presets.
 **Feel the Rhythm (Human Vocal Tuning)** uses a dry, CC0 Producer Space one-shot.
 Hear the original at 0:00, Natural at 0:02.5, and Hard Tune at 0:05.
 [Recording and clearance](../src/examples/audio/README.md#human-vocal-tuning-comparison)
+
+**One Voice, Two New Melodies** uses a sustained human vowel. The original
+holds one note. Natural retunes it to E5, A5, F♯5, E5 at 0:04.5, and Hard Tune
+plays C♯5, G♯5, D♯5, B5 at 0:09. Both passes preserve the source timing.
+[Recording and clearance](../src/examples/audio/README.md#sustained-vocal-and-two-new-melodies)
