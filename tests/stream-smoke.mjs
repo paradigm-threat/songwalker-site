@@ -163,6 +163,13 @@ browserSuite: try {
     await send('Runtime.enable');
     await send('Page.addScriptToEvaluateOnNewDocument', {
         source: `window.audioChunks = [];
+          // These fixtures accepted the old window.confirm. The Player suite exercises
+          // the actual save, discard, and cancel choices instead.
+          if (${process.env.SONGWALKER_LIBRARY_ONLY !== '1'}) {
+              new MutationObserver(() => {
+                  document.querySelector('#song-switch-dialog[open] button[value="discard"]')?.click();
+              }).observe(document, { attributes: true, attributeFilter: ['open'], subtree: true });
+          }
           window.workspaceNavigation = Math.random();
           try {
               if (location.search !== '?midi-connection') localStorage.removeItem(${storageKey} + '_midi_input');
@@ -402,6 +409,14 @@ browserSuite: try {
         await click('tab-player');
         await search('Queue A');
         assert.equal(await evalJs('document.querySelector("#song-projects option")?.text'), 'Queue A (Autosaved)');
+
+        await edit('discard this temporary edit');
+        await click('tab-player');
+        await click('song-queue-next');
+        await dirtyDialog();
+        await decision('discard');
+        await opened('Queue C');
+        await click('stop-btn');
 
         await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 780, deviceScaleFactor: 1, mobile: true });
         await send('Page.reload');
