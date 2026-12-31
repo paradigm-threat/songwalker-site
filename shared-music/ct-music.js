@@ -667,7 +667,7 @@
       var settingsTab = this.hasAttribute("data-macos-player");
       this.innerHTML =
         '<div class="ct-player-frame">' +
-        '<header class="ct-player-head"><span class="ct-player-title">' + (this._studio ? "SongWalker" : "Clevertree Music") + "</span>" +
+        '<header class="ct-player-head"><span class="ct-player-title">SongWalker</span>' +
         '<time class="ct-player-clock" data-ct="clock" datetime="" aria-label="Current time"></time>' +
         '<div class="ct-player-tools">' +
         '<button type="button" class="ct-btn ct-icon" data-ct="settings" aria-label="Settings" aria-haspopup="dialog">' + icon("settings") + '</button></div></header>' +
@@ -770,7 +770,8 @@
       var outputSettings = this.querySelector('[data-ct="audio-output"]');
       if (!root.ClevertreeNative && root.ClevertreeMusicOutput) {
         outputSettings.hidden = false;
-        root.ClevertreeMusicOutput.mount(outputSettings, root.ClevertreeMusicNative?.platform === "webos");
+        root.ClevertreeMusicOutput.mount(outputSettings,
+          this.getAttribute("data-music-platform") === "webos" || root.ClevertreeMusicNative?.platform === "webos");
       }
       this._settingsVolume = this.querySelector('[data-ct="settings-volume"]');
       this._settingsMute = this.querySelector('[data-ct="settings-mute"]');
@@ -2252,9 +2253,15 @@
 
     async _playPublicLink(url, signal) {
       var track = streamTrack(mediaLink(url), linkTitle(url), this);
-      var vgm = root.ClevertreeMusicVgm;
-      if (vgm && !vgm.canExpand(track)) track.audio_feed = await vgm.isAudioFeed(track.url, signal);
-      var tracks = [track];
+      var tracks;
+      if (/\.(m3u8?|pls)(\?|#|$)/i.test(track.url)) {
+        tracks = await loadSourceLevel(track.url, this, track.title, signal);
+        if (!tracks.length && !signal.aborted) throw new Error("Playlist couldn’t open. Use a direct M3U or PLS playlist URL.");
+      } else {
+        var vgm = root.ClevertreeMusicVgm;
+        if (vgm && !vgm.canExpand(track)) track.audio_feed = await vgm.isAudioFeed(track.url, signal);
+        tracks = [track];
+      }
       if (signal.aborted) throw new Error("The link took too long to open. Try again.");
       if (MC()?.getState()?.following) throw new Error("Turn off receiver mode to play a link on this device.");
       this._replaceSourceQueue(tracks);

@@ -10,7 +10,7 @@ class PhraseProcessor extends AudioWorkletProcessor {
                 if (data.kind === 'load') {
                     await init({ module_or_path: data.module });
                     this.phrase?.free();
-                    this.phrase = Phrase.create(data.samples, data.contour, data.settings);
+                    this.phrase = Phrase.create_with_reference(data.samples, data.contour, data.settings);
                     if (!this.phrase) throw Error('The phrase or instrument settings are invalid.');
                     this.port.postMessage({ kind: 'ready' });
                 } else if (data.kind === 'on') {

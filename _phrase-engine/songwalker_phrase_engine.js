@@ -42,6 +42,30 @@ export class Phrase {
         return ret === 0 ? undefined : Phrase.__wrap(ret);
     }
     /**
+     * @param {Float32Array | number[]} samples
+     * @param {Float32Array | number[]} contour
+     * @param {Float32Array | number[]} settings
+     * @returns {Phrase | undefined}
+     */
+    static create_with_reference(samples, contour, settings) {
+        let ptr0, len0, ptr1, len1, ptr2, len2;
+        try {
+            ptr0 = passArrayF32ToWasm0(samples, wasm.__wbindgen_malloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passArrayF32ToWasm0(contour, wasm.__wbindgen_malloc);
+            len1 = WASM_VECTOR_LEN;
+            ptr2 = passArrayF32ToWasm0(settings, wasm.__wbindgen_malloc);
+            len2 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 4, 4); }
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
+            throw e;
+        }
+        const ret = wasm.phrase_create_with_reference(ptr0, len0, ptr1, len1, ptr2, len2);
+        return ret === 0 ? undefined : Phrase.__wrap(ret);
+    }
+    /**
      * @param {number} pitch
      */
     note_off(pitch) {
@@ -64,6 +88,12 @@ export class Phrase {
     }
     reset() {
         wasm.phrase_reset(this.__wbg_ptr);
+    }
+    /**
+     * @param {number} seconds
+     */
+    set_source_time(seconds) {
+        wasm.phrase_set_source_time(this.__wbg_ptr, seconds);
     }
     /**
      * @param {number} milliseconds

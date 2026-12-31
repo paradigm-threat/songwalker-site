@@ -1428,20 +1428,20 @@
     if (settingsPane) playerModes.push(["settings", "Settings"]);
     if (macPlayer) playerModes = restorePlayerTabOrder(playerModes);
     function queueButton(action, label, glyph) {
-      return '<button type="button" data-act="' + action + '"' + (macPlayer
+      return '<button type="button" data-act="' + action + '"' + (isPlayer
         ? ' aria-label="' + label + '" title="' + label + '">' + icon(glyph)
         : '>' + label) + '</button>';
     }
     var queueHeading = '<h4 data-role="queue-heading">' + (isPlayer ? "Queue" : "Current playlist") + '</h4>';
-    var queueActions = '<div class="' + (macPlayer ? 'ct-queue-header-actions' : 'ct-music-pane-tools') + '">' +
+    var queueActions = '<div class="' + (isPlayer ? 'ct-queue-header-actions' : 'ct-music-pane-tools') + '">' +
       (isPlayer ? queueButton("saved-playlists", "Saved playlists", "playlist") : '') +
       queueButton("save-queue", isPlayer ? "Save queue as playlist" : "Save playlist", "playlist-save") +
       queueButton("clear-queue", isPlayer ? "Clear queue" : "Clear", "queue-clear") + '</div>';
     var queueAvailability = '<div class="ct-music-avail-sum" data-role="avail-sum" hidden>' +
-      '<button type="button" data-act="fetch-missing"' + (macPlayer
+      '<button type="button" data-act="fetch-missing"' + (isPlayer
         ? ' aria-label="Fetch missing tracks" title="Fetch missing tracks">' + icon("download")
         : '>Fetch missing') + '</button></div>';
-    var queueToolbar = macPlayer
+    var queueToolbar = isPlayer
       ? '<header class="ct-queue-header">' + queueHeading + queueAvailability + queueActions + '</header>'
       : queueHeading + queueActions + queueAvailability;
     el.innerHTML =
@@ -2109,12 +2109,9 @@
         selectDetailsRow(li, true);
         heading.focus({ preventScroll: true });
       };
-      if (macPlayer) {
-        li.classList.add("ct-track-row");
-        actions.append(play, more);
-      } else {
-        actions.append(more);
-      }
+      li.classList.add("ct-track-row");
+      play.innerHTML = icon("play");
+      actions.append(play, more);
       if (activeTrackDetails?.list === originList && activeTrackDetails.key === key &&
           activeTrackDetails.occurrence === occurrence) selectDetailsRow(li, true);
     }
@@ -2158,7 +2155,7 @@
           li.className = "is-active";
           li.setAttribute("aria-current", "true");
         }
-        if (!canPlay(t)) li.classList.add("is-unavailable");
+        if (!playableTrack(t)) li.classList.add("is-unavailable");
         li.innerHTML =
           (queue.length > 1
             ? '<span class="ct-music-drag" title="Drag to reorder" aria-hidden="true">' + icon("drag") + "</span>"
@@ -2622,13 +2619,13 @@
           return;
         }
         var li = document.createElement("li");
-        if (!canPlay(t)) li.classList.add("is-unavailable");
+        if (!playableTrack(t)) li.classList.add("is-unavailable");
         li.innerHTML =
           '<span class="ct-music-cover" aria-hidden="true"></span>' +
           '<span class="ct-music-meta"><span class="ct-music-title">' +
           esc(trackLabel(t)) +
           '</span><span class="ct-music-sub">' +
-          esc(trackSub(t) + (canPlay(t) ? "" : " · Unavailable")) +
+          esc(trackSub(t) + (playableTrack(t) ? "" : " · Unavailable")) +
           "</span>" + cacheBadge(t) + "</span>" +
           (function () {
             var tk = core("thumbs.key", { track: t });
@@ -3446,7 +3443,7 @@
           thumbFilter !== "all" ? "No saved songs match this thumbs filter." : "No saved or offline songs yet.";
         return;
       }
-      if (!loaded) return;
+      if (!loaded && !projectTracks?.length) return;
       if (sourceScope && !catalogRepos.has(sourceScope)) {
         statusEl.textContent = libraryLabel(sourceScope) + " catalog unavailable.";
         return;
@@ -3558,9 +3555,15 @@
 
     function fillFacets() {
       facetEl.innerHTML = '<option value="">All playlists</option>';
-      var available = sourceScope ? playlists(applyPath(allTracks, [{ repo: sourceScope }])).map(function (group) {
-        return { name: group.name, count: group.tracks.length };
-      }) : facets;
+      var available = sourceScope
+        ? playlists(applyPath(allTracks, [{ repo: sourceScope }])).map(function (group) {
+            return { name: group.name, count: group.tracks.length };
+          })
+        : facets.concat(playlists(projectTracks || []).filter(function (group) {
+            return !facets.some(function (facet) { return facet.name === group.name; });
+          }).map(function (group) {
+            return { name: group.name, count: group.tracks.length };
+          }));
       available.slice(0, MAX_PLAYLIST_ROWS).forEach(function (f) {
         var opt = document.createElement("option");
         opt.value = f.name;
@@ -3928,8 +3931,16 @@
     updateCacheView().catch(function () {});
     var catalogTracks = [];
     var projectTracks = opts.projectTracks || [];
+    var projectUrls = new Set();
+    function playableTrack(track) {
+      return projectUrls?.has(track.url) || canPlay(track);
+    }
     function refreshTracks() {
+      projectUrls = new Set(projectTracks.map(function (track) { return track.url; }));
       allTracks = catalogTracks.concat(projectTracks);
+      catalogRepos = new Set(allTracks.flatMap(function (track) {
+        return [repoForTrack(track), ...refsOf(track).map(function (ref) { return parseRef(ref)?.repo; })];
+      }));
       fillFacets();
       renderBrowser();
     }
@@ -3938,19 +3949,15 @@
       function (pair) {
         if (destroyed) return;
         catalogTracks = pair[0].tracks || [];
-        allTracks = catalogTracks.concat(projectTracks);
-        catalogRepos = new Set(allTracks.flatMap(function (track) {
-          return [repoForTrack(track), ...refsOf(track).map(function (ref) { return parseRef(ref)?.repo; })];
-        }));
         facets = pair[1] || [];
         featured = pair[2] || [];
         loaded = true;
-        fillFacets();
-        renderBrowser();
+        refreshTracks();
       },
       function (err) {
         if (destroyed) return;
         console.warn("[ct-music] catalog", err);
+        if (projectTracks.length) return;
         if (offlineCopies && navigator.onLine === false && activeTab === "library") setMode("downloaded");
         if (!(activeTab === "library" && filterMode === "downloaded")) statusEl.textContent = "Couldn't load catalog";
       }
@@ -3981,6 +3988,7 @@
       setProjectTracks: function (tracks) {
         projectTracks = tracks;
         refreshTracks();
+        renderQueue();
       },
       openPlayerTab: openPlayerTab,
       openSavedPlaylists: openSavedPlaylists,

@@ -42,6 +42,30 @@ export class Phrase {
         return ret === 0 ? undefined : Phrase.__wrap(ret);
     }
     /**
+     * @param {Float32Array | number[]} samples
+     * @param {Float32Array | number[]} contour
+     * @param {Float32Array | number[]} settings
+     * @returns {Phrase | undefined}
+     */
+    static create_with_reference(samples, contour, settings) {
+        let ptr0, len0, ptr1, len1, ptr2, len2;
+        try {
+            ptr0 = passArrayF32ToWasm0(samples, wasm.__wbindgen_malloc_command_export);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passArrayF32ToWasm0(contour, wasm.__wbindgen_malloc_command_export);
+            len1 = WASM_VECTOR_LEN;
+            ptr2 = passArrayF32ToWasm0(settings, wasm.__wbindgen_malloc_command_export);
+            len2 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr2) { wasm.__wbindgen_free_command_export(ptr2, len2 * 4, 4); }
+            if (ptr1) { wasm.__wbindgen_free_command_export(ptr1, len1 * 4, 4); }
+            if (ptr0) { wasm.__wbindgen_free_command_export(ptr0, len0 * 4, 4); }
+            throw e;
+        }
+        const ret = wasm.phrase_create_with_reference(ptr0, len0, ptr1, len1, ptr2, len2);
+        return ret === 0 ? undefined : Phrase.__wrap(ret);
+    }
+    /**
      * @param {number} pitch
      */
     note_off(pitch) {
@@ -66,6 +90,12 @@ export class Phrase {
         wasm.phrase_reset(this.__wbg_ptr);
     }
     /**
+     * @param {number} seconds
+     */
+    set_source_time(seconds) {
+        wasm.phrase_set_source_time(this.__wbg_ptr, seconds);
+    }
+    /**
      * @param {number} milliseconds
      */
     slide_next(milliseconds) {
@@ -73,6 +103,31 @@ export class Phrase {
     }
 }
 if (Symbol.dispose) Phrase.prototype[Symbol.dispose] = Phrase.prototype.free;
+
+/**
+ * @param {Float32Array | number[]} samples
+ * @returns {string}
+ */
+export function detect_instrument(samples) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const ptr0 = passArrayF32ToWasm0(samples, wasm.__wbindgen_malloc_command_export);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.detect_instrument(ptr0, len0);
+        var ptr2 = ret[0];
+        var len2 = ret[1];
+        if (ret[3]) {
+            ptr2 = 0; len2 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_free_command_export(deferred3_0, deferred3_1, 1);
+    }
+}
 
 /**
  * @param {Float32Array | number[]} samples

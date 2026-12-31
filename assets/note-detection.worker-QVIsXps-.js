@@ -1,0 +1,1 @@
+(function(){"use strict";self.onmessage=async({data:s})=>{try{const e=await import(s.engineUrl);await e.default(),self.postMessage({result:JSON.parse(s.mode==="instrument"?e.detect_instrument(s.samples):e.detect_notes(s.samples,s.mode==="chords"))})}catch(e){self.postMessage({error:e instanceof Error?e.message:String(e)})}}})();
