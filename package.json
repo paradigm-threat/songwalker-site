@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:site": "vite build --mode site-release",
     "preview": "vite preview",
     "indexnow": "node scripts/submit-indexnow.mjs",
     "build:webos": "node scripts/package-webos.mjs",

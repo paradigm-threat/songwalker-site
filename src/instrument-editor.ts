@@ -96,7 +96,7 @@ export function mountInstrumentEditor(root: HTMLElement, host: {
     let reload: (() => void) | undefined;
     let recheck: (() => void) | undefined;
 
-    function draw(target: InstrumentEditorTarget, schema: EditorSchema | undefined, signal: AbortSignal) {
+    function draw(target: InstrumentEditorTarget, schema: EditorSchema | undefined, signal: AbortSignal, hookUnavailable = false) {
         readDraft = undefined;
         dirty = false;
         stale = false;
@@ -104,7 +104,10 @@ export function mountInstrumentEditor(root: HTMLElement, host: {
         const title = spans('h3', target.name);
         title.id = 'song-selected-instrument-title';
         title.tabIndex = -1;
-        const description = spans('p', target.detail ?? (target.apply ? 'Edit the selected instrument and audition the draft.' : 'This instrument is available for preview.'));
+        const description = spans('p', hookUnavailable
+            ? 'Visual settings could not load. Reload the page to try again.'
+            : target.detail ?? (target.apply ? 'Edit the selected instrument and audition the draft.' : 'This instrument is available for preview.'));
+        if (hookUnavailable) description.setAttribute('role', 'alert');
         const status = spans('p', '');
         status.setAttribute('role', 'status');
         report = status;
@@ -385,13 +388,9 @@ export function mountInstrumentEditor(root: HTMLElement, host: {
         root.append(spans('p', 'Loading instrument editor…'));
         void resolve(signal).then(async target => {
             if (signal.aborted || !target) return;
-            let schema: EditorSchema | undefined;
-            if (target.template) {
-                try { schema = await instrumentHook(target.template); }
-                catch { target.detail = 'This editor could not load. Use the source editor or sample tools.'; }
-            }
+            const schema = target.template ? await instrumentHook(target.template).catch(() => undefined) : undefined;
             if (signal.aborted) return;
-            draw(target, schema, signal);
+            draw(target, schema, signal, Boolean(target.template && !schema));
             if (restoreFocus && document.activeElement === document.body) {
                 (focusField ? root.querySelector<HTMLElement>('[data-instrument-field="' + CSS.escape(focusField) + '"]')
                     : root.querySelector<HTMLElement>('h3'))?.focus({ preventScroll: true });

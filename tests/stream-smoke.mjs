@@ -2070,6 +2070,39 @@ browserSuite: try {
             }));
         });
         assert.equal(await evalJs('document.querySelector("#song-draft-status").textContent'), '');
+        await changeGain('0.42');
+        await inspectorAction('Apply');
+        await until(async () => await selectedGain() === '0.42', 'The restored Gain could not be edited');
+        await click('sound-tab-samples');
+        const documentNode = (await send('DOM.getDocument')).root.nodeId;
+        const sampleInput = await send('DOM.querySelector', { nodeId: documentNode, selector: '#song-sample-file' });
+        await send('DOM.setFileInputFiles', { nodeId: sampleInput.nodeId, files: [join(root, 'songwalker-drums', 'kick.wav')] });
+        await until(() => evalJs('!document.querySelector("#song-sample-staged").hidden'), 'The sample fixture did not open a mapping draft');
+        await click('song-sample-confirm');
+        await until(() => evalJs('document.querySelector("#song-sample-instruments").value === "ProjectSamples/kick"'),
+            'The sample fixture was not stored in the project');
+        await click('tab-player');
+        await evalJs(`window.showSaveFilePicker = async () => ({ createWritable: async () => ({
+            async write(bytes) { window.rackArchive = new Uint8Array(bytes); },
+            async close() {}
+        }) });`);
+        await click('save-btn');
+        await until(() => evalJs('window.rackArchive?.length > 1000'), 'The edited rack archive was not exported');
+        await click('new-btn');
+        await until(() => evalJs('document.querySelector("#save-btn").textContent === "Export .sw"'),
+            'The instrument test could not leave the archived project');
+        await click('tab-player');
+        await evalJs(`window.showOpenFilePicker = async () => [{ getFile: async () =>
+            new File([window.rackArchive], 'Edited First Groove.swa') }];`);
+        await click('open-btn');
+        await until(() => evalJs('document.querySelector("#song-player-title").textContent === "Edited First Groove"'),
+            'The edited rack archive could not be reopened');
+        await click('tab-instruments');
+        await until(() => evalJs(`Boolean([...document.querySelectorAll('.instrument-rack-name')]
+            .find(button => button.textContent === 'roundedBass'))`), 'The reopened rack was not populated');
+        await evalJs(`[...document.querySelectorAll('.instrument-rack-name')]
+            .find(button => button.textContent === 'roundedBass').click()`);
+        await until(async () => await selectedGain() === '0.42', 'The reopened archive lost the instrument edit');
         const selectInstrument = name => evalJs(`(() => {
             const picker = document.querySelector('#song-preview-instrument');
             const option = [...picker.options].find(item => item.textContent === ${JSON.stringify(name)});
@@ -2079,6 +2112,25 @@ browserSuite: try {
             return true;
         })()`);
         const fieldAvailable = name => evalJs(`Boolean(document.querySelector('${inspector} [data-instrument-field="${name}"]'))`);
+        await click('tab-editor');
+        await evalJs(`const view = document.querySelector('#song-view');
+            view.value = 'arrange'; view.dispatchEvent(new Event('change'));
+            const disclosure = document.querySelector('.arrange-disclosure');
+            if (disclosure?.getAttribute('aria-expanded') === 'false') disclosure.click();`);
+        await until(() => evalJs(`Boolean([...document.querySelectorAll('.arrange-clip')].find(clip => clip.textContent === 'melody'))`),
+            'The reopened demo did not show its melody track');
+        await evalJs(`[...document.querySelectorAll('.arrange-clip')].find(clip => clip.textContent === 'melody').click();
+            document.querySelector('#song-clip-instrument').click();`);
+        await click('sound-tab-samples');
+        assert.ok(await evalJs(`document.querySelector('#song-sample-instruments option[value="ProjectSamples/kick"]') !== null`),
+            'The reopened archive lost the imported sampler');
+        await evalJs(`const samples = document.querySelector('#song-sample-instruments');
+            samples.value = 'ProjectSamples/kick'; samples.dispatchEvent(new Event('change'));`);
+        await until(() => evalJs('!document.querySelector("#song-sample-assign").disabled'), 'The embedded sampler could not be assigned');
+        await click('song-sample-assign');
+        await click('sound-tab-instruments');
+        await until(() => selectInstrument('glassLead'), 'The named sampler binding did not appear in the rack');
+        await until(() => fieldAvailable('root'), 'The sampler hook did not render the embedded sample mapping');
         await until(() => selectInstrument('kit'), 'First Groove has no named kit');
         await until(() => fieldAvailable('alias'), 'The kit hook did not render hit aliases');
         await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
@@ -2111,7 +2163,19 @@ browserSuite: try {
         await openInstrumentPage('chip-editor', 'chipLead', false);
         await until(() => fieldAvailable('track'), 'The Chip hook did not render subsong controls');
         assert.deepEqual(pageErrors, []);
-        console.log('Chrome selected roundedBass and glassLead in First Groove and auditioned both over simulated MIDI, after switching between the Instruments tab and the inline Code form. Draft audition, Cancel, Apply and one Undo passed.');
+
+        await send('Network.enable');
+        await send('Network.setCacheDisabled', { cacheDisabled: true });
+        await send('Network.setBypassServiceWorker', { bypass: true });
+        await send('Network.setBlockedURLs', { urls: ['*/_songwalker-relay/relay_runtime_bg.wasm'] });
+        await openInstrumentPage('example=first-groove', 'roundedBass');
+        await until(() => evalJs(`document.querySelector('${inspector} [role="alert"]')?.textContent
+            .includes('Visual settings could not load')`), 'The missing runtime did not announce the error');
+        await inspectorAction('Open source editor');
+        await until(() => evalJs('document.activeElement.id === "configuration-title"'),
+            'The missing runtime made the Code configuration inaccessible');
+        assert.deepEqual(pageErrors, []);
+        console.log('Chrome verified rack and Code forms, MIDI audition, Cancel, Apply, Undo, archive export and reopen, and an accessible fallback when runtime WASM is blocked.');
         break browserSuite;
     }
     if (process.env.SONGWALKER_ARRANGE_ONLY === '1') {

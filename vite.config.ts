@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homepageExamples, homepageExamplesPlugin } from './scripts/homepage-choir.mjs';
 import { addModernEssentials, modernExamples } from './scripts/modern-essentials.mjs';
 import { addReleaseSampleCatalog } from './scripts/release-sample-catalog.mjs';
+import { editorTemplates, readInstrumentEditor } from './src/instrument-hook-contract';
 
 const examples = homepageExamples();
 const rootDirectory = fileURLToPath(new URL('.', import.meta.url));
@@ -152,12 +153,40 @@ function siteBranding(): Plugin {
     };
 }
 
-export default defineConfig(async ({ command }) => {
+function verifySiteInstrumentRuntime(): Plugin {
+    return {
+        name: 'verify-site-instrument-runtime',
+        apply: 'build',
+        async writeBundle({ dir }) {
+            const runtimeDirectory = resolve(dir!, '_songwalker-relay');
+            try {
+                const loader = pathToFileURL(resolve(runtimeDirectory, 'relay_runtime.js'));
+                const bytes = readFileSync(resolve(runtimeDirectory, 'relay_runtime_bg.wasm'));
+                const relay = await import(/* @vite-ignore */ loader.href);
+                await relay.default({ module_or_path: bytes });
+                if (typeof rackSdk.instrument_editor_schema !== 'function' ||
+                    typeof rackSdk.validate_instrument_editor !== 'function') {
+                    throw Error('The Songwalker SDK does not export the instrument editor contract.');
+                }
+                for (const template of editorTemplates) {
+                    const file = resolve(rootDirectory, 'src/instrument-hooks', template + '.jsx');
+                    readInstrumentEditor(template, relay.run_hook_with_file(readFileSync(file, 'utf8'), file),
+                        rackSdk.instrument_editor_schema(template));
+                }
+            } catch (error) {
+                throw new Error('The site instrument editor could not load from the release package. ' +
+                    'Run npm run build:instrument-hooks before building the site. ' + String(error), { cause: error });
+            }
+        },
+    };
+}
+
+export default defineConfig(async ({ command, mode }) => {
     const { plugin, archivePaths } = await examplePlugin(command === 'build');
     return {
         root: '.',
         publicDir: 'public',
-        plugins: [siteBranding(), plugin],
+        plugins: [siteBranding(), plugin, ...(mode === 'site-release' ? [verifySiteInstrumentRuntime()] : [])],
         define: {
             __SW_DEFAULT_EXAMPLE__: JSON.stringify(examples.source),
             __SW_SOUND_BANK__: JSON.stringify(modern),

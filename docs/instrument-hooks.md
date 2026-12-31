@@ -23,8 +23,8 @@ Use matching instrument-editor revisions of Songwalker Core and the SDK. Build t
 ```sh
 npm run build:instrument-hooks -- /path/to/relay-runtime
 npm run test:instrument-hooks -- /path/to/relay-runtime /path/to/songwalker-core
-SONGWALKER_JS_DIST=/path/to/songwalker-js/dist npm run build
+SONGWALKER_JS_DIST=/path/to/songwalker-js/dist npm run build:site
 SONGWALKER_INSTRUMENTS_ONLY=1 npm run test:browser
 ```
 
-Relay Runtime `4c14073cbb6e721240c0f9fe99357cb723b1c688` was used for this integration. Its local Rust dependencies must be available as described by its manifest. Package the generated `public/_songwalker-relay/` directory with the web build. If the runtime asset or compatible SDK is unavailable, the DAW keeps source and sample tools available.
+Relay Runtime `4c14073cbb6e721240c0f9fe99357cb723b1c688` was used for this integration. Its local Rust dependencies must be available as described by its manifest. For both websites, use `build:site` and publish the generated `_songwalker-relay/` directory with the site. The build checks the packaged JavaScript and WASM by loading them together and running all five bundled hooks against the SDK contract. Run the browser smoke test against the same output directory that will be deployed. If a visual editor fails to load, the DAW announces the error and keeps the applicable source and sample tools available.
