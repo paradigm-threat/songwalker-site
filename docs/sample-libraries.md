@@ -115,3 +115,71 @@ to the Clevertree Music desktop installer. With a local Core and SDK build,
 use `SONGWALKER_JS_DIST` for both editor builds.
 
 See the [sample tuning audit](sample-tuning-audit.md) for measured results and review targets.
+
+## Sampler playback modes
+
+In the Instrument rack, **New sampler** offers **Classic** and **Phrase**. Classic uses regular sample zones, pitch mapping, and kit presets. Phrase takes one analyzed recording up to 30 seconds. Use **Add Phrase Sampler** to store the source, pitch contour, and settings in the song archive. It adds an editable trigger track after the current arrangement. **Render to Audio** turns a preview sequence into an ordinary sample.
+
+Phrase starts with one voice and a 25 ms pitch slide. Releasing the last note pauses the source. Harmony notes join the current source position and share its clock, so changing pitch leaves the playback speed unchanged. The Phrase settings include restart on each note, looping, polyphony, attack, release, pitch correction, expression, tuning, unpitched sound level, playback speed, and velocity response. Slide can also follow known note overlap in the arrangement. To revisit settings, choose the preset in **Instruments → Samples** and select **Edit Phrase settings**.
+
+Each authored track call gets its own playback state. A child call inherits the parent sampler's position when both use the same binding. Root notes keep playing across the call boundary, and the child plays when it receives its own notes. Repeated or parallel calls can advance independently. They share the source audio and analysis data.
+
+Phrase requires the matching SDK and an authored Songwalker source. The existing compiled score package omits track-call placement metadata. Use the source archive for editable playback and export WAV when a receiver needs portable audio.
+
+### Instrument bends
+
+Use **Detect Notes → Instrument bends** for an isolated recording that plays
+one note at a time. A measured slide between stable notes becomes two overlapping
+notes in a mono Phrase sampler. The overlap is the duration of the glide. The
+sampler follows the recording's source position at arrangement note starts, so
+rests won't shift the recording against the notes. Keyboard and MIDI audition
+retain the usual pause-and-resume behavior.
+
+A bend without a stable destination preserves the recorded pitch contour. Its
+time range appears in **Bends to review**, with a button that plays that part of
+the original. These ranges are also saved with the sampler. Instrument imports
+retain source timing. Single-note and chord detection still offer quantization.
+
+For new Phrase samplers, **Auto-tune** defaults to **Half steps (100 cents)**.
+Every played note sets the target pitch. **Quarter steps (50 cents)** adds a
+per-instrument offset of 50 cents up or down for notes between MIDI keys. **Off**
+plays the recording at its original pitch. Older Phrase presets retain their
+previous correction and expression settings until you change Auto-tune.
+
+Waveform analysis is optional. Use **Analyze sampler waveform** to detect notes
+and attach an analysis file next to the embedded sample. The archive links the
+file through the sampler preset. Opening a song reads attached analysis without
+running the detector. Missing or stale analysis leaves the waveform playable.
+
+Use **Insert notes from analysis** from the Code editor menu or Commands to
+review and add editable notes. The confidence score estimates how suitable the
+clip is for note transcription. Low-confidence audio uses one full-length
+trigger instead. The trigger's MIDI note is the original pitch of that mapping.
+
+**Natural** starts with softer correction, a slower retune, and retained
+vibrato. **Hard Tune** starts with fast correction. Compare **Play original**
+with **Preview sequence**, then adjust the controls or note pitches. Enable
+**Analyze newly embedded samples automatically** to attach analysis during an
+eligible import. It never inserts detected notes.
+
+**Phrase Sampler Harmony** starts with Linda Johnson's original spoken waveform.
+**Phrase Sampler Instrument** starts with an original instrumental waveform
+that already contains notes, bends, and rests. In each example the first section
+plays the sample at its original speed and pitch. After a short pause, the
+same source plays as corrected notes and overlapping harmony using Phrase mode.
+Both examples finish with a 50-cent offset to demonstrate quarter-step tuning.
+[Recording and transcript](../src/examples/audio/README.md)
+
+**Silver Moon (Vocal Tuning)** uses an original SongWalker Voice performance tuned
+about 43 cents sharp. Hear the same take dry, with Natural correction, and with
+Hard Tune before the final stepped variation. The archive carries the dry sample
+and one verified analysis file shared by both corrected presets.
+
+**Feel the Rhythm (Human Vocal Tuning)** uses a dry, CC0 Producer Space one-shot.
+Hear the original at 0:00, Natural at 0:02.5, and Hard Tune at 0:05.
+[Recording and clearance](../src/examples/audio/README.md#human-vocal-tuning-comparison)
+
+**One Voice, Two New Melodies** uses a sustained human vowel. The original
+holds one note. Natural retunes it to E5, A5, F♯5, E5 at 0:04.5, and Hard Tune
+plays C♯5, G♯5, D♯5, B5 at 0:09. Both passes preserve the source timing.
+[Recording and clearance](../src/examples/audio/README.md#sustained-vocal-and-two-new-melodies)

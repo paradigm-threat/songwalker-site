@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homepageExamples, homepageExamplesPlugin } from './scripts/homepage-choir.mjs';
+import { addVocalExamples } from './scripts/vocal-examples.mjs';
+import { bundledExamples } from './scripts/example-list.mjs';
 import { addModernEssentials, modernExamples } from './scripts/modern-essentials.mjs';
 import { addReleaseSampleCatalog } from './scripts/release-sample-catalog.mjs';
 import { editorTemplates, readInstrumentEditor } from './src/instrument-hook-contract';
@@ -62,26 +64,7 @@ const sampleCatalog = process.env.SONGWALKER_EXAMPLE_CATALOG;
 if (process.env.SONGWALKER_MODERN_CATALOG && !modern) throw Error('Modern Essentials catalog is missing');
 
 const exampleList = [
-    ['first-groove', 'First Groove'],
-    ['sleep-choir', 'Evening Choir'],
-    ['talking-choir', 'Frère Jacques (Talking Choir)'],
-    ['synth-waves', 'Synth Waves'],
-    ['slow-echo', 'Slow Echo'],
-    ['synth-audition', 'Synth Audition Bank'],
-    ['resonant-air-soft', 'Resonant Air (Soft Sweep)'],
-    ['resonant-air-brighter', 'Resonant Air (Brighter Sweep)'],
-    ['voice-greeting', 'Voice Greeting'],
-    ['chiptune-march', 'Chiptune March'],
-    ['piano-ballad', 'Piano Ballad', true],
-    ['rock-beat', 'Rock Beat'],
-    ['jazz-cafe', 'Jazz Café', true],
-    ['funk-slap', 'Funk Slap', true],
-    ['latin-groove', 'Latin Groove', true],
-    ['orchestral-sketch', 'Orchestral Sketch', true],
-    ['harp-and-strings', 'Harp &amp; Strings', true],
-    ['ambient-drift', 'Ambient Drift', true],
-    ['432hz-meditation', '432 Hz Meditation', true],
-    ['composite-demo', 'Composite Demo'],
+    ...bundledExamples,
     ...(modern ? modernExamples.map(([slug, name]) => [slug, name]) : []),
 ].filter(([, , needsCatalog]) => !needsCatalog || sampleCatalog) as [string, string, boolean?][];
 
@@ -90,6 +73,7 @@ async function examplePlugin(build: boolean) {
     examples.assets.set('licenses/CMUDICT-LICENSE.txt', [
         'text/plain; charset=utf-8', readFileSync(resolve(sdkDirectory, 'wasm/CMUDICT-LICENSE')),
     ]);
+    await addVocalExamples(examples.assets, rackSdk, resolve(rootDirectory, 'public'));
     if (sampleCatalog) await addReleaseSampleCatalog(examples, sampleCatalog, exampleDirectory, sdkDirectory);
     for (const slug of slugs) {
         const key = `songs/${slug}.sw`;

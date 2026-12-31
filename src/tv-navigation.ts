@@ -46,9 +46,7 @@ function backAction() {
         details.querySelector('summary')?.focus();
     };
     if (document.body.dataset.songWorkspaceMode === 'studio') {
-        const pane = document.querySelector<HTMLButtonElement>('#tab-player[aria-expanded="true"]');
-        const toggle = pane ?? document.querySelector<HTMLButtonElement>('#song-workspace-mode');
-        if (toggle) return () => toggle.click();
+        return () => document.dispatchEvent(new Event('songwalker-workspace-back'));
     }
 }
 
@@ -100,7 +98,7 @@ export function enableRemoteNavigation() {
     };
     const legacyArrows: Record<number, string> = { 37: 'ArrowLeft', 38: 'ArrowUp', 39: 'ArrowRight', 40: 'ArrowDown' };
     const firstControl = () => {
-        const preferred = document.body.dataset.songWorkspaceMode === 'studio'
+        const preferred = document.body.dataset.songActiveWorkspace !== 'player'
             ? document.getElementById('play-btn') : null;
         if (visible(preferred)) return preferred;
         const play = document.querySelector<HTMLElement>(player + ' [data-ct="play"]');

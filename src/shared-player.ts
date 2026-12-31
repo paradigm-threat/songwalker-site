@@ -199,9 +199,7 @@ export async function mountSharedPlayer(host: HTMLElement, engine: ProjectEngine
         const studioFade = player.querySelector<HTMLButtonElement>('[data-ct="studio-crossfade"]');
         if (studioFade) settingsDialog?.querySelector('form')?.before(studioFade);
         settingsDialog?.addEventListener('close', () => {
-            const id = document.body.dataset.songWorkspaceMode === 'studio'
-                ? 'song-studio-player-settings' : 'song-player-settings';
-            document.getElementById(id)?.focus();
+            document.getElementById('song-player-settings')?.focus();
         });
     }
     await player.musicReady;

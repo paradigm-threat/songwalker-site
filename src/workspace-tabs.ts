@@ -1,4 +1,4 @@
-type WorkspacePreference = 'tab' | 'studio-tab' | 'mode' | 'view' | 'visualizer-dock' | 'meter-idle' | 'meter-view' | 'meter-slide' | 'meter-height' | 'meter-width' | 'piano-dock' | 'player-pane';
+type WorkspacePreference = 'tab' | 'studio-tab' | 'mode' | 'view' | 'visualizer-dock' | 'meter-idle' | 'meter-view' | 'meter-slide' | 'meter-height' | 'meter-width' | 'piano-dock' | 'examples-queue';
 
 function workspaceKey(preference: WorkspacePreference) {
     return `${import.meta.env.VITE_SONG_STORAGE_KEY}_workspace_${preference}`;
@@ -73,131 +73,115 @@ export function mountWorkspaceTabs() {
     const workspace = document.querySelector<HTMLElement>('#song-editor')!;
     const tablist = document.querySelector<HTMLElement>('.workspace-navigation > .workspace-tabs')!;
     const modeButton = document.querySelector<HTMLButtonElement>('#song-workspace-mode')!;
-    const paneButton = document.querySelector<HTMLButtonElement>('#tab-player')!;
+    const playerTab = document.querySelector<HTMLButtonElement>('#tab-player')!;
     const settingsButton = document.querySelector<HTMLButtonElement>('#song-player-settings')!;
     const studioSettings = document.querySelector<HTMLButtonElement>('#song-studio-player-settings')!;
     const pane = document.querySelector<HTMLElement>('#panel-player')!;
     const fileDrawer = document.querySelector<HTMLDetailsElement>('#song-file-drawer')!;
-    const narrow = matchMedia('(max-width: 760px)');
     const scrollPositions = new Map<string, number>();
     let currentTab = 'editor';
-    let studioTab = 'editor';
     let mode: 'player' | 'studio' = 'studio';
-    let paneOpen = readWorkspacePreference('player-pane') === 'open';
-    function renderPane() {
-        const studio = mode === 'studio';
-        paneButton.hidden = !studio;
-        settingsButton.hidden = studio;
-        paneButton.setAttribute('aria-expanded', String(studio && paneOpen));
-        document.body.toggleAttribute('data-song-player-pane', studio && paneOpen);
-        scroll.inert = !studio || (paneOpen && narrow.matches);
-        pane.setAttribute('aria-label', studio ? 'Queue and Library' : 'Player');
-    }
-    function setPane(open: boolean, focus = false) {
-        paneOpen = open;
-        saveWorkspacePreference('player-pane', open ? 'open' : 'closed');
-        renderPane();
-        if (open) pane.dispatchEvent(new Event('workspaceactivate'));
-        if (focus && open) {
-            (pane.querySelector<HTMLElement>('.ct-player-tabs [aria-selected="true"]') ?? fileDrawer.querySelector('summary'))?.focus();
-        } else if (focus) paneButton.focus();
-        document.dispatchEvent(new Event('workspacechange'));
-    }
-    paneButton.onclick = () => setPane(!paneOpen, true);
-    function showPlayerSettings() {
-        pane.querySelector<HTMLButtonElement>('ct-music [data-ct="settings"]')?.click();
-    }
-    settingsButton.onclick = studioSettings.onclick = showPlayerSettings;
-    narrow.addEventListener('change', () => {
-        if (mode === 'studio' && paneOpen && narrow.matches && scroll.contains(document.activeElement)) paneButton.focus();
-        renderPane();
-    });
-    document.addEventListener('keydown', event => {
-        if (event.key !== 'Escape' || event.defaultPrevented || mode !== 'studio' || !paneOpen ||
-            document.querySelector('dialog[open]') || (!pane.contains(document.activeElement) && document.activeElement !== paneButton)) return;
-        event.preventDefault();
-        setPane(false, true);
-    });
-    function setMode(value: typeof mode) {
-        mode = value;
+
+    function renderWorkspace() {
         document.body.dataset.songWorkspaceMode = mode;
-        modeButton.textContent = mode === 'player' ? 'Open Studio' : 'Back to Player';
+        document.body.dataset.songActiveWorkspace = mode === 'player' ? 'player' : currentTab;
+        modeButton.textContent = mode === 'player' ? 'Open Studio' : 'Player only';
         tablist.hidden = mode === 'player';
         if (mode === 'player') {
             for (const tab of tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]')) {
-                document.getElementById(tab.getAttribute('aria-controls')!)!.hidden = true;
+                document.getElementById(tab.getAttribute('aria-controls')!)!.hidden = tab !== playerTab;
             }
-            document.body.dataset.songActiveWorkspace = 'player';
+            pane.setAttribute('role', 'region');
+            pane.removeAttribute('aria-labelledby');
+            pane.setAttribute('aria-label', 'Player');
+        } else {
+            pane.setAttribute('role', 'tabpanel');
+            pane.setAttribute('aria-labelledby', playerTab.id);
+            pane.removeAttribute('aria-label');
         }
-        renderPane();
-        if (mode === 'player' || paneOpen) pane.dispatchEvent(new Event('workspaceactivate'));
+        document.querySelector<HTMLElement>('.editor-tools')!.hidden = currentTab !== 'editor';
         document.dispatchEvent(new Event('workspacechange'));
-        saveWorkspacePreference('mode', mode);
     }
+
     tablist.addEventListener('beforeworkspaceactivate', () => scrollPositions.set(currentTab, scroll.scrollTop));
     const activateTab = mountTabs(tablist, 'tab-', id => {
         currentTab = id;
-        if (paneOpen && narrow.matches) setPane(false);
-        document.body.dataset.songActiveWorkspace = id;
-        if (mode === 'studio') {
-            studioTab = id;
-            saveWorkspacePreference('studio-tab', id);
-        }
-        scroll.scrollTop = scrollPositions.get(id) ?? 0;
-        if (mode === 'studio') saveWorkspacePreference('tab', id);
-        document.querySelector<HTMLElement>('.editor-tools')!.hidden = id !== 'editor';
-        document.dispatchEvent(new Event('workspacechange'));
+        saveWorkspacePreference('tab', id);
+        renderWorkspace();
+        if (id !== 'player') scroll.scrollTop = scrollPositions.get(id) ?? 0;
     });
 
+    function showStudio(id: string, focus = false) {
+        mode = 'studio';
+        saveWorkspacePreference('mode', mode);
+        tablist.hidden = false;
+        activateTab(id, focus);
+    }
+
     function showPlayer() {
-        setMode('player');
+        mode = 'player';
+        saveWorkspacePreference('mode', mode);
+        renderWorkspace();
+        pane.dispatchEvent(new Event('workspaceactivate'));
         modeButton.focus();
     }
 
     modeButton.onclick = () => {
-        if (mode === 'studio') {
-            showPlayer();
-            return;
-        }
-        setMode('studio');
-        activateTab(studioTab, true);
+        if (mode === 'player') showStudio('player', true);
+        else showPlayer();
     };
+    function showPlayerSettings() {
+        pane.querySelector<HTMLButtonElement>('ct-music [data-ct="settings"]')?.click();
+    }
+    settingsButton.onclick = showPlayerSettings;
+    studioSettings.onclick = () => {
+        const dialog = pane.querySelector<HTMLDialogElement>('ct-music [data-ct="settings-dialog"]');
+        if (!dialog) return;
+        showStudio('player');
+        showPlayerSettings();
+        if (dialog.open) dialog.addEventListener('close', () => {
+            showStudio('settings');
+            studioSettings.focus();
+        }, { once: true });
+    };
+    function back() {
+        if (mode !== 'studio') return;
+        if (currentTab === 'player') showPlayer();
+        else activateTab('player', true);
+    }
+    document.addEventListener('songwalker-workspace-back', back);
     tablist.addEventListener('keydown', event => {
         if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
         event.preventDefault();
-        showPlayer();
+        back();
     });
     return {
         activate(id: string, focus = false) {
-            if (id === 'player' || id === 'library') {
-                if (mode === 'studio') setPane(true, focus);
-                if (id === 'library') fileDrawer.open = true;
+            if (id === 'player' && mode === 'player') return;
+            if (id === 'library') {
+                showStudio('editor', focus);
+                fileDrawer.open = true;
                 return;
             }
-            if (mode === 'player') setMode('studio');
-            if (paneOpen && narrow.matches) setPane(false);
-            activateTab(id, focus);
+            showStudio(id, focus);
         },
         restore() {
             const saved = readWorkspacePreference('tab');
-            const rememberedStudioTab = readWorkspacePreference('studio-tab') ?? saved;
-            if (rememberedStudioTab && rememberedStudioTab !== 'player' &&
-                document.getElementById('tab-' + rememberedStudioTab)?.parentElement === tablist) {
-                studioTab = rememberedStudioTab;
-            }
             const query = new URLSearchParams(location.search);
             const selectedMode = query.has('example') ? 'studio'
                 : query.get('mode') ?? readWorkspacePreference('mode') ?? workspace.dataset.workspaceMode;
-            setMode(selectedMode === 'player' ? 'player' : 'studio');
-            if (mode === 'player') return;
-            if (query.has('example')) { activateTab('editor'); return; }
-            const view = readWorkspacePreference('view');
-            if (view === 'instruments' || view === 'visualizer') saveWorkspacePreference('view', '');
-            if (view === 'instruments' && (!saved || saved === 'editor')) {
-                activateTab('instruments');
+            if (selectedMode === 'player') {
+                mode = 'player';
+                renderWorkspace();
                 return;
             }
-            activateTab(studioTab);
+            const view = readWorkspacePreference('view');
+            if (view === 'instruments' || view === 'visualizer') saveWorkspacePreference('view', '');
+            const remembered = saved ?? readWorkspacePreference('studio-tab');
+            const initial = query.has('example') ? 'editor'
+                : view === 'instruments' && (!remembered || remembered === 'editor') ? 'instruments'
+                : remembered && tablist.contains(document.getElementById('tab-' + remembered)) ? remembered : 'editor';
+            showStudio(initial);
         },
     };
 }

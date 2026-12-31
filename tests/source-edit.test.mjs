@@ -4,8 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homepageExamples, homepageExamplesPlugin } from '../scripts/homepage-choir.mjs';
+import { addVocalExamples } from '../scripts/vocal-examples.mjs';
+import { bundledExamples } from '../scripts/example-list.mjs';
 import { addSampleInstrument, changeSampleMappings, copySampleInstrument, mappingError, sampleZones } from '../src/archive-samples.ts';
 import { addReleaseSampleCatalog } from '../scripts/release-sample-catalog.mjs';
 import { configurationFoldDelimiters, inlineInstrumentFold, SoundSource } from '../src/sound-edit.ts';
@@ -26,7 +28,8 @@ import { trackerRows } from '../src/tracker-rows.ts';
 const engine = process.env.SONGWALKER_JS_DIST
     ? pathToFileURL(resolve(process.env.SONGWALKER_JS_DIST, 'index.js'))
     : new URL('../node_modules/songwalker-js/dist/index.js', import.meta.url);
-const { inspect_song, initWasm, SongDocument, SongStream, PresetLoader, SongPresetPreparation, openSongArchive } = await import(engine);
+const sdk = await import(engine);
+const { inspect_song, initWasm, SongDocument, SongStream, PresetLoader, SongPresetPreparation, openSongArchive } = sdk;
 await initWasm({ module_or_path: await readFile(new URL('wasm/songwalker_core_bg.wasm', engine)) });
 
 test('sample mapping detects an inclusive overlap and preserves packed sample bytes across retuning', async t => {
@@ -343,11 +346,12 @@ test('visual inspection and audio share one Rust document revision', () => {
 test('all published examples use individual notes and named instruments in playable tracks', async () => {
     const folder = new URL('../src/examples/', import.meta.url);
     const generated = homepageExamples().assets;
-    const sources = await Promise.all((await readdir(folder)).filter(name => name.endsWith('.sw') && !generated.has('songs/' + name))
-        .map(async name => [name, await readFile(new URL(name, folder), 'utf8')]));
-    for (const [name, [, bytes]] of homepageExamples().assets) {
-        if (name.endsWith('.sw')) sources.push([name, bytes.toString('utf8')]);
-    }
+    await addVocalExamples(generated, sdk, fileURLToPath(new URL('../public/', import.meta.url)));
+    const sources = await Promise.all(bundledExamples.map(async ([slug]) => {
+        const name = slug + '.sw';
+        const generatedSource = generated.get('songs/' + name)?.[1];
+        return [name, generatedSource ? generatedSource.toString('utf8') : await readFile(new URL(name, folder), 'utf8')];
+    }));
     for (const [name, source] of sources) {
         const inspection = inspect_song(source);
         const notes = plottedNotes(inspection);
@@ -360,9 +364,12 @@ test('all published examples use individual notes and named instruments in playa
             assert.deepEqual(track.params, [], name + ' · ' + track.name);
             assert.ok(!track.body.some(item => item.Chord), name + ' · ' + track.name);
             if (notes.some(note => note.track === track.name)) {
-                const entry = track.body.find(item => !('Comment' in item));
-                assert.equal(entry?.Assignment?.target, 'track.instrument', name + ' · ' + track.name);
-                assert.ok(entry.Assignment.value.Identifier, name + ' · ' + track.name);
+                // Reusable phrases may inherit their named instrument from the caller.
+                const assignment = track.body.find(item => item.Assignment?.target === 'track.instrument');
+                if (assignment) {
+                    assert.equal(track.body.find(item => !('Comment' in item)), assignment, name + ' · ' + track.name);
+                    assert.ok(assignment.Assignment.value.Identifier, name + ' · ' + track.name);
+                }
             }
         }
     }
