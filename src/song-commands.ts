@@ -61,7 +61,7 @@ export function mountSongCommands(host: Host) {
         return { label, group: 'MIDI and settings', run: () => { host.showTab('settings'); act(); } };
     }
     function library(label: string, id: string, act = click(id)): Command {
-        return { label, group: 'Songs', run: () => { host.showTab('library'); act(); }, enabled: () => !host.recording() };
+        return { label, group: 'Songs', run: () => { host.showTab('player'); act(); }, enabled: () => !host.recording() };
     }
 
     const commands: Command[] = [
@@ -108,7 +108,7 @@ export function mountSongCommands(host: Host) {
             .map(([id, label, key]) => ({ label: 'Show ' + label, key, group: 'Views', run: () => host.showView(id, true) })),
         { label: 'Focus Code', group: 'Views', key: 'C', run: host.showCode },
         { label: 'Show Instruments', group: 'Views', key: 'I', run: () => host.showTab('instruments', true) },
-        { label: 'Show Songs', group: 'Views', run: () => host.showTab('library', true) },
+        { label: 'Show Player', group: 'Views', run: () => host.showTab('player', true) },
         { label: 'Show Settings', group: 'Views', run: () => host.showTab('settings', true) },
         { label: 'Show Help', group: 'Views', run: () => host.showTab('help', true) },
         { label: 'Choose phrase to place', group: 'Arrange', run: () => {
@@ -160,7 +160,7 @@ export function mountSongCommands(host: Host) {
         library('Choose an example song', 'song-select', focus('song-select')),
         library('Save to My Songs', 'song-project-save'),
         library('Choose a saved song', 'song-projects', focus('song-projects')),
-        library('Open selected saved song', 'song-project-open'),
+        library('Play selected saved song', 'song-project-open'),
         library('Export song or archive', 'save-btn'),
         library('Export WAV', 'export-btn'),
     ];

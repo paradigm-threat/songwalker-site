@@ -1,4 +1,4 @@
-type WorkspacePreference = 'tab' | 'song-library' | 'view' | 'visualizer-dock' | 'meter-idle' | 'meter-view' | 'meter-slide' | 'meter-height' | 'meter-width' | 'piano-dock';
+type WorkspacePreference = 'tab' | 'view' | 'visualizer-dock' | 'meter-idle' | 'meter-view' | 'meter-slide' | 'meter-height' | 'meter-width' | 'piano-dock';
 
 function workspaceKey(preference: WorkspacePreference) {
     return `${import.meta.env.VITE_SONG_STORAGE_KEY}_workspace_${preference}`;
@@ -19,6 +19,7 @@ export function mountTabs(tablist: HTMLElement, prefix: string, changed?: (id: s
 
     function activate(id: string, focus = false) {
         if (!tabs.some(tab => tab.id === prefix + id)) return;
+        tablist.dispatchEvent(new Event('beforeworkspaceactivate'));
         for (const tab of tabs) {
             const active = tab.id === prefix + id;
             const panel = document.getElementById(tab.getAttribute('aria-controls')!)!;
@@ -66,82 +67,34 @@ export function mountWorkspaceTabs() {
     }
     placeToolbar();
     shortMobile.addEventListener('change', placeToolbar);
-    const activateTab = mountTabs(document.querySelector('.workspace-navigation > .workspace-tabs')!, 'tab-', id => {
+    const workspace = document.querySelector<HTMLElement>('#song-editor')!;
+    const tablist = document.querySelector<HTMLElement>('.workspace-navigation > .workspace-tabs')!;
+    const scrollPositions = new Map<string, number>();
+    let currentTab = 'editor';
+    tablist.addEventListener('beforeworkspaceactivate', () => scrollPositions.set(currentTab, scroll.scrollTop));
+    const activateTab = mountTabs(tablist, 'tab-', id => {
+        currentTab = id;
+        scroll.scrollTop = scrollPositions.get(id) ?? 0;
         saveWorkspacePreference('tab', id);
         document.querySelector<HTMLElement>('.editor-tools')!.hidden = id !== 'editor';
-        if (mobileOpen) libraryScroll = scroll.scrollTop;
-        const restoreEditorScroll = mobileOpen && id === 'editor';
-        mobileOpen = false;
-        renderLibrary();
-        if (restoreEditorScroll) scroll.scrollTop = editorScroll;
-    });
-    const wide = matchMedia('(min-width: 1050px)');
-    const panel = document.querySelector<HTMLElement>('#panel-library')!;
-    const editor = document.querySelector<HTMLElement>('#studio-editor')!;
-    const toggle = document.querySelector<HTMLButtonElement>('#tab-library')!;
-    const search = document.querySelector<HTMLInputElement>('#song-library-search')!;
-    let desktopOpen = readWorkspacePreference('song-library') !== 'closed';
-    let mobileOpen = false;
-    let editorScroll = 0;
-    let libraryScroll = 0;
-
-    function renderLibrary() {
-        const open = wide.matches ? desktopOpen : mobileOpen;
-        panel.hidden = !open;
-        editor.hidden = !wide.matches && open;
-        toggle.setAttribute('aria-expanded', String(open && !editor.parentElement!.hidden));
         document.dispatchEvent(new Event('workspacechange'));
-    }
-
-    function setLibrary(open: boolean, focus = false) {
-        if (wide.matches) {
-            desktopOpen = open;
-            saveWorkspacePreference('song-library', open ? 'open' : 'closed');
-        } else {
-            if (open) editorScroll = scroll.scrollTop;
-            else libraryScroll = scroll.scrollTop;
-            mobileOpen = open;
-        }
-        renderLibrary();
-        if (!wide.matches) scroll.scrollTop = open ? libraryScroll : editorScroll;
-        if (open) panel.dispatchEvent(new Event('songlibraryopen'));
-        if (focus) (open ? search : toggle).focus({ preventScroll: true });
-    }
-
-    function activate(id: string, focus = false) {
-        if (id === 'library') {
-            if (editor.parentElement!.hidden) activateTab('editor');
-            setLibrary(true, focus);
-        } else activateTab(id, focus);
-    }
-
-    toggle.onclick = () => {
-        if (toggle.getAttribute('aria-expanded') === 'true') setLibrary(false, true);
-        else activate('library', true);
-    };
-    document.querySelector<HTMLButtonElement>('#song-library-close')!.onclick = () => setLibrary(false, true);
-    panel.addEventListener('keydown', event => {
-        if (event.key !== 'Escape' || event.defaultPrevented) return;
-        event.preventDefault();
-        setLibrary(false, true);
     });
-    wide.addEventListener('change', () => {
-        const focused = document.activeElement;
-        if (wide.matches) mobileOpen = false;
-        renderLibrary();
-        if (panel.hidden && panel.contains(focused)) toggle.focus();
-        if (editor.hidden && editor.contains(focused)) search.focus();
-    });
-    renderLibrary();
 
     return {
-        activate,
+        activate(id: string, focus = false) {
+            activateTab(id === 'library' ? 'player' : id, focus);
+        },
         restore() {
             const saved = readWorkspacePreference('tab');
             const view = readWorkspacePreference('view');
             if (view === 'instruments' || view === 'visualizer') saveWorkspacePreference('view', '');
-            if (view === 'instruments' && (!saved || saved === 'editor')) activate('instruments');
-            else if (saved) activate(saved === 'library' ? 'editor' : saved);
+            if (view === 'instruments' && (!saved || saved === 'editor')) {
+                activateTab('instruments');
+                return;
+            }
+            const initial = workspace.dataset.defaultWorkspace === 'editor' ? 'editor' : 'player';
+            const target = saved === 'library' ? 'player' : saved;
+            activateTab(target && document.getElementById('tab-' + target)?.parentElement === tablist ? target : initial);
         },
     };
 }

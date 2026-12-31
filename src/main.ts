@@ -21,7 +21,8 @@ import { applyEdits, beatText, DEFAULT_SONG, instrumentSource, midiPitch, pitchN
 import { mountSongWorkspace, type Snapshot } from './song-workspace';
 import { pianoPlayback, playbackOptions, type PlaybackTarget, type TrackCall } from './track-playback';
 import { enableRemoteNavigation } from './tv-navigation';
-import { mountLocalLibrary } from './local-library';
+import { localSongId, mountLocalLibrary, readLocalSong, saveLocalDraft } from './local-library';
+import { mountSongQueue, type QueueSong } from './song-queue';
 import { mountTabs, mountWorkspaceTabs } from './workspace-tabs';
 import { mountMidiRecorder } from './midi-recorder';
 import { mountInstrumentEditor, type InstrumentEditorTarget, type InstrumentDraft } from './instrument-editor';
@@ -366,18 +367,85 @@ async function main() {
 
     const draftStatus = document.getElementById('song-draft-status')!;
     const editVersion = () => editor.getModel()!.getAlternativeVersionId();
-    let savedArchiveVersion: number | undefined;
+    const switchDialog = document.querySelector<HTMLDialogElement>('#song-switch-dialog')!;
+    const switchMessage = document.getElementById('song-switch-message')!;
+    const playerTitle = document.getElementById('song-player-title')!;
+    let project = { id: localSongId(), name: draft === null ? 'First Groove' : 'Recovered draft' };
+    playerTitle.textContent = project.name;
+    let replacingSource = false;
     let lastSavedVersion = draft === null ? editVersion() : undefined;
-    function confirmSongChange() {
+    let draftTimer: number | undefined;
+    let draftWrite: Promise<boolean> | undefined;
+    const saves = new Set<Promise<unknown>>();
+    function trackSave<T>(save: () => Promise<T>) {
+        const pending = save().finally(() => { saves.delete(pending); });
+        saves.add(pending);
+        return pending;
+    }
+    function updateDraftStatus(message: string) {
+        if (draftStatus.textContent !== message) draftStatus.textContent = message;
+    }
+    function readProjectContent() {
+        const source = editor.getValue();
+        return openedArchive ? { archive: openedArchive.save(source) } : { source };
+    }
+    function markCurrentDraftSaved(savedProject: typeof project, version: number) {
+        if (project !== savedProject || editVersion() !== version) return false;
+        lastSavedVersion = version;
+        updateDraftStatus('');
+        return true;
+    }
+    async function saveProjectDraft() {
+        if (draftWrite) await draftWrite;
+        if (lastSavedVersion === editVersion()) return true;
+        const saving = project;
+        const version = editVersion();
+        const pending = trackSave(async () => {
+            try {
+                await saveLocalDraft(saving.id, saving.name, readProjectContent());
+                void localLibrary.refresh();
+                return markCurrentDraftSaved(saving, version);
+            } catch {
+                if (project === saving && editVersion() === version) {
+                    updateDraftStatus('Autosave failed. Export this song or save to My Songs to keep your edits.');
+                }
+                return false;
+            }
+        });
+        draftWrite = pending;
+        try { return await pending; }
+        finally { if (draftWrite === pending) draftWrite = undefined; }
+    }
+    function scheduleProjectSave() {
+        clearTimeout(draftTimer);
+        if (replacingSource || switchDialog.open || workspace.isWritingTake() || lastSavedVersion === editVersion()) return;
+        draftTimer = window.setTimeout(() => void saveProjectDraft(), 1000);
+    }
+    async function confirmSongChange(next: string) {
+        if (switchDialog.open) return false;
         if (workspace.recordingLocked()) {
             showStatusError('Stop recording before switching songs.');
             return false;
         }
-        return lastSavedVersion === editVersion()
-            || window.confirm('Open a different song and discard unsaved edits?');
-    }
-    function updateDraftStatus(message: string) {
-        if (draftStatus.textContent !== message) draftStatus.textContent = message;
+        const leaving = project;
+        if (saves.size) await Promise.allSettled([...saves]);
+        if (project !== leaving || switchDialog.open || workspace.recordingLocked()) return false;
+        if (lastSavedVersion === editVersion()) return true;
+        clearTimeout(draftTimer);
+        switchMessage.textContent = 'Save changes to ' + project.name + ' before opening ' + next + '?';
+        switchDialog.returnValue = 'stay';
+        const choice = await new Promise<string>(resolve => {
+            switchDialog.addEventListener('close', () => resolve(switchDialog.returnValue), { once: true });
+            switchDialog.showModal();
+        });
+        if (choice === 'discard') return true;
+        if (choice === 'save') {
+            if (await saveProjectDraft()) return true;
+            showStatusError('Could not save the current song. Its edits are still open.');
+        } else {
+            scheduleProjectSave();
+        }
+        return false;
     }
 
     // Auto-save on change
@@ -396,10 +464,10 @@ async function main() {
                 saveBtn.textContent = openedArchive ? 'Download .swa' : 'Export .sw';
             }
         }
-        if (openedArchive) {
-            updateDraftStatus(editVersion() === savedArchiveVersion ? '' : 'Unsaved archive changes');
-        } else {
-            updateDraftStatus(saveSource(source) ? '' : 'Draft could not be saved on this device');
+        if (!openedArchive) saveSource(source);
+        if (!replacingSource) {
+            updateDraftStatus(editVersion() === lastSavedVersion ? '' : 'Unsaved edits');
+            scheduleProjectSave();
         }
     });
 
@@ -615,6 +683,7 @@ async function main() {
     const stopBtn = document.getElementById('stop-btn')!;
     const seek = document.getElementById('song-seek') as HTMLInputElement;
     let bpmForSeek = 120;
+    let advancingOnEnd = false;
     const seekWheel = transportRange.bind(seek, {
         amount: () => transportRange.SEEK_SECONDS * (paused || player.isPlaying ? bpmForSeek : sourceTempo()) / 60,
         delay: transportRange.SEEK_DELAY_MS,
@@ -628,6 +697,7 @@ async function main() {
     const songSelect = document.getElementById('song-select') as HTMLSelectElement;
     const examples = [...songSelect.options];
     const exampleOpen = document.querySelector<HTMLButtonElement>('#song-example-open')!;
+    const exampleQueue = document.querySelector<HTMLButtonElement>('#song-example-queue')!;
     const exampleStatus = document.querySelector<HTMLElement>('#song-example-status')!;
     const exampleEmpty = document.querySelector<HTMLElement>('#song-examples-empty')!;
     const librarySearch = document.querySelector<HTMLInputElement>('#song-library-search')!;
@@ -638,13 +708,13 @@ async function main() {
         songSelect.replaceChildren(...matches);
         songSelect.value = selectedExample;
         exampleEmpty.hidden = matches.length > 0;
-        exampleOpen.disabled = !songSelect.value;
+        exampleOpen.disabled = exampleQueue.disabled = !songSelect.value;
     }
     filterExamples();
     librarySearch.addEventListener('input', filterExamples);
     songSelect.addEventListener('change', () => {
         selectedExample = songSelect.value;
-        exampleOpen.disabled = !selectedExample;
+        exampleOpen.disabled = exampleQueue.disabled = !selectedExample;
     });
 
     const statusEl = document.getElementById('status')!;
@@ -1108,6 +1178,7 @@ async function main() {
 
     async function compileAndPlay(target: PlaybackTarget = { mode: 'song' }, startBeat?: number) {
         if (exampleLoad) return;
+        advancingOnEnd = false;
         seekWheel.cancel();
         const request = beginPreparation();
         target = { ...target, ignoreInstrumentSolo: isTrackAudition(target) && ignoreSolo.checked };
@@ -1957,12 +2028,12 @@ async function main() {
     };
     workspaceMidiSelection();
 
-    function openSource(source: string) {
+    function openSource(source: string, name: string, id?: string) {
         new SongDocument(source).free();
-        replaceSource(source);
+        replaceSource(source, { name, id });
     }
 
-    function openArchive(buffer: ArrayBuffer | Uint8Array, builtIn = false) {
+    function openArchive(buffer: ArrayBuffer | Uint8Array, name: string, builtIn = false, id?: string) {
         if (buffer.byteLength >= SONG_ARCHIVE_LIMIT) throw new Error('This archive exceeds the 5 MB download limit.');
         const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
         const archive = openSongArchive(bytes);
@@ -1977,7 +2048,7 @@ async function main() {
             archive.free();
             throw error;
         }
-        replaceSource(source, archive, bytes, builtIn);
+        replaceSource(source, { name, id, archive, bytes, builtIn });
     }
 
     async function readSongFile(file: File): Promise<string | ArrayBuffer> {
@@ -2025,7 +2096,7 @@ async function main() {
                 if (!initial) exampleStatus.textContent = 'The project changed during download. Open the example again when ready.';
                 return false;
             }
-            openArchive(bytes, true);
+            openArchive(bytes, title, true);
             return true;
         } catch (error) {
             if (!request.signal.aborted) {
@@ -2037,24 +2108,6 @@ async function main() {
             finishExampleLoad(request);
         }
     }
-
-    const linkedExample = new URLSearchParams(location.search).get('example');
-    if (linkedExample && examples.some(option => option.value === linkedExample)) {
-        if (confirmSongChange()) void loadExampleSong(linkedExample);
-    } else if (draft === null) {
-        void loadExampleSong('first-groove', true);
-    }
-    exampleOpen.onclick = async () => {
-        const slug = songSelect.value;
-        if (!slug || !confirmSongChange()) return;
-        exampleStatus.textContent = 'Opening example…';
-        if (await loadExampleSong(slug)) {
-            exampleStatus.textContent = 'Example opened.';
-            showTab('editor', true);
-        } else if (exampleStatus.textContent === 'Opening example…' && !exampleLoad) {
-            exampleStatus.textContent = '';
-        }
-    };
 
     // Export as WAV
     async function exportWav() {
@@ -2074,6 +2127,7 @@ async function main() {
     }
 
     function stop(commitRecording = true) {
+        advancingOnEnd = false;
         seekWheel.cancel();
         const inArrange = workspace.isArranging();
         const at = inArrange && (player.isPlaying || paused) ? player.getCurrentBeat() : arrangeCursor;
@@ -2099,12 +2153,16 @@ async function main() {
         highlighter.stop();
     }
 
-    function replaceSource(source: string, archive?: OpenSongArchive, bytes?: Uint8Array, builtIn = false) {
+    function replaceSource(source: string, options: {
+        name: string; id?: string; archive?: OpenSongArchive; bytes?: Uint8Array; builtIn?: boolean;
+    }) {
+        const { name, id = localSongId(), archive, bytes, builtIn } = options;
         if (workspace.recordingLocked()) {
             showStatusWarning('Stop recording before opening another song.');
             return;
         }
         if (!builtIn) finishExampleLoad();
+        clearTimeout(draftTimer);
         workspace.closeConfiguration();
         workspace.resetTracker();
         stop(false);
@@ -2129,6 +2187,7 @@ async function main() {
         builtInArchive = builtIn ? archive : undefined;
         saveBtn.textContent = archive ? 'Download .swa' : 'Export .sw';
         const model = editor.getModel()!;
+        replacingSource = true;
         if (resetHistory) model.setValue(source);
         else {
             editor.pushUndoStop();
@@ -2136,8 +2195,10 @@ async function main() {
             editor.pushUndoStop();
         }
         lastSavedVersion = editVersion();
-        savedArchiveVersion = archive ? lastSavedVersion : undefined;
-        if (archive) updateDraftStatus('');
+        replacingSource = false;
+        project = { id, name };
+        playerTitle.textContent = name;
+        updateDraftStatus('');
         workspace.refresh();
         workspace.restoreFolding();
         sampleControls?.reset();
@@ -2254,28 +2315,66 @@ async function main() {
         mix: workspace.applyFactoryMix,
     });
 
-    function markCurrentDraftSaved(version: number) {
-        if (editVersion() !== version) return;
-        lastSavedVersion = version;
-        if (openedArchive) savedArchiveVersion = version;
-        updateDraftStatus('');
-    }
-
-    mountLocalLibrary(
-        () => {
-            const version = editVersion();
-            const source = editor.getValue();
-            return { content: openedArchive ? { archive: openedArchive.save(source) } : { source },
-                persisted: () => markCurrentDraftSaved(version) };
-        },
-        saved => {
-            if (!confirmSongChange()) return false;
-            if ('archive' in saved) openArchive(saved.archive);
-            else openSource(saved.source);
-            showTab('editor', true);
+    const localLibrary = mountLocalLibrary(() => {
+        const version = editVersion();
+        const saving = project;
+        return { content: readProjectContent(), persisted: () => { markCurrentDraftSaved(saving, version); } };
+    }, trackSave);
+    const queue = mountSongQueue(async song => {
+        if (!await confirmSongChange(song.name)) return false;
+        const leaving = project;
+        const revision = editor.getModel()!.getVersionId();
+        try {
+            if (song.kind === 'example') {
+                if (!await loadExampleSong(song.id)) return false;
+            } else {
+                const saved = await readLocalSong(song.id);
+                if (!saved) throw Error('This song is no longer in My Songs.');
+                if (project !== leaving || revision !== editor.getModel()!.getVersionId() || workspace.recordingLocked()) {
+                    throw Error('The song changed while opening My Songs. Try again when ready.');
+                }
+                const id = saved.autosaved ? saved.id : undefined;
+                if ('archive' in saved) openArchive(saved.archive, saved.name, false, id);
+                else openSource(saved.source, saved.name, id);
+            }
+            void compileAndPlay();
             return true;
-        },
-    );
+        } finally {
+            if (project === leaving) scheduleProjectSave();
+        }
+    });
+    function listQueueSongs(picker: HTMLSelectElement, kind: QueueSong['kind']) {
+        return Array.from(picker.options, ({ value: id, text }) => ({
+            kind, id, name: kind === 'saved' ? localLibrary.name(id) ?? text : text,
+        }));
+    }
+    function bindQueue(picker: HTMLSelectElement, play: HTMLButtonElement, add: HTMLButtonElement, kind: QueueSong['kind']) {
+        play.onclick = () => {
+            const list = listQueueSongs(picker, kind);
+            const index = picker.selectedIndex;
+            if (index < 0) return;
+            // Unlock audio in the click gesture, before an archive or IndexedDB read.
+            void player.unlock().catch(error => showStatusError(String(error)));
+            void queue.play(list[index], list.slice(index + 1));
+        };
+        add.onclick = () => {
+            const selected = listQueueSongs(picker, kind)[picker.selectedIndex];
+            if (selected) queue.add(selected);
+        };
+    }
+    bindQueue(songSelect, exampleOpen, exampleQueue, 'example');
+    bindQueue(localLibrary.picker, localLibrary.play, localLibrary.queue, 'saved');
+    document.getElementById('song-player-edit')!.onclick = () => showTab('editor', true);
+
+    const linkedExample = new URLSearchParams(location.search).get('example');
+    if (linkedExample && examples.some(option => option.value === linkedExample)) {
+        const name = examples.find(option => option.value === linkedExample)!.text;
+        void confirmSongChange(name).then(allowed => {
+            if (allowed) void loadExampleSong(linkedExample);
+        });
+    } else if (draft === null) {
+        void loadExampleSong('first-groove', true);
+    }
 
     function updatePlayControl(playing = player.isPlaying) {
         playBtn.toggleAttribute('data-playing', playing);
@@ -2340,9 +2439,9 @@ async function main() {
     loopFirst.addEventListener('click', () => playFirstCall(true));
     callBtn.addEventListener('click', () => playCall('call'));
     loopBtn.addEventListener('click', () => playCall('loop'));
-    document.getElementById('new-btn')!.addEventListener('click', () => {
-        if (!confirmSongChange()) return;
-        replaceSource(DEFAULT_SONG);
+    document.getElementById('new-btn')!.addEventListener('click', async () => {
+        if (!await confirmSongChange('a new song')) return;
+        replaceSource(DEFAULT_SONG, { name: 'Untitled song' });
         showTab('editor', true);
     });
     stopBtn.addEventListener('click', () => stop());
@@ -2357,15 +2456,17 @@ async function main() {
     }
 
     openBtn.addEventListener('click', async () => {
-        if (midiFileBusy || !confirmSongChange()) return;
+        if (midiFileBusy) return;
         finishExampleLoad();
+        const leaving = project;
         const version = editVersion();
         setMidiFileBusy(true);
         midiFileStatus.textContent = '';
         let importingMidi = false;
         try {
             const file = await openFile();
-            if (!file || version !== editVersion()) return;
+            if (!file || project !== leaving || version !== editVersion()) return;
+            const name = file.name.replace(/\.[^.]+$/, '') || 'Imported song';
             if (/\.midi?$/i.test(file.name)) {
                 importingMidi = true;
                 if (workspace.recordingLocked()) throw new Error('Stop recording before opening a MIDI file.');
@@ -2373,17 +2474,18 @@ async function main() {
                 midiFileStatus.textContent = 'Importing MIDI…';
                 const result = await convertMidiFile({ kind: 'import', bytes: await file.arrayBuffer() });
                 if (result.kind !== 'import') throw new Error('MIDI import did not return an editable song.');
-                if (version !== editVersion() || workspace.recordingLocked()) {
+                if (project !== leaving || version !== editVersion() || workspace.recordingLocked()) {
                     throw new Error('The workspace changed during MIDI import. Open the file again when ready.');
                 }
-                openSource(result.source);
+                if (!await confirmSongChange(name)) return;
+                openSource(result.source, name);
                 showTab('editor', true);
                 midiFileStatus.textContent = 'Imported ' + result.notes + ' MIDI notes. ' + result.warnings.join(' ');
             } else {
                 const contents = await readSongFile(file);
-                if (version !== editVersion()) return;
-                if (typeof contents === 'string') openSource(contents);
-                else openArchive(contents);
+                if (project !== leaving || version !== editVersion() || !await confirmSongChange(name)) return;
+                if (typeof contents === 'string') openSource(contents, name);
+                else openArchive(contents, name);
                 showTab('editor', true);
             }
         } catch (error) {
@@ -2393,6 +2495,7 @@ async function main() {
                 showStatusError(String(error));
             }
         } finally {
+            if (project === leaving) scheduleProjectSave();
             setMidiFileBusy(false);
         }
     });
@@ -2415,28 +2518,31 @@ async function main() {
         }
     });
 
-    saveBtn.addEventListener('click', async () => {
+    saveBtn.addEventListener('click', () => void trackSave(async () => {
         try {
             const source = editor.getValue();
+            const saving = project;
             const version = editVersion();
             const saved = openedArchive
                 ? await saveFile(openedArchive.save(source).slice().buffer, 'song.swa')
                 : await saveFile(source, 'song.sw');
-            if (saved) markCurrentDraftSaved(version);
+            if (saved) markCurrentDraftSaved(saving, version);
         } catch (error) {
             showStatusError(String(error));
         }
-    });
+    }));
 
-    voiceArchiveBtn.addEventListener('click', async () => {
+    voiceArchiveBtn.addEventListener('click', () => void trackSave(async () => {
         try {
             const snapshot = workspace.playbackSnapshot();
+            const saving = project;
+            const version = editVersion();
             const saved = await saveFile(writeArchive(snapshot.source, openedArchive, []).slice().buffer, 'voice-song.swa');
-            if (saved) markCurrentDraftSaved(editVersion());
+            if (saved) markCurrentDraftSaved(saving, version);
         } catch (error) {
             showStatusError(String(error));
         }
-    });
+    }));
 
     exportBtn.addEventListener('click', exportWav);
 
@@ -2466,6 +2572,7 @@ async function main() {
             return;
         }
         if (paused || player.isPlaying) {
+            advancingOnEnd = false;
             void player.seekToSeconds(beat * 60 / bpmForSeek)
                 .then(() => {
                     if (!player.isPlaying) {
@@ -2480,9 +2587,12 @@ async function main() {
     };
     seek.addEventListener('change', () => {
         if (workspace.isArranging()) setTimelinePosition(seek.valueAsNumber);
-        else void player.seekToSeconds(seek.valueAsNumber * 60 / bpmForSeek)
-            .then(() => { if (!player.isPlaying) workspace.setPlayhead(seek.valueAsNumber); })
-            .catch(error => showStatusError(String(error)));
+        else {
+            advancingOnEnd = false;
+            void player.seekToSeconds(seek.valueAsNumber * 60 / bpmForSeek)
+                .then(() => { if (!player.isPlaying) workspace.setPlayhead(seek.valueAsNumber); })
+                .catch(error => showStatusError(String(error)));
+        }
     });
     mountSongCommands({
         arranging: () => document.querySelector<HTMLSelectElement>('#song-view')?.value === 'arrange',
@@ -2507,6 +2617,9 @@ async function main() {
         playheadFrame = requestAnimationFrame(refreshPlayhead);
     }
     player.onState((state) => {
+        const ended = advancingOnEnd && !state.playing && !paused
+            && state.totalBeats > 0 && state.currentBeat >= state.totalBeats - 0.001;
+        advancingOnEnd = state.playing && activeTarget?.mode === 'song' && !activeTarget.loop;
         recorder.tick(performance.now());
         updatePlayControl(state.playing);
         bpmForSeek = state.bpm;
@@ -2534,6 +2647,7 @@ async function main() {
                 : 'Ready';
             highlighter.stop();
         }
+        if (ended) queue.advance();
     });
     restoreWorkspaceTab();
 }
