@@ -334,10 +334,10 @@
             }
         }
     </style>
-  <script type="module" crossorigin src="/assets/main-BhBDjvK0.js"></script>
+  <script type="module" crossorigin src="/assets/main-DHjK_8FS.js"></script>
   <link rel="modulepreload" crossorigin href="/assets/monaco-editor-cmCfzw9_.js">
   <link rel="stylesheet" crossorigin href="/assets/monaco-editor-lE0XZrts.css">
-  <link rel="stylesheet" crossorigin href="/assets/main-BhQEd7OD.css">
+  <link rel="stylesheet" crossorigin href="/assets/main-DWjzF9o0.css">
 </head>
 
 <body>
@@ -382,7 +382,13 @@
                 </details>
             </div>
             <button id="stop-btn" type="button"><svg aria-hidden="true"><use href="/editor-icons.svg#stop"></use></svg>Stop</button>
-            <button id="song-record" type="button"><svg aria-hidden="true"><use href="/editor-icons.svg#record"></use></svg><span id="song-record-label">Record</span></button>
+            <div class="transport-record-output">
+                <button id="song-record" type="button"><svg aria-hidden="true"><use href="/editor-icons.svg#record"></use></svg><span id="song-record-label">Record</span></button>
+                <label class="transport-output-label">Output
+                    <select id="song-audio-output" aria-describedby="song-audio-output-help"><option value="">System default</option></select>
+                </label>
+            </div>
+            <button id="song-audio-output-choose" type="button" aria-describedby="song-audio-output-help" hidden></button>
             <button id="song-record-quantize" type="button" aria-pressed="false"
                 aria-label="Quantize recorded note starts" title="Snap recorded note starts to the nearest sixteenth note">
                 Quantize <span data-quantize-state aria-hidden="true">Off</span>
@@ -431,14 +437,7 @@
             <fieldset class="settings-group">
                 <legend>Audio output</legend>
                 <div class="settings-fields">
-                    <div>
-                        <label class="settings-row">Playback device
-                            <select id="song-audio-output" aria-describedby="song-audio-output-help"><option value="">System default</option></select>
-                        </label>
-                        <button id="song-audio-output-choose" type="button" aria-describedby="song-audio-output-help" hidden></button>
-                        <p id="song-audio-output-help" class="settings-help"></p>
-                        <p id="song-audio-output-status" class="settings-status" role="status"></p>
-                    </div>
+                    <p id="song-audio-output-help" class="settings-help"></p>
                     <div>
                         <label class="settings-check">
                             <input id="song-listening-limiter" type="checkbox" checked aria-describedby="song-listening-limiter-help">
@@ -1103,6 +1102,7 @@
             <span id="status" data-idle>Ready</span>
             <span id="song-midi-target" aria-live="off" aria-atomic="true" hidden></span>
             <span id="song-record-status" role="status"></span>
+            <span id="song-audio-output-status" class="settings-status" role="status"></span>
             <span id="song-meter-levels" aria-live="off"></span>
             <span class="midi-monitor" role="group" aria-label="MIDI activity">
                 <strong>MIDI</strong>
