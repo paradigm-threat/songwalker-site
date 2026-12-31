@@ -5,6 +5,7 @@ library("PhraseDemo", "./songwalker-phrase/v1/index.json", "@PHRASE_INDEX_SHA256
 const speech = loadPreset("PhraseDemo/Original Speech");
 const lead = loadPreset("PhraseDemo/Speech Lead");
 const harmonySpeech = loadPreset("PhraseDemo/Speech Harmony");
+const quarter = loadPreset("PhraseDemo/Speech Quarter Step");
 song.beatsPerMinute = 90;
 song.masterGainDb = -6;
 song.instrument = speech;
@@ -13,7 +14,8 @@ C4@11.4 12
 // The second call enters one beat later and adds an independent playhead.
 echo() 1;
 echo();
-harmony();
+harmony(); 4;
+quarterStep();
 
 track echo() {
     track.instrument = lead;
@@ -30,4 +32,10 @@ track harmony() {
     D4*62@2
     F4*62@2
     A4*62@2 2
+}
+
+// Same triggered note, tuned 50 cents higher.
+track quarterStep() {
+    track.instrument = quarter;
+    C4*76@2 2
 }

@@ -5,6 +5,16 @@ const MAX_VOICES: usize = 6;
 const GRAIN: usize = 640;
 const HOP: usize = GRAIN / 2;
 
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum AutoTune {
+    #[default]
+    Legacy,
+    Off,
+    HalfStep,
+    QuarterStep,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Config {
@@ -12,6 +22,14 @@ pub(crate) struct Config {
     pub slide_ms: f32,
     pub restart_on_note: bool,
     pub loop_source: bool,
+    #[serde(default)]
+    pub auto_tune: AutoTune,
+    #[serde(default)]
+    pub pitch_offset_cents: f32,
+    #[serde(default)]
+    pub retune_ms: Option<f32>,
+    #[serde(default)]
+    pub unpitched_root: Option<u8>,
     pub correction: f32,
     pub expression: f32,
     pub tuning: f32,
@@ -32,6 +50,7 @@ struct Grain {
 struct Voice {
     pitch: u8,
     current_hz: f32,
+    source_octaves: Option<f32>,
     velocity: f32,
     gain: f32,
     released: bool,
@@ -45,6 +64,7 @@ impl Voice {
         Self {
             pitch,
             current_hz: hz,
+            source_octaves: None,
             velocity,
             gain: 0.0,
             released: false,
@@ -160,8 +180,37 @@ fn read(samples: &[f32], index: f64, looping: bool) -> f32 {
     samples[start] + (samples[end] - samples[start]) * fraction
 }
 
-fn frequency(pitch: u8, tuning: f32) -> f32 {
-    tuning * 2.0_f32.powf((f32::from(pitch) - 69.0) / 12.0)
+impl Config {
+    fn target_frequency(&self, pitch: u8) -> f32 {
+        let offset = match self.auto_tune {
+            AutoTune::QuarterStep => (self.pitch_offset_cents / 50.0).round() * 50.0,
+            AutoTune::HalfStep => (self.pitch_offset_cents / 100.0).round() * 100.0,
+            AutoTune::Legacy | AutoTune::Off => 0.0,
+        };
+        self.tuning * 2.0_f32.powf((f32::from(pitch) - 69.0 + offset / 100.0) / 12.0)
+    }
+
+    fn pitch_ratio(&self, voice: &mut Voice, source: f32, reference: f32, retune: f32) -> f32 {
+        let octaves = match self.auto_tune {
+            AutoTune::Off => 0.0,
+            AutoTune::HalfStep | AutoTune::QuarterStep => {
+                let measured = source.log2();
+                if self.retune_ms.is_some() {
+                    let intended = measured - self.expression * (source / reference).log2();
+                    let previous = voice.source_octaves.get_or_insert(intended);
+                    *previous += (intended - *previous) * retune;
+                    (voice.current_hz.log2() - *previous) * self.correction
+                } else {
+                    voice.current_hz.log2() - measured
+                }
+            }
+            AutoTune::Legacy => {
+                ((voice.current_hz / source).log2() + self.expression * (source / reference).log2())
+                    * self.correction
+            }
+        };
+        octaves.clamp(-1.5, 1.5).exp2()
+    }
 }
 
 pub(crate) struct Engine {
@@ -186,6 +235,9 @@ impl Engine {
             && (0.0..=300.0).contains(&config.release_ms)
             && (0.5..=2.0).contains(&config.speed)
             && (380.0..=480.0).contains(&config.tuning)
+            && (-100.0..=100.0).contains(&config.pitch_offset_cents)
+            && config.retune_ms.is_none_or(|ms| (0.0..=300.0).contains(&ms))
+            && config.unpitched_root.is_none_or(|root| root <= 127)
             && [
                 config.correction,
                 config.expression,
@@ -297,7 +349,7 @@ impl Engine {
                 }
                 self.voices.push(Voice::new(
                     pitch,
-                    frequency(pitch, self.config.tuning),
+                    self.config.target_frequency(pitch),
                     velocity,
                 ));
             }
@@ -326,6 +378,8 @@ impl Engine {
         } else {
             1.0 - (-3_000.0 / (self.config.slide_ms * RATE as f32)).exp()
         };
+        let retune = self.config.retune_ms.filter(|ms| *ms > 0.0)
+            .map_or(1.0, |ms| 1.0 - (-3_000.0 / (ms * RATE as f32)).exp());
         let attack = 1.0 / (self.config.attack_ms * RATE as f32 / 1000.0).max(1.0);
         let release = 1.0 / (self.config.release_ms * RATE as f32 / 1000.0).max(1.0);
         for value in output {
@@ -343,7 +397,7 @@ impl Engine {
             let reference = self.reference[frame];
             let normalization = (self.voices.len() as f32).sqrt().recip();
             for voice in &mut self.voices {
-                let target = frequency(voice.pitch, self.config.tuning);
+                let target = self.config.target_frequency(voice.pitch);
                 let coefficient = voice.slide_ms.map_or(slide, |time| {
                     if time == 0.0 {
                         1.0
@@ -353,13 +407,14 @@ impl Engine {
                 });
                 voice.current_hz += (target - voice.current_hz) * coefficient;
                 let mut unvoiced = 1.0;
-                let ratio = if hz > 0.0 && reference > 0.0 {
-                    ((voice.current_hz / hz).log2()
-                        + self.config.expression * (hz / reference).log2())
-                    .mul_add(self.config.correction, 0.0)
-                    .clamp(-1.5, 1.5)
-                    .exp2()
+                let ratio = if let Some(root) = self.config.unpitched_root {
+                    // Raw fallback: the original recording is mapped to one explicit key.
+                    voice.source_octaves = None;
+                    (voice.current_hz / self.config.target_frequency(root)).clamp(0.354, 2.828)
+                } else if hz > 0.0 && reference > 0.0 {
+                    self.config.pitch_ratio(voice, hz, reference, retune)
                 } else {
+                    voice.source_octaves = None;
                     unvoiced = self.config.unvoiced_gain;
                     1.0
                 };
@@ -407,6 +462,10 @@ mod tests {
                 slide_ms: 25.0,
                 restart_on_note,
                 loop_source: false,
+                auto_tune: AutoTune::Legacy,
+                pitch_offset_cents: 0.0,
+                retune_ms: None,
+                unpitched_root: None,
                 correction: 1.0,
                 expression: 1.0,
                 tuning: 440.0,

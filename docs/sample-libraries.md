@@ -140,9 +140,37 @@ time range appears in **Bends to review**, with a button that plays that part of
 the original. These ranges are also saved with the sampler. Instrument imports
 retain source timing. Single-note and chord detection still offer quantization.
 
+For new Phrase samplers, **Auto-tune** defaults to **Half steps (100 cents)**.
+Every played note sets the target pitch. **Quarter steps (50 cents)** adds a
+per-instrument offset of 50 cents up or down for notes between MIDI keys. **Off**
+plays the recording at its original pitch. Older Phrase presets retain their
+previous correction and expression settings until you change Auto-tune.
+
+Waveform analysis is optional. Use **Analyze sampler waveform** to detect notes
+and attach an analysis file next to the embedded sample. The archive links the
+file through the sampler preset. Opening a song reads attached analysis without
+running the detector. Missing or stale analysis leaves the waveform playable.
+
+Use **Insert notes from analysis** from the Code editor menu or Commands to
+review and add editable notes. The confidence score estimates how suitable the
+clip is for note transcription. Low-confidence audio uses one full-length
+trigger instead. The trigger's MIDI note is the original pitch of that mapping.
+
+**Natural** starts with softer correction, a slower retune, and retained
+vibrato. **Hard Tune** starts with fast correction. Compare **Play original**
+with **Preview sequence**, then adjust the controls or note pitches. Enable
+**Analyze newly embedded samples automatically** to attach analysis during an
+eligible import. It never inserts detected notes.
+
 **Phrase Sampler Harmony** starts with Linda Johnson's original spoken waveform.
 **Phrase Sampler Instrument** starts with an original instrumental waveform
 that already contains notes, bends, and rests. In each example the first section
 plays the sample at its original speed and pitch. After a short pause, the
-same source plays as new notes and overlapping harmony using Phrase mode.
+same source plays as corrected notes and overlapping harmony using Phrase mode.
+Both examples finish with a 50-cent offset to demonstrate quarter-step tuning.
 [Recording and transcript](../src/examples/audio/README.md)
+
+**Silver Moon (Vocal Tuning)** uses an original SongWalker Voice performance tuned
+about 43 cents sharp. Hear the same take dry, with Natural correction, and with
+Hard Tune before the final stepped variation. The archive carries the dry sample
+and one verified analysis file shared by both corrected presets.

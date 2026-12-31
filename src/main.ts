@@ -1,10 +1,11 @@
+import { detectedPhrase } from './song-recording-edit';
 import { mountInstrumentRack, type RackRow } from './instrument-rack';
 import { mountRackPresets, type RackPreset } from './rack-presets';
 import { mountPianoDock, type PianoZone } from './piano-dock';
 import { mountAudioOutput } from './audio-output';
 import './vendor/transport-range.js';
 import { convertMidiFile } from './midi-file';
-import { mountNoteDetection } from './note-detection';
+import { analyzeEmbeddedSample, autoAnalyzeNewSamples, mountNoteDetection } from './note-detection';
 import { mountSongQuality } from './song-quality';
 import { mountAudioVisualizer } from './audio-visualizer';
 import { mountAuditionCalibration, type CalibrationResult } from './audition-calibration';
@@ -13,8 +14,8 @@ import type { PeakFrame } from './monitor-plots';
 import { mountWorkspaceWindow } from './workspace-window';
 import { factoryArchiveAssets, factoryLibrary, mountSoundBank } from './sound-bank';
 import { mountArchiveSampleControls } from './archive-sample-controls';
-import { addSampleInstrument, changePhraseSettings, changeSampleMappings, copySampleInstrument, encodeSample, sampleZones, writeArchive, sourcePins, type SampleArchiveChange, type SampleMapping } from './archive-samples';
-import { initWasm, core_version, SongDocument, prepareChipRenders, inspectChipFile, SongPlayer, PresetLoader, PresetBrowser, SongPresetPreparation, openSongArchive, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback, type PresetDescriptor, type PresetNode, type SampleLibrary } from 'songwalker-js';
+import { addSampleInstrument, attachPhraseAnalysis, embeddedAnalysisSample, changePhraseSettings, changeSampleMappings, copySampleInstrument, encodeSample, sampleZones, writeArchive, sourcePins, type SampleArchiveChange, type SampleMapping } from './archive-samples';
+import { NOTE_CONFIDENCE_THRESHOLD, initWasm, core_version, SongDocument, prepareChipRenders, inspectChipFile, SongPlayer, PresetLoader, PresetBrowser, SongPresetPreparation, openSongArchive, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback, type PresetDescriptor, type PresetNode, type SampleLibrary } from 'songwalker-js';
 import { LANGUAGE_ID } from 'songwalker-js/monaco';
 import { applySongSourceTheme, createSongSourceEditor } from './source-editor';
 import * as monaco from 'monaco-editor';
@@ -1329,8 +1330,9 @@ async function main() {
             const buffer = new AudioBuffer({ length: samples.length, sampleRate: rate, numberOfChannels: 1 });
             buffer.getChannelData(0).set(samples);
             const sample = encodeSample(buffer, 'Rendered Phrase');
+            const generated = autoAnalyzeNewSamples() ? await analyzeEmbeddedSample(sample.bytes) : undefined;
             const change = await addSampleInstrument(snapshot.source, archive, snapshot.song.libraries ?? [], sample,
-                { low: 60, high: 60, root: 60, cents: 0, fixedPitch: true });
+                { low: 60, high: 60, root: 60, cents: 0, fixedPitch: true }, undefined, generated?.analysis, generated?.frames);
             if (version !== editVersion() || archive !== openedArchive || !noteDetection.open()) {
                 throw Error('The song changed before the rendered phrase could be added.');
             }
@@ -1349,7 +1351,7 @@ async function main() {
                 staged.free();
             }
         },
-        async save(samples, rate, phrase, pitch, notes) {
+        async save(samples, rate, phrase, pitch, analysis) {
             const version = editVersion();
             const archive = openedArchive;
             const snapshot = workspace.playbackSnapshot();
@@ -1358,29 +1360,25 @@ async function main() {
             buffer.copyToChannel(new Float32Array(samples), 0);
             const sample = encodeSample(buffer, 'Phrase Sampler');
             const change = await addSampleInstrument(snapshot.source, archive, snapshot.song.libraries ?? [],
-                sample, undefined, phrase);
+                sample, { low: 0, high: 127, root: pitch, cents: 0, fixedPitch: false }, phrase, analysis);
             if (version !== editVersion() || archive !== openedArchive || !noteDetection.open() || workspace.recordingLocked()) {
                 throw Error('The song changed before the Phrase sampler could be added.');
             }
-            const names = new Set(tracksOf(snapshot.song).map(track => track.name));
+            const names = new Set([...tracksOf(snapshot.song).map(track => track.name),
+                ...snapshot.song.instruments.map(instrument => instrument.name)]);
             let index = 1;
             while (names.has('phraseSampler' + index)) index++;
-            const track = insertPhrase(change.source, snapshot.song, 'phraseSampler' + index);
-            const lines: string[] = [];
-            if (notes?.length) {
-                const timeToBeat = sourceTempo() / (60 * phrase.config.speed);
-                let previous = 0;
-                for (const note of notes) {
-                    if (note.start > previous) lines.push(beatText((note.start - previous) * timeToBeat));
-                    lines.push(pitchName(note.pitch) + '@' + beatText((note.end - note.start) * timeToBeat));
-                    previous = note.start;
-                }
+            const name = 'phraseSampler' + index;
+            const preset = 'loadPreset(' + JSON.stringify(change.reference) + ')';
+            let next: string;
+            if (analysis.confidence >= NOTE_CONFIDENCE_THRESHOLD) {
+                next = change.source + '\nconst ' + name + ' = ' + preset + ';\n';
             } else {
-                lines.push(pitchName(pitch) + '@' + beatText(beats));
+                const track = insertPhrase(change.source, snapshot.song, name);
+                const note = pitchName(pitch) + '@' + beatText(beats);
+                track.text = track.text.replace('Oscillator();', preset + ';\n    ' + note);
+                next = applyEdits(change.source, [track]);
             }
-            track.text = track.text.replace('Oscillator();', 'loadPreset(' + JSON.stringify(change.reference) + ');\n    '
-                + lines.join('\n    '));
-            const next = applyEdits(change.source, [track]);
             const staged = openSongArchive(change.bytes);
             try {
                 new SongDocument(staged.playbackSource(next)).free();
@@ -2673,6 +2671,62 @@ async function main() {
         rackPresets.open();
     });
 
+    function openSamplerAnalysis(review: boolean) {
+        const archive = openedArchive;
+        const snapshot = workspace.playbackSnapshot();
+        const libraries = snapshot.song.libraries ?? [];
+        const samplerPicker = document.querySelector<HTMLSelectElement>('#song-sample-instruments:not([disabled])');
+        const sampleInspector = document.getElementById('sound-samples');
+        const chosenSample = sampleInspector && !sampleInspector.closest('[hidden]') ? samplerPicker?.value : undefined;
+        const reference = chosenSample || workspace.soundContext()?.binding?.preset || selectedSound()?.config?.preset_ref;
+        if (!archive || !reference) {
+            showStatusWarning('Select a sampler with an embedded waveform.');
+            return;
+        }
+        const sample = embeddedAnalysisSample(archive, libraries, reference);
+        if (!sample || review && !sample.analysis) {
+            showStatusWarning(review ? 'Analyze and attach this sampler’s waveform first.' : 'Select a sampler with one embedded waveform.');
+            return;
+        }
+        const version = editVersion();
+        const stillCurrent = () => version === editVersion() && openedArchive === archive && !workspace.recordingLocked();
+        const focus = document.activeElement instanceof HTMLElement ? document.activeElement : document.body;
+        void noteDetection.openLinked(focus, {
+            ...sample, bytes: sample.wave.bytes,
+            async attach(result, frames, settings) {
+                const change = await attachPhraseAnalysis(snapshot.source, archive, libraries, reference, result, frames, settings);
+                if (!stillCurrent() || !noteDetection.open()) throw Error('The song changed before the analysis could be attached.');
+                applySampleChange(change);
+            },
+            async insert(notes, frames, settings) {
+                if (!stillCurrent() || !notes.length || !sample.analysis) throw Error('The song or recording changed.');
+                const change = await attachPhraseAnalysis(snapshot.source, archive, libraries, reference,
+                    sample.analysis, frames, settings);
+                if (!stillCurrent() || !noteDetection.open()) throw Error('The song changed before inserting notes.');
+                const retimed = notes.map(note => ({ ...note, start: note.start / settings.speed, end: note.end / settings.speed }));
+                const source = applyEdits(change.source, [detectedPhrase(change.source, snapshot.song,
+                    retimed, sourceTempo(), false, reference)]);
+                const staged = openSongArchive(change.bytes);
+                try {
+                    new SongDocument(staged.playbackSource(source)).free();
+                    applySampleChange({ ...change, source, bytes: staged.save(source) });
+                } finally {
+                    staged.free();
+                }
+            },
+        }, review);
+    }
+
+    for (const [id, label, review] of [
+        ['analyze-sampler', 'Analyze sampler waveform', false],
+        ['insert-analysis-notes', 'Insert notes from analysis', true],
+    ] as const) editor.addAction({
+        id: 'songwalker.' + id,
+        label,
+        contextMenuGroupId: 'navigation',
+        run: () => openSamplerAnalysis(review),
+    });
+
     // Register Ctrl+Enter as a Monaco keybinding
     editor.addAction({
         id: 'songwalker.play',
@@ -2720,6 +2774,7 @@ async function main() {
         }
     });
     mountSongCommands({
+        samplerAnalysis: openSamplerAnalysis,
         arranging: () => document.querySelector<HTMLSelectElement>('#song-view')?.value === 'arrange',
         recording: recorder.isBusy,
         showTab,

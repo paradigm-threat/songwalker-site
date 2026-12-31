@@ -63,6 +63,7 @@ fn analyze(samples: &[f32], instrument: bool) -> Analysis {
     let mut contour = Vec::new();
     let mut frames = Vec::new();
     let mut attacks = Vec::new();
+    let mut audible_frames = 0;
     let mut previous_level = 0.0_f32;
     let mut last_attack = 0;
     let mut window = [0.0; WINDOW];
@@ -76,6 +77,7 @@ fn analyze(samples: &[f32], instrument: bool) -> Analysis {
         }
         let block = &samples[frame..(frame + HOP).min(samples.len())];
         let level = (block.iter().map(|x| x * x).sum::<f32>() / block.len() as f32).sqrt();
+        audible_frames += usize::from(level > 0.009);
         let index = attacks.len();
         let attack = index.saturating_sub(last_attack) >= MIN_FRAMES
             && level > 0.025
@@ -99,7 +101,9 @@ fn analyze(samples: &[f32], instrument: bool) -> Analysis {
         }));
     }
     if instrument {
-        return instrument_notes(contour, &frames, &attacks, samples.len() as f64 / RATE as f64);
+        let mut result = instrument_notes(contour, &frames, &attacks, samples.len() as f64 / RATE as f64);
+        result.confidence = note_confidence(&result.notes, audible_frames);
+        return result;
     }
     // Suppress one-frame changes without bridging actual rests.
     for index in 1..frames.len().saturating_sub(1) {
@@ -139,7 +143,23 @@ fn analyze(samples: &[f32], instrument: bool) -> Analysis {
         }
         start = end;
     }
-    Analysis { notes, contour, review: Vec::new() }
+    let confidence = note_confidence(&notes, audible_frames);
+    Analysis { notes, contour, review: Vec::new(), confidence }
+}
+
+fn note_confidence(notes: &[Note], audible_frames: usize) -> u8 {
+    if audible_frames == 0 {
+        return 0;
+    }
+    // Weight sustained, periodic notes by duration. Short speech-like guesses
+    // provide less evidence, and unpitched audible regions lower the score.
+    let covered: f64 = notes.iter().map(|note| {
+        let seconds = note.end - note.start;
+        let stability = (seconds / 0.18).clamp(0.0, 1.0);
+        seconds * stability * f64::from(note.strength)
+    }).sum();
+    let audible_seconds = audible_frames as f64 * HOP as f64 / RATE as f64;
+    (100.0 * (covered / audible_seconds).clamp(0.0, 1.0)).round() as u8
 }
 
 #[derive(Clone, Copy)]
@@ -229,7 +249,7 @@ fn instrument_notes(mut contour: Vec<PitchFrame>, frames: &[Option<(u8, f32)>], 
         }
         start = end;
     }
-    Analysis { notes, contour, review }
+    Analysis { notes, contour, review, confidence: 0 }
 }
 
 #[cfg(test)]
@@ -238,6 +258,21 @@ mod tests {
 
     fn note(hz: f32, frame: usize, amplitude: f32) -> f32 {
         (frame as f32 * hz / RATE as f32 * std::f32::consts::TAU).sin() * amplitude
+    }
+
+    #[test]
+    fn confidence_distinguishes_periodic_notes_from_noise() {
+        let pitched: Vec<_> = (0..RATE).map(|frame| {
+            let hz = if frame < RATE / 2 { 440.0 } else { 523.25 };
+            note(hz, frame, 0.35)
+        }).collect();
+        let mut random = 173_u32;
+        let noise: Vec<_> = (0..RATE).map(|_| {
+            random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            0.5 * (random as f32 / u32::MAX as f32 - 0.5)
+        }).collect();
+        assert!(detect_instrument(&pitched).confidence >= 65);
+        assert!(detect_instrument(&noise).confidence < 65);
     }
 
     #[test]

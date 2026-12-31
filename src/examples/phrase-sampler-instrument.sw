@@ -4,6 +4,7 @@
 library("PhraseDemo", "./songwalker-phrase/v1/index.json", "@PHRASE_INDEX_SHA256@");
 const original = loadPreset("PhraseDemo/Original Instrument");
 const pitched = loadPreset("PhraseDemo/Instrument Phrase");
+const quarter = loadPreset("PhraseDemo/Instrument Quarter Step");
 
 song.beatsPerMinute = 100;
 song.masterGainDb = -6;
@@ -11,7 +12,8 @@ song.instrument = original;
 C4@5.34 6
 
 lead() 1;
-harmony();
+harmony(); 4;
+quarterStep();
 
 track lead() {
     track.instrument = pitched;
@@ -27,4 +29,10 @@ track harmony() {
     C5*60@2 2
     E4*60@1.5
     G4*60@1.5
+}
+
+// Same triggered note, tuned 50 cents higher.
+track quarterStep() {
+    track.instrument = quarter;
+    D4*76@2 2
 }
