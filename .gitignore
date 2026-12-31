@@ -4,3 +4,7 @@ dist/
 /public/_songwalker-relay/
 /.instrument-hook-tests/
 /public/_songwalker-visualizer/
+
+/note-engine/target/
+/public/_note-engine/
+/public/_phrase-engine/

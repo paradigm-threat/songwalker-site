@@ -1126,3 +1126,25 @@ html.songwalker-expanded .site-header h1 a { display: none; }
 .rack-preset-browser li { margin-block: .25rem; }
 .rack-preset-browser li button { max-inline-size: 100%; overflow-wrap: anywhere; }
 #song-rack-status:empty, .rack-preset-browser [role=status]:empty { margin: 0; }
+
+#note-detection-dialog {
+    width: min(52rem, calc(100vw - 2rem));
+    max-height: calc(100dvh - 2rem);
+    padding: 1rem;
+    color: #f4f0ff;
+    background: #201c2b;
+    border: 1px solid #a79dbf;
+    border-radius: .5rem;
+}
+#note-detection-dialog::backdrop { background: rgb(10 8 16 / 75%); }
+.note-detection-layout, #note-detection-source, #note-phrase-controls { display: grid; gap: .75rem; }
+.note-detection-layout h2, #note-phrase-title, #note-detection-status, #note-phrase-save-status { margin: 0; }
+.note-detection-row, #note-phrase-settings { display: flex; flex-wrap: wrap; gap: .55rem; align-items: end; }
+.note-detection-layout label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.note-detection-layout input[type="number"] { width: 6rem; }
+.note-detection-layout button, .note-detection-layout input, .note-detection-layout select, .note-detection-layout summary { min-height: 2rem; }
+.note-detection-layout :focus-visible { outline: 2px solid #d1beff; outline-offset: 2px; }
+#note-detection-waveform { width: 100%; height: auto; background: #15121d; border: 1px solid #847996; }
+#note-phrase-save-status:empty { display: none; }
+#note-detection-dialog [hidden] { display: none !important; }
+#note-phrase-keys button { touch-action: none; }

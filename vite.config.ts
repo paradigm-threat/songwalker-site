@@ -65,6 +65,7 @@ const exampleList = [
     ['first-groove', 'First Groove'],
     ['sleep-choir', 'Evening Choir'],
     ['talking-choir', 'Frère Jacques (Talking Choir)'],
+    ['phrase-sampler-harmony', 'Phrase Sampler Harmony'],
     ['synth-waves', 'Synth Waves'],
     ['slow-echo', 'Slow Echo'],
     ['synth-audition', 'Synth Audition Bank'],

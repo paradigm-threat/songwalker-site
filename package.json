@@ -11,6 +11,11 @@
     "indexnow": "node scripts/submit-indexnow.mjs",
     "build:webos": "node scripts/package-webos.mjs",
     "test:source": "node --test tests/source-edit.test.mjs tests/mastering.test.mjs",
+    "predev": "npm run build:note-engine",
+    "prebuild": "npm run build:note-engine",
+    "prebuild:site": "npm run build:note-engine",
+    "build:note-engine": "bash scripts/note-engine.sh",
+    "test:note-engine": "cargo test --locked --manifest-path note-engine/Cargo.toml",
     "test:browser": "node tests/stream-smoke.mjs",
     "build:source-panel": "vite build --config vite.source-panel.config.ts",
     "build:instrument-hooks": "bash scripts/instrument-hooks.sh build",
@@ -24,6 +29,6 @@
   "dependencies": {
     "fflate": "^0.8.2",
     "monaco-editor": "^0.55.1",
-    "songwalker-js": "gitlab:clevertree/songwalker-js#ae2662f0edcbe9cd46ee3ddf761c386daf3c34f4"
+    "songwalker-js": "gitlab:clevertree/songwalker-js#8f50880d369402029abf1b54e6801cc020e215a5"
   }
 }
