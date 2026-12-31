@@ -558,49 +558,58 @@ browserSuite: try {
                 example.slug + ' should pause between the source and pitched passages: ' + JSON.stringify(result));
         }
         const vocalBase = process.env.SONGWALKER_LIVE_URL || 'http://127.0.0.1:' + server.address().port;
-        await send('Page.navigate', { url: vocalBase + '/?example=silver-moon-vocal' });
-        await until(() => evalJs('document.querySelector("[data-example-ready]") !== null'), 'Silver Moon did not open');
-        await evalJs(`
-            const makeUrl = URL.createObjectURL;
-            URL.createObjectURL = function (blob) {
-                if (blob.type === 'audio/wav') window.vocalWav = blob;
-                return makeUrl.call(this, blob);
-            };
-            document.querySelector('#tab-player').click();
-            document.querySelector('.song-file-tools').open = true;
-            document.querySelector('#export-btn').click();
-        `);
-        await until(() => evalJs('window.vocalWav?.size > 10000'), 'Silver Moon did not export');
-        const vocal = await evalJs(`(async () => {
-            const context = new AudioContext({ sampleRate: 22050 });
-            try {
-                const output = await context.decodeAudioData(await window.vocalWav.arrayBuffer());
-                const raw = await context.decodeAudioData(await (await fetch('/songwalker-vocal/v1/take.wav')).arrayBuffer());
-                const channel = output.getChannelData(0);
-                const sections = [0, 5, 10, 15].map(at =>
-                    channel.slice(Math.round((at + 0.1) * output.sampleRate), Math.round((at + 3) * output.sampleRate)));
-                const peak = samples => samples.reduce((value, sample) => Math.max(value, Math.abs(sample)), 0);
-                const difference = (a, b) => peak(a.map((value, index) => value - b[index]));
-                const expected = raw.getChannelData(0).slice(.1 * raw.sampleRate, 3 * raw.sampleRate);
-                const cross = sections[0].reduce((value, sample, index) => value + sample * expected[index], 0);
-                const energy = samples => samples.reduce((value, sample) => value + sample * sample, 0);
-                return { peaks: sections.map(peak), dryMatch: cross / Math.sqrt(energy(sections[0]) * energy(expected)),
-                    naturalChange: difference(sections[0], sections[1]), hardChange: difference(sections[1], sections[2]),
-                    robotChange: difference(sections[2], sections[3]) };
-            } finally { await context.close(); }
-        })()`);
-        assert.ok(vocal.peaks.every(peak => peak > 0.015) && vocal.dryMatch > .92 && vocal.naturalChange > .025 &&
-            vocal.hardChange > .025 && vocal.robotChange > .025, 'Vocal A/B export did not preserve dry audio or distinguish treatments: ' + JSON.stringify(vocal));
-        if (process.env.SONGWALKER_VOCAL_EXPORT) {
-            const encoded = await evalJs(`new Promise((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = () => resolve(reader.result.split(',')[1]);
-                reader.onerror = reject;
-                reader.readAsDataURL(window.vocalWav);
-            })`);
-            await writeFile(process.env.SONGWALKER_VOCAL_EXPORT, Buffer.from(encoded, 'base64'));
+        for (const demo of [
+            { slug: 'silver-moon-vocal', take: '/songwalker-vocal/v1/take.wav', times: [0, 5, 10, 15],
+                start: .1, end: 3, exportKey: 'SONGWALKER_VOCAL_EXPORT' },
+            { slug: 'feel-the-rhythm-vocal', take: '/songwalker-human-vocal/v1/take.wav', times: [0, 2.5, 5],
+                start: .06, end: 1.75, exportKey: 'SONGWALKER_HUMAN_VOCAL_EXPORT' },
+        ]) {
+            await send('Page.navigate', { url: vocalBase + '/?example=' + demo.slug });
+            await until(() => evalJs('document.querySelector("[data-example-ready]") !== null'), demo.slug + ' did not open');
+            await evalJs(`
+                const makeUrl = URL.createObjectURL;
+                URL.createObjectURL = function (blob) {
+                    if (blob.type === 'audio/wav') window.vocalWav = blob;
+                    return makeUrl.call(this, blob);
+                };
+                document.querySelector('#tab-player').click();
+                document.querySelector('.song-file-tools').open = true;
+                document.querySelector('#export-btn').click();
+            `);
+            await until(() => evalJs('window.vocalWav?.size > 10000'), demo.slug + ' did not export');
+            const vocal = await evalJs(`(async () => {
+                const context = new AudioContext({ sampleRate: 22050 });
+                try {
+                    const demo = ${JSON.stringify(demo)};
+                    const output = await context.decodeAudioData(await window.vocalWav.arrayBuffer());
+                    const raw = await context.decodeAudioData(await (await fetch(demo.take)).arrayBuffer());
+                    const channel = output.getChannelData(0);
+                    const sections = demo.times.map(at =>
+                        channel.slice(Math.round((at + demo.start) * output.sampleRate), Math.round((at + demo.end) * output.sampleRate)));
+                    const peak = samples => samples.reduce((value, sample) => Math.max(value, Math.abs(sample)), 0);
+                    const difference = (a, b) => peak(a.map((value, index) => value - b[index]));
+                    const expected = raw.getChannelData(0).slice(Math.round(demo.start * raw.sampleRate), Math.round(demo.end * raw.sampleRate));
+                    const cross = sections[0].reduce((value, sample, index) => value + sample * expected[index], 0);
+                    const energy = samples => samples.reduce((value, sample) => value + sample * sample, 0);
+                    return { peaks: sections.map(peak), dryMatch: cross / Math.sqrt(energy(sections[0]) * energy(expected)),
+                        naturalChange: difference(sections[0], sections[1]), hardChange: difference(sections[1], sections[2]),
+                        ...(sections[3] && { robotChange: difference(sections[2], sections[3]) }) };
+                } finally { await context.close(); }
+            })()`);
+            assert.ok(vocal.peaks.every(peak => peak > 0.015) && vocal.dryMatch > .92 && vocal.naturalChange > .025 &&
+                vocal.hardChange > .025 && (vocal.robotChange === undefined || vocal.robotChange > .025), 'Vocal A/B export did not preserve dry audio or distinguish treatments: ' + JSON.stringify(vocal));
+            const exportPath = process.env[demo.exportKey];
+            if (exportPath) {
+                const encoded = await evalJs(`new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(reader.result.split(',')[1]);
+                    reader.onerror = reject;
+                    reader.readAsDataURL(window.vocalWav);
+                })`);
+                await writeFile(exportPath, Buffer.from(encoded, 'base64'));
+            }
+            console.log('PASS ' + demo.slug + ' dry and corrected WAV sections', JSON.stringify(vocal));
         }
-        console.log('PASS Silver Moon original, Natural, Hard Tune, and stepped vocal export', JSON.stringify(vocal));
         assert.deepEqual(pageErrors, []);
         console.log('PASS Phrase regressions, both original waveforms, and separate pitched and harmony playback');
         break browserSuite;

@@ -174,3 +174,7 @@ Both examples finish with a 50-cent offset to demonstrate quarter-step tuning.
 about 43 cents sharp. Hear the same take dry, with Natural correction, and with
 Hard Tune before the final stepped variation. The archive carries the dry sample
 and one verified analysis file shared by both corrected presets.
+
+**Feel the Rhythm (Human Vocal Tuning)** uses a dry, CC0 Producer Space one-shot.
+Hear the original at 0:00, Natural at 0:02.5, and Hard Tune at 0:05.
+[Recording and clearance](../src/examples/audio/README.md#human-vocal-tuning-comparison)
