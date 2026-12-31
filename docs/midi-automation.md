@@ -9,6 +9,8 @@ Use a browser with Web MIDI on the Mac. Choose **Connect MIDI** beside the recor
 - **Replace** advances through the selected positions in one Tracker column. Each chord replaces that position and retains its timing. Use **Make Unique** before MIDI edits that would change a shared phrase.
 - **Record** uses the existing transport, count-in and Sustain behavior. Use **Quantize** beside Record to switch between original note-start timing and the nearest sixteenth note for newly recorded MIDI or computer-key notes. To record mapped controls with a take, enable **Record automation with the take**.
 
+Use **MIDI octave** beside **Connect MIDI** and **MIDI Edit** to move incoming controller notes up or down by 12 semitones per step. The default **0** uses the register sent by your controller, including two-octave keyboards. Songwalker remembers the chosen offset. It applies to MIDI audition, MIDI Edit, Tracker input, and recorded MIDI notes. A held note keeps the pitch it started with until release. Note starts outside MIDI 0–127 are skipped. Computer keys, the preview button, and MIDI Learn bindings keep their original note assignments. See [pitch conventions and the piano roll plan](piano-roll.md).
+
 Use **MIDI Learn** to bind pressure or a control to a parameter. A mapped pad can control automation only or play its note as well. Volume, Expression, Pitch Bend, Cutoff and Resonance have standard bindings. For Pitch Bend, choose the semitone range before recording. Pitch Bend affects held oscillator and pitched sample voices. Cutoff and Resonance work on sounding built-in voices.
 
 ## Curves and note envelopes

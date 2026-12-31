@@ -11,7 +11,7 @@ export function enableRemoteNavigation() {
         ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
     };
     const controls = () => Array.from(document.querySelectorAll<HTMLElement>(
-        '.site-header a, main button:not(:disabled), main input:not(:disabled), main select:not(:disabled), main summary',
+        '.site-header a, .site-header button:not(:disabled), main button:not(:disabled), main input:not(:disabled), main select:not(:disabled), main summary',
     )).filter(element => element.getClientRects().length && getComputedStyle(element).visibility === 'visible');
     document.querySelector<HTMLElement>('#play-btn')?.focus({ preventScroll: true });
     document.addEventListener('keydown', event => {
@@ -30,7 +30,7 @@ export function enableRemoteNavigation() {
         if (!arrow || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         const workspaceTabs = '.workspace-navigation > [role="tablist"]';
         const bridge = event.key === 'ArrowUp' && active.id === 'play-btn'
-            ? document.getElementById('tab-editor')
+            ? document.querySelector<HTMLElement>(workspaceTabs + ' > [aria-selected="true"]')
             : event.key === 'ArrowDown' && active.closest(workspaceTabs)
                 ? document.getElementById('play-btn') : undefined;
         if (bridge) {

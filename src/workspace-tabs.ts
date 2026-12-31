@@ -1,4 +1,4 @@
-type WorkspacePreference = 'tab' | 'view' | 'visualizer-strip';
+type WorkspacePreference = 'tab' | 'view' | 'visualizer-dock' | 'meter-idle' | 'meter-view' | 'meter-slide' | 'meter-height' | 'meter-width' | 'piano-dock';
 
 function workspaceKey(preference: WorkspacePreference) {
     return `${import.meta.env.VITE_SONG_STORAGE_KEY}_workspace_${preference}`;
@@ -52,7 +52,21 @@ export function mountTabs(tablist: HTMLElement, prefix: string, changed?: (id: s
 }
 
 export function mountWorkspaceTabs() {
-    const activate = mountTabs(document.querySelector('#song-editor > .workspace-navigation > .workspace-tabs')!, 'tab-', id => {
+    const header = document.querySelector<HTMLElement>('.workspace-header')!;
+    const toolbar = header.querySelector<HTMLElement>('.toolbar')!;
+    const scroll = document.querySelector<HTMLElement>('.workspace-scroll')!;
+    const shortMobile = matchMedia('(width < 900px) and (max-height: 640px)');
+    function placeToolbar() {
+        const target = shortMobile.matches ? scroll : header;
+        if (toolbar.parentElement === target) return;
+        const focused = document.activeElement as HTMLElement | null;
+        if (target === header) header.append(toolbar);
+        else scroll.prepend(toolbar);
+        if (toolbar.contains(focused)) focused?.focus({ preventScroll: true });
+    }
+    placeToolbar();
+    shortMobile.addEventListener('change', placeToolbar);
+    const activate = mountTabs(document.querySelector('.workspace-navigation > .workspace-tabs')!, 'tab-', id => {
         saveWorkspacePreference('tab', id);
         document.querySelector<HTMLElement>('.editor-tools')!.hidden = id !== 'editor';
         document.dispatchEvent(new Event('workspacechange'));
@@ -61,7 +75,10 @@ export function mountWorkspaceTabs() {
         activate,
         restore() {
             const saved = readWorkspacePreference('tab');
-            if (saved) activate(saved);
+            const view = readWorkspacePreference('view');
+            if (view === 'instruments' || view === 'visualizer') saveWorkspacePreference('view', '');
+            if (view === 'instruments' && (!saved || saved === 'editor')) activate('instruments');
+            else if (saved) activate(saved);
         },
     };
 }

@@ -1,4 +1,5 @@
 import { defineConfig, type Plugin } from 'vite';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -27,6 +28,30 @@ if (typeof coreBindings.MidiVoice !== 'function') {
 if (typeof coreBindings.SongDocument.prototype.mastering_stream !== 'function') {
     throw Error('Build the Songwalker SDK with the mastering-enabled Core and set SONGWALKER_JS_DIST to its dist directory.');
 }
+
+if (typeof coreBindings.SongDocument.prototype.without_instrument_solo !== 'function' ||
+    typeof coreBindings.SongDocument.prototype.stream_with_tail !== 'function') {
+    throw Error('Build the Songwalker SDK with first-call audition support and set SONGWALKER_JS_DIST to its dist directory.');
+}
+
+await coreBindings.default({ module_or_path: readFileSync(resolve(sdkDirectory, 'wasm/songwalker_core_bg.wasm')) });
+const rackSdk = await import(/* @vite-ignore */ pathToFileURL(resolve(sdkDirectory, 'index.js')).href);
+if (typeof rackSdk.PresetLoader.prototype.loadLinkedPreset !== 'function') {
+    throw Error('Build with the linked-preset Songwalker SDK. Set SONGWALKER_JS_DIST to its dist directory.');
+}
+try {
+    const probe = new coreBindings.SongDocument('const pad = Muted(Oscillator());');
+    probe.free();
+} catch {
+    throw Error('Build the Songwalker SDK with the silent-binding Core and set SONGWALKER_JS_DIST to its dist directory.');
+}
+const auditionIndex = examples.assets.get('songwalker-audition/v1/index.json')![1];
+const auditionBank = {
+    alias: 'Audition',
+    index: './songwalker-audition/v1/index.json',
+    digest: createHash('sha256').update(auditionIndex).digest('hex'),
+    presets: JSON.parse(auditionIndex.toString()).entries as Array<{ name: string; tags: string[] }>,
+};
 
 const modern = await addModernEssentials(examples.assets,
     process.env.SONGWALKER_MODERN_CATALOG || process.env.SONGWALKER_EXAMPLE_CATALOG);
@@ -136,9 +161,13 @@ export default defineConfig(async ({ command }) => {
         define: {
             __SW_DEFAULT_EXAMPLE__: JSON.stringify(examples.source),
             __SW_SOUND_BANK__: JSON.stringify(modern),
+            __SW_AUDITION_BANK__: JSON.stringify(auditionBank),
             __SW_EXAMPLE_PATHS__: JSON.stringify(archivePaths),
             'import.meta.env.VITE_LIBRARY_URL': JSON.stringify(process.env.VITE_LIBRARY_URL ||
                 (isSnesology ? 'https://snesology-daa154.gitlab.io' : 'https://clevertree.github.io/songwalker-library')),
+            'import.meta.env.VITE_SNESOLOGY_CATALOG_URL': JSON.stringify(process.env.VITE_SNESOLOGY_CATALOG_URL ??
+                'https://snesology-daa154.gitlab.io/index.json'),
+            'import.meta.env.VITE_SONGWALKER_CATALOG_URL': JSON.stringify(process.env.VITE_SONGWALKER_CATALOG_URL ?? ''),
             'import.meta.env.VITE_SONG_STORAGE_KEY': JSON.stringify(isSnesology ? 'snesology_source' : 'songwalker_source'),
         },
         resolve: {

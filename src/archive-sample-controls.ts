@@ -2,6 +2,7 @@ import type { OpenSongArchive, SampleLibrary } from 'songwalker-js';
 import { addSampleInstrument, appendKitSample, changeSampleMappings, findKit, importSample, mappingError, noteName,
     projectInstruments, projectSample, sampleZones, type ImportedSample, type SampleArchiveChange, type SampleMapping } from './archive-samples';
 import { mountSampleMappingForm } from './sample-mapping-form';
+import type { PianoZone } from './piano-dock';
 
 type Context = { source: string; archive?: OpenSongArchive; libraries: SampleLibrary[]; references: string[]; instrument?: string; assignedTrack: boolean };
 type Hooks = {
@@ -15,6 +16,7 @@ type Hooks = {
     rekeyAliases: (reference: string, moves: ReadonlyMap<number, number>) => string;
     audioContext: () => AudioContext;
     showSamples: () => void;
+    keyboardChanged: () => void;
     instrumentDropTarget?: HTMLElement;
 };
 
@@ -58,6 +60,7 @@ export function mountArchiveSampleControls(root: HTMLElement, hooks: Hooks) {
     let samplerInputs = '';
     let canCopy = false;
     let kit: ReturnType<typeof findKit>;
+    let keyboardSampler: { archive?: OpenSongArchive; reference: string; zones: ReturnType<typeof sampleZones> } | undefined;
 
     const form = mountSampleMappingForm(staged, mapping => {
         if (!pending) return;
@@ -69,7 +72,8 @@ export function mountArchiveSampleControls(root: HTMLElement, hooks: Hooks) {
         const existing = draft.kind === 'append'
             ? sampleZones(draft.context.archive, draft.context.libraries, draft.context.instrument).map(zone => zone.mapping)
             : [];
-        return mappingError([...existing, ...draft.mappings]);
+        return mappingError([...existing, ...draft.mappings],
+            draft.kind === 'edit' ? draft.zones.map(zone => zone.velocity) : undefined);
     }
     function updateDraft() {
         const conflict = pending ? validation(pending) : '';
@@ -79,6 +83,7 @@ export function mountArchiveSampleControls(root: HTMLElement, hooks: Hooks) {
             const {low} = pending.mappings[0];
             message.textContent = `Add ${pending.sample.label} to ${kit?.preset.name ?? 'sampler'} at ${noteName(low)} (MIDI ${low})`;
         }
+        hooks.keyboardChanged();
     }
 
     function state() {
@@ -236,6 +241,7 @@ export function mountArchiveSampleControls(root: HTMLElement, hooks: Hooks) {
         if (!pending || pending.kind !== 'edit') return;
         pending.index = Number(zones.value);
         displayZone(pending);
+        updateDraft();
     };
     preview.onclick = () => {
         const current = hooks.current();
@@ -326,13 +332,52 @@ export function mountArchiveSampleControls(root: HTMLElement, hooks: Hooks) {
     stop.onclick = cancelPreview;
 
     return {
+        piano() {
+            const draft = pending;
+            const reference = draft?.kind === 'edit' ? draft.reference
+                : draft?.kind === 'append' ? draft.context.instrument : list.value;
+            const name = draft && draft.kind !== 'edit' ? draft.title : list.selectedOptions[0]?.text;
+            if (draft) {
+                const pianoZones: PianoZone[] = draft.mappings.map((mapping, index) => {
+                    const zone = draft.kind === 'edit' ? draft.zones[index] : undefined;
+                    return { ...mapping, label: zone?.label ?? (draft.kind === 'edit' ? name : draft.sample.label) ?? 'Sample',
+                        velocity: zone?.velocity, oneKey: zone?.oneKey ?? draft.kind === 'append' };
+                });
+                if (draft.kind === 'append') {
+                    pianoZones.push(...sampleZones(draft.context.archive, draft.context.libraries, reference)
+                        .map(zone => ({ ...zone.mapping, label: zone.label, velocity: zone.velocity, locked: true })));
+                }
+                const conflict = validation(draft);
+                return { reference, name, zones: pianoZones, selected: draft.index, move: !working,
+                    conflict, draft: () => build(draft, true) };
+            }
+            if (!reference || !previous) return;
+            if (keyboardSampler?.reference !== reference || keyboardSampler.archive !== previous.archive) {
+                keyboardSampler = { reference, archive: previous.archive, zones: sampleZones(previous.archive, previous.libraries, reference) };
+            }
+            return { reference, name, zones: keyboardSampler.zones.map(zone =>
+                ({ ...zone.mapping, label: zone.label, velocity: zone.velocity })), edit: !edit.disabled };
+        },
+        pianoEdit() { if (!edit.disabled) edit.click(); },
+        pianoRange(index: number, low: number, high: number) {
+            if (!pending || working || !pending.mappings[index]) return;
+            const mapping = pending.mappings[index];
+            if (!Number.isInteger(mapping.low) || !Number.isInteger(mapping.high) || mapping.low > mapping.high) return;
+            if (pending.index !== index) {
+                if (pending.kind !== 'edit') return;
+                pending.index = index;
+                zones.value = String(index);
+                displayZone(pending);
+            }
+            form.setRange(low, high);
+        },
         selectInstrument(reference: string) {
             state();
-            if ([...list.options].some(option => option.value === reference)) {
-                selectedReference = reference;
-                list.value = reference;
-                state();
-            }
+            if (![...list.options].some(option => option.value === reference)) return false;
+            selectedReference = reference;
+            list.value = reference;
+            state();
+            return true;
         },
         refresh: state,
         reset() { clearPending(); selectedReference = ''; previous = undefined; state(); },
