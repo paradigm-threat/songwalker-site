@@ -394,6 +394,38 @@ browserSuite: try {
             document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
             return !menu.open && document.activeElement === menu.querySelector('summary');
         })()`), true, 'Escape should close New Sampler and return focus to its summary');
+        await click('song-detect-notes');
+        await evalJs(`
+            const rate = 22050, frames = rate * 2;
+            const buffer = new Uint8Array(44 + frames * 2);
+            const wav = new DataView(buffer.buffer);
+            for (const [offset, text] of [[0,'RIFF'], [8,'WAVEfmt '], [36,'data']]) buffer.set(new TextEncoder().encode(text), offset);
+            for (const [offset, value] of [[4,buffer.length-8],[16,16],[24,rate],[28,rate*2],[40,frames*2]]) wav.setUint32(offset, value, true);
+            for (const [offset, value] of [[20,1],[22,1],[32,2],[34,16]]) wav.setUint16(offset, value, true);
+            let phase = 0;
+            for (let frame = 0; frame < frames; frame++) {
+                const t = frame / rate;
+                const pitch = 69 + 5 * Math.min(1, Math.max(0, (t - .45) / .26)) + 7 * Math.max(0, (t - 1.35));
+                phase += 2 * Math.PI * 440 * 2 ** ((pitch - 69) / 12) / rate;
+                wav.setInt16(44 + 2 * frame, Math.round(10000 * Math.sin(phase)), true);
+            }
+            const selector = document.querySelector('#note-detection-mode');
+            selector.value = 'instrument';
+            selector.dispatchEvent(new Event('change', { bubbles: true }));
+            const files = new DataTransfer();
+            files.items.add(new File([buffer], 'rising-bend.wav', { type: 'audio/wav' }));
+            const input = document.querySelector('#note-detection-file');
+            input.files = files.files;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+        `);
+        await until(() => evalJs('!document.querySelector("#note-detection-scan").disabled'), 'Instrument fixture did not load');
+        await click('note-detection-scan');
+        await until(() => evalJs('!document.querySelector("#note-phrase-save").disabled'), 'Instrument analysis did not complete');
+        assert.match(await evalJs('document.querySelector("#note-detection-results").textContent'), /MIDI 69.*MIDI 74.*slide in/);
+        assert.match(await evalJs('document.querySelector("#note-phrase-bend-review").textContent'), /Review bend/);
+        await click('note-phrase-save');
+        await until(() => evalJs('!document.querySelector("#note-detection-dialog").open'), 'Instrument Phrase sampler did not save');
+        assert.equal(await evalJs('document.querySelector("#save-btn").textContent'), 'Download .swa');
         await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?example=phrase-sampler-harmony' });
         await until(() => evalJs('document.querySelector("[data-example-ready]") !== null'), 'Phrase sampler example did not open');
         assert.ok(archiveRequests.some(path => /phrase-sampler-harmony.*[.]swa$/.test(path)), 'Example should load as an archive');
@@ -415,7 +447,7 @@ browserSuite: try {
                 const pcm = wav.getChannelData(0);
                 const audible = (start, stop) => pcm.slice(start * wav.sampleRate, stop * wav.sampleRate)
                     .some(sample => Math.abs(sample) > 0.005);
-                return wav.duration > 6 && audible(0, 0.5) && audible(4.75, 5.25) && audible(6, 6.5);
+                return wav.duration > 10 && audible(0, 1) && audible(8, 8.6) && audible(9, 10);
             } finally { await ctx.close(); }
         })()`), true, 'Example WAV must contain audible solo and overlapping harmony sections');
         assert.deepEqual(pageErrors, []);

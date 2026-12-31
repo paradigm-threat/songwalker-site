@@ -3,6 +3,7 @@ import type { DetectedNote } from './note-detection';
 const RATE = 22_050;
 type Phrase = {
     note_on(pitch: number, velocity: number): void;
+    set_source_time(seconds: number): void;
     note_off(pitch: number): void;
     slide_next(milliseconds: number): void;
     render(samples: Float32Array): void;
@@ -10,9 +11,9 @@ type Phrase = {
 };
 type Engine = {
     default: () => Promise<unknown>;
-    Phrase: { create: (samples: Float32Array, contour: Float32Array, config: Float32Array) => Phrase | undefined };
+    Phrase: { create_with_reference: (samples: Float32Array, contour: Float32Array, config: Float32Array) => Phrase | undefined };
 };
-type Job = { url: string; samples: Float32Array; contour: Float32Array; notes: DetectedNote[]; settings: Float32Array; overlapSlide: boolean };
+type Job = { url: string; samples: Float32Array; contour: Float32Array; notes: DetectedNote[]; settings: Float32Array; overlapSlide: boolean; followSourceClock: boolean };
 
 self.onmessage = async ({ data }: MessageEvent<Job>) => {
     let phrase: Phrase | undefined;
@@ -24,7 +25,7 @@ self.onmessage = async ({ data }: MessageEvent<Job>) => {
         }
         const wasm = await import(/* @vite-ignore */ data.url) as Engine;
         await wasm.default();
-        phrase = wasm.Phrase.create(data.samples, data.contour, data.settings);
+        phrase = wasm.Phrase.create_with_reference(data.samples, data.contour, data.settings);
         if (!phrase) throw Error('The source or instrument settings are invalid.');
         const end = Math.max(...data.notes.map(note => note.end));
         const output = new Float32Array(Math.ceil((end + data.settings[10] / 1000) * RATE));
@@ -39,6 +40,7 @@ self.onmessage = async ({ data }: MessageEvent<Job>) => {
             if (frame < event.frame) phrase.render(output.subarray(frame, event.frame));
             frame = event.frame;
             if (event.on) {
+                if (data.followSourceClock) phrase.set_source_time(frame / RATE * data.settings[8]);
                 const previous = [...active.values()].at(-1);
                 phrase.slide_next(data.overlapSlide && previous ? Math.max(0, previous.end - frame) / RATE * 1000 : data.settings[1]);
                 const same = active.get(event.note.pitch);

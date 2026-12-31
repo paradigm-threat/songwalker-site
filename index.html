@@ -1140,7 +1140,7 @@
             <div class="note-detection-row">
                 <label>Start (seconds) <input id="note-detection-start" type="number" step="any" value="0" min="0" required></label>
                 <label>End (seconds) <input id="note-detection-end" type="number" step="any" min="0" required></label>
-                <label>Detection <select id="note-detection-mode"><option value="solo">Single notes</option><option value="chords">Chords</option></select></label>
+                <label>Detection <select id="note-detection-mode"><option value="solo">Single notes</option><option value="instrument">Instrument bends</option><option value="chords">Chords</option></select></label>
                 <button type="button" id="note-detection-scan" disabled>Detect</button>
                 <button type="button" id="note-detection-cancel" disabled>Cancel processing</button>
             </div>
@@ -1151,7 +1151,7 @@
                 <button type="button" id="note-detection-original" disabled>Play original</button>
                 <button type="button" id="note-detection-audition" disabled>Play detected notes</button>
                 <button type="button" id="note-detection-stop" disabled>Stop preview</button>
-                <label><input id="note-detection-quantize" type="checkbox"> Quantize to sixteenth notes</label>
+                <label><input id="note-detection-quantize" type="checkbox"> Quantize single notes or chords to sixteenths</label>
                 <button type="button" id="note-detection-apply" disabled>Add notes after song</button>
                 <button type="button" id="note-detection-phrase" disabled>Configure Phrase mode</button>
             </div>
@@ -1168,6 +1168,7 @@
                 </div>
                 <button type="button" id="note-phrase-save" disabled>Add Phrase Sampler</button>
                 <p id="note-phrase-save-status" role="status"></p>
+                <ul id="note-phrase-bend-review" aria-label="Bends to review" hidden></ul>
                 <div class="note-detection-row" id="note-phrase-keys" role="group" aria-label="Phrase Instrument audition notes" hidden></div>
             </section>
             <button type="button" id="note-detection-close">Close</button>

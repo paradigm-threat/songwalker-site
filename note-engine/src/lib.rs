@@ -15,12 +15,16 @@ struct Note {
     end: f64,
     pitch: u8,
     strength: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bend_start: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 struct PitchFrame {
     at: f64,
     hz: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "referenceHz")]
+    reference_hz: Option<f32>,
 }
 
 #[cfg(feature = "transcription")]
@@ -28,6 +32,14 @@ struct PitchFrame {
 struct Analysis {
     notes: Vec<Note>,
     contour: Vec<PitchFrame>,
+    review: Vec<BendReview>,
+}
+
+#[cfg(feature = "transcription")]
+#[derive(Serialize)]
+struct BendReview {
+    start: f64,
+    end: f64,
 }
 
 fn check_audio(samples: &[f32]) -> Result<(), String> {
@@ -58,12 +70,14 @@ fn detect(samples: &[f32], chords: bool) -> Result<Analysis, String> {
                 end,
                 pitch: note.pitch,
                 strength: note.amplitude,
+                bend_start: None,
             })
         })
         .collect();
     Ok(Analysis {
         notes,
         contour: Vec::new(),
+        review: Vec::new(),
     })
 }
 
@@ -71,6 +85,13 @@ fn detect(samples: &[f32], chords: bool) -> Result<Analysis, String> {
 #[wasm_bindgen]
 pub fn detect_notes(samples: &[f32], chords: bool) -> Result<String, String> {
     serde_json::to_string(&detect(samples, chords)?).map_err(|err| err.to_string())
+}
+
+#[cfg(feature = "transcription")]
+#[wasm_bindgen]
+pub fn detect_instrument(samples: &[f32]) -> Result<String, String> {
+    check_audio(samples)?;
+    serde_json::to_string(&melody::detect_instrument(samples)).map_err(|error| error.to_string())
 }
 
 #[wasm_bindgen]
@@ -81,17 +102,27 @@ pub struct Phrase {
 #[wasm_bindgen]
 impl Phrase {
     pub fn create(samples: Vec<f32>, contour: Vec<f32>, settings: Vec<f32>) -> Option<Phrase> {
+        Self::from_frames(samples, contour, settings, 2)
+    }
+
+    pub fn create_with_reference(samples: Vec<f32>, contour: Vec<f32>, settings: Vec<f32>) -> Option<Phrase> {
+        Self::from_frames(samples, contour, settings, 3)
+    }
+
+    fn from_frames(samples: Vec<f32>, contour: Vec<f32>, settings: Vec<f32>, stride: usize) -> Option<Phrase> {
         check_audio(&samples).ok()?;
+        if contour.len() % stride != 0 { return None; }
         let [polyphony, slide_ms, restart, looping, correction, expression, tuning, unvoiced_gain, speed, attack_ms, release_ms, velocity_response] =
             settings.as_slice()
         else {
             return None;
         };
         let contour = contour
-            .chunks_exact(2)
+            .chunks_exact(stride)
             .map(|pair| PitchFrame {
                 at: f64::from(pair[0]),
                 hz: pair[1],
+                reference_hz: pair.get(2).copied().filter(|hz| *hz > 0.0),
             })
             .collect();
         let config = phrase::Config {
@@ -119,6 +150,10 @@ impl Phrase {
 
     pub fn slide_next(&mut self, milliseconds: f32) {
         self.engine.slide_next(milliseconds);
+    }
+
+    pub fn set_source_time(&mut self, seconds: f64) {
+        self.engine.set_source_time(seconds);
     }
 
     pub fn note_off(&mut self, pitch: u8) {

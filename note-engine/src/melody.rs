@@ -1,4 +1,4 @@
-use crate::{Analysis, Note, PitchFrame, RATE};
+use crate::{BendReview, Analysis, Note, PitchFrame, RATE};
 
 const HOP: usize = 220;
 const WINDOW: usize = 1024;
@@ -6,6 +6,7 @@ const HALF_RATE: f32 = RATE as f32 / 2.0;
 const MIN_LAG: usize = 5;
 const MAX_LAG: usize = 400;
 const MIN_FRAMES: usize = 5;
+const PLATEAU_FRAMES: usize = 7;
 
 fn pitch(window: &[f32]) -> Option<(f32, f32)> {
     let rms = (window.iter().map(|x| x * x).sum::<f32>() / window.len() as f32).sqrt();
@@ -46,6 +47,14 @@ fn pitch(window: &[f32]) -> Option<(f32, f32)> {
 }
 
 pub(crate) fn detect(samples: &[f32]) -> Analysis {
+    analyze(samples, false)
+}
+
+pub(crate) fn detect_instrument(samples: &[f32]) -> Analysis {
+    analyze(samples, true)
+}
+
+fn analyze(samples: &[f32], instrument: bool) -> Analysis {
     // Low-pass neighboring samples before decimating. Pad analysis windows at the clip edges.
     let mono: Vec<_> = samples
         .chunks_exact(2)
@@ -82,11 +91,15 @@ pub(crate) fn detect(samples: &[f32]) -> Analysis {
         contour.push(PitchFrame {
             at,
             hz: estimate.map_or(0.0, |value| value.0),
+            reference_hz: None,
         });
         frames.push(estimate.map(|(hz, strength)| {
             let midi = 69.0 + 12.0 * (hz / 440.0).log2();
             (midi.round().clamp(0.0, 127.0) as u8, strength)
         }));
+    }
+    if instrument {
+        return instrument_notes(contour, &frames, &attacks, samples.len() as f64 / RATE as f64);
     }
     // Suppress one-frame changes without bridging actual rests.
     for index in 1..frames.len().saturating_sub(1) {
@@ -121,11 +134,102 @@ pub(crate) fn detect(samples: &[f32]) -> Analysis {
                 end: (end as f64 * HOP as f64 / RATE as f64).min(duration),
                 pitch: key,
                 strength: strength / (end - start) as f32,
+                bend_start: None,
             });
         }
         start = end;
     }
-    Analysis { notes, contour }
+    Analysis { notes, contour, review: Vec::new() }
+}
+
+#[derive(Clone, Copy)]
+struct Plateau { start: usize, end: usize, key: u8 }
+
+fn stable_pitch(midi: &[f32]) -> Option<u8> {
+    let mean = midi.iter().sum::<f32>() / midi.len() as f32;
+    let span = midi.iter().copied().fold(f32::NEG_INFINITY, f32::max)
+        - midi.iter().copied().fold(f32::INFINITY, f32::min);
+    (span < 0.18 && (mean - mean.round()).abs() < 0.45)
+        .then(|| mean.round().clamp(0.0, 127.0) as u8)
+}
+
+fn instrument_notes(mut contour: Vec<PitchFrame>, frames: &[Option<(u8, f32)>], attacks: &[bool], duration: f64) -> Analysis {
+    let midi = contour.iter().map(|p| 69.0 + 12.0 * (p.hz / 440.0).log2()).collect::<Vec<_>>();
+    let frame_time = HOP as f64 / RATE as f64;
+    let time = |frame: usize| (frame as f64 * frame_time).min(duration);
+    let mut notes: Vec<Note> = Vec::new();
+    let mut review = Vec::new();
+    let mut start = 0;
+    while start < frames.len() {
+        if frames[start].is_none() { start += 1; continue; }
+        let mut end = start + 1;
+        while end < frames.len() && frames[end].is_some() && !attacks[end] { end += 1; }
+        let mut plateaus: Vec<Plateau> = Vec::new();
+        for index in start..end.saturating_sub(PLATEAU_FRAMES - 1) {
+            let Some(key) = stable_pitch(&midi[index..index + PLATEAU_FRAMES]) else { continue; };
+            if let Some(previous) = plateaus.last_mut().filter(|p| p.key == key && index <= p.end) {
+                previous.end = index + PLATEAU_FRAMES;
+            } else {
+                plateaus.push(Plateau { start: index, end: index + PLATEAU_FRAMES, key });
+            }
+        }
+        if end - start >= MIN_FRAMES {
+            let first = plateaus.first().map_or(frames[start].unwrap().0, |p| p.key);
+            let strength = frames[start..end].iter().flatten().map(|(_, volume)| volume).sum::<f32>() / (end - start) as f32;
+            let mut note = Note { start: time(start), end: time(end), pitch: first, strength, bend_start: None };
+            let unresolved = |from: usize, to: usize, key: u8, contour: &mut [PitchFrame], review: &mut Vec<BendReview>| {
+                if to > from && midi[from..to].iter().any(|pitch| (pitch - f32::from(key)).abs() > 0.9) {
+                    let reference = 440.0 * 2.0_f32.powf((f32::from(key) - 69.0) / 12.0);
+                    contour[from..to].iter_mut().for_each(|point| point.reference_hz = Some(reference));
+                    review.push(BendReview { start: time(from), end: time(to) });
+                }
+            };
+            if let Some(plateau) = plateaus.first() {
+                unresolved(start, plateau.start, first, &mut contour, &mut review);
+            } else {
+                unresolved(start, end, first, &mut contour, &mut review);
+            }
+            for pair in plateaus.windows(2) {
+                let [from, to] = [pair[0], pair[1]];
+                let gap = to.start.saturating_sub(from.end);
+                let direction = (f32::from(to.key) - f32::from(from.key)).signum();
+                let path = &midi[from.end.saturating_sub(1)..to.start.max(from.end.saturating_sub(1)) + 1];
+                let continuous = from.key != to.key && (3..=49).contains(&gap) &&
+                    path.windows(2).all(|p| {
+                        let step = (p[1] - p[0]) * direction;
+                        (-0.35..=1.05).contains(&step)
+                    });
+                if continuous {
+                    let outgoing_end = to.start;
+                    note.end = time(outgoing_end);
+                    notes.push(note);
+                    note = Note { start: time(from.end), end: time(end), pitch: to.key, strength, bend_start: Some(time(from.end)) };
+                    for frame in &mut contour[from.end..to.start] {
+                        frame.reference_hz = Some(frame.hz);
+                    }
+                } else if from.key != to.key && gap <= 2 {
+                    // A jump between adjacent stable pitches is a note change, even without an RMS attack.
+                    note.end = time(to.start);
+                    notes.push(note);
+                    note = Note { start: time(to.start), end: time(end), pitch: to.key, strength, bend_start: None };
+                } else {
+                    let review_end = to.start + usize::from(to.start < end);
+                    unresolved(from.end.min(to.start), review_end, note.pitch, &mut contour, &mut review);
+                    if note.pitch != to.key {
+                        note.end = time(to.start);
+                        notes.push(note);
+                        note = Note { start: time(to.start), end: time(end), pitch: to.key, strength, bend_start: None };
+                    }
+                }
+            }
+            if let Some(last) = plateaus.last() {
+                unresolved(last.end, end, note.pitch, &mut contour, &mut review);
+            }
+            if note.end > note.start { notes.push(note); }
+        }
+        start = end;
+    }
+    Analysis { notes, contour, review }
 }
 
 #[cfg(test)]
@@ -177,4 +281,47 @@ mod tests {
         );
         assert!((report.notes[1].start - 0.5).abs() <= 0.03);
     }
+    fn articulated_audio(seconds: f64, pitch: impl Fn(f64) -> f32) -> Vec<f32> {
+        let mut phase = 0.0;
+        (0..(seconds * RATE as f64) as usize).map(|frame| {
+            let midi = pitch(frame as f64 / RATE as f64);
+            phase += std::f32::consts::TAU * 440.0 * 2.0_f32.powf((midi - 69.0) / 12.0) / RATE as f32;
+            0.35 * phase.sin()
+        }).collect()
+    }
+
+    #[test]
+    fn directed_bends_become_one_overlapping_pair_in_each_direction() {
+        for (from, to) in [(69.0, 74.0), (74.0, 69.0)] {
+            let samples = articulated_audio(1.35, |time| from + (to - from) * ((time - 0.45) / 0.26).clamp(0.0, 1.0) as f32);
+            let report = detect_instrument(&samples);
+            assert_eq!(report.notes.iter().map(|note| note.pitch).collect::<Vec<_>>(), vec![from as u8, to as u8]);
+            let (first, landing) = (&report.notes[0], &report.notes[1]);
+            assert_eq!(landing.bend_start, Some(landing.start));
+            assert!((0.13..0.36).contains(&(first.end - landing.start)));
+            assert!(report.review.is_empty());
+            assert!(report.contour.iter().filter(|point| point.at > landing.start && point.at < first.end)
+                .all(|point| point.reference_hz == Some(point.hz)));
+        }
+    }
+
+    #[test]
+    fn unfinished_bend_keeps_contour_and_review() {
+        let samples = articulated_audio(1.05, |time| 69.0 + 6.0 * ((time - 0.4) / 0.75).max(0.0) as f32);
+        let report = detect_instrument(&samples);
+        assert_eq!(report.notes.len(), 1);
+        assert_eq!(report.notes[0].pitch, 69);
+        assert_eq!(report.review.len(), 1);
+        assert!(report.contour.iter().any(|point| point.hz > 500.0 && point.reference_hz == Some(440.0)));
+    }
+
+    #[test]
+    fn vibrato_does_not_create_a_bend_or_chromatic_note_steps() {
+        let samples = articulated_audio(1.1, |time| 69.0 + 0.55 * (time as f32 * 5.0 * std::f32::consts::TAU).sin());
+        let report = detect_instrument(&samples);
+        assert_eq!(report.notes.len(), 1);
+        assert_eq!(report.notes[0].pitch, 69);
+        assert!(report.review.is_empty());
+    }
+
 }

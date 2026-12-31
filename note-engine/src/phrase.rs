@@ -198,7 +198,8 @@ impl Engine {
             || contour.is_empty()
             || contour
                 .iter()
-                .any(|point| !point.at.is_finite() || !point.hz.is_finite() || point.hz < 0.0)
+                .any(|point| !point.at.is_finite() || !point.hz.is_finite() || point.hz < 0.0
+                    || point.reference_hz.is_some_and(|hz| !hz.is_finite() || hz <= 0.0))
             || contour.windows(2).any(|pair| pair[0].at >= pair[1].at)
         {
             return Err("Phrase settings or pitch data are invalid.".into());
@@ -208,6 +209,7 @@ impl Engine {
             .iter()
             .enumerate()
             .map(|(index, point)| {
+                if let Some(reference) = point.reference_hz { return reference; }
                 let neighborhood =
                     &contour[index.saturating_sub(5)..(index + 6).min(contour.len())];
                 let (sum, count) = neighborhood
@@ -308,6 +310,16 @@ impl Engine {
         self.voices.clear();
     }
 
+    pub(crate) fn set_source_time(&mut self, seconds: f64) {
+        let position = (seconds * RATE as f64).clamp(0.0, self.samples.len() as f64);
+        if !position.is_finite() || (self.position - position).abs() < 2.0 { return; }
+        self.position = position;
+        for voice in &mut self.voices {
+            voice.clock = 0;
+            voice.grains.iter_mut().for_each(|grain| grain.age = GRAIN);
+        }
+    }
+
     pub(crate) fn render(&mut self, output: &mut [f32]) {
         let slide = if self.config.slide_ms == 0.0 {
             1.0
@@ -389,7 +401,7 @@ mod tests {
             (0..RATE)
                 .map(|i| (i as f32 * 440.0 * std::f32::consts::TAU / RATE as f32).sin())
                 .collect(),
-            vec![PitchFrame { at: 0.0, hz: 440.0 }],
+            vec![PitchFrame { at: 0.0, hz: 440.0, reference_hz: None }],
             Config {
                 polyphony,
                 slide_ms: 25.0,

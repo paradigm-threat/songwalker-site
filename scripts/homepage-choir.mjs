@@ -357,45 +357,42 @@ function auditionBank() {
 
 function phraseExampleAssets() {
     const sampleRate = 22_050;
-    const seconds = 8;
-    const wav = pcmWave(seconds * sampleRate, frame => {
-        const time = frame / sampleRate;
-        const vowel = 0.5 - 0.5 * Math.cos(Math.PI * time);
-        const phase = 2 * Math.PI * 220 * time;
-        const envelope = Math.min(1, time * 20, (seconds - time) * 12);
-        return envelope * (0.32 * Math.sin(phase) + (0.10 + 0.14 * vowel) * Math.sin(phase * 2)
-            + (0.18 - 0.10 * vowel) * Math.sin(phase * 3) + 0.08 * vowel * Math.sin(phase * 5));
-    }, sampleRate);
-    const preset = (name, polyphony) => json({
+    const wav = readFileSync(new URL('../src/examples/audio/LJ001-0009.wav', import.meta.url));
+    const contour = JSON.parse(readFileSync(new URL('../src/examples/audio/LJ001-0009.pitch.json', import.meta.url), 'utf8'));
+    const preset = (name, polyphony, correction) => json({
         format: 'songwalker-preset', version: 1, name, category: 'sampler', tags: ['phrase'],
+        metadata: { license: 'Public domain (US)', source: 'LJ001-0009, LJSpeech 1.1, Linda Johnson (LibriVox), https://keithito.com/LJ-Speech-Dataset/' },
         node: { type: 'sampler', config: {
             playbackMode: 'phrase', oneShot: false,
-            phrase: { version: 1, contour: [{ at: 0, hz: 220 }], config: {
-                polyphony, slideMs: 25, restartOnNote: false, loopSource: false, correction: 1,
+            phrase: { version: 1, contour, config: {
+                polyphony, slideMs: 25, restartOnNote: false, loopSource: false, correction,
                 expression: 1, tuning: 440, unvoicedGain: 1, speed: 1, attackMs: 5, releaseMs: 12,
                 velocityResponse: 0.6, overlapSlide: false,
             } },
             zones: [{ pitch: { rootNote: 57, fineTuneCents: 0 }, sampleRate,
-                audio: { type: 'external', path: 'vowels.wav', codec: 'wav', sha256: digest(wav) } }],
+                audio: { type: 'external', path: 'speech.wav', codec: 'wav', sha256: digest(wav) } }],
         } },
     });
-    const lead = preset('Vowel Lead', 1);
-    const harmony = preset('Vowel Harmony', 3);
+    const speech = preset('Original Speech', 1, 0);
+    const lead = preset('Speech Lead', 1, 0.75);
+    const harmony = preset('Speech Harmony', 3, 0.75);
     const index = json({
         format: 'songwalker-index', version: 1, name: 'Phrase Sampler Demo',
         entries: [
-            { type: 'preset', name: 'Vowel Lead', path: 'lead.json', category: 'sampler', tags: [] },
-            { type: 'preset', name: 'Vowel Harmony', path: 'harmony.json', category: 'sampler', tags: [] },
+            { type: 'preset', name: 'Original Speech', path: 'speech.json', category: 'sampler', tags: [] },
+            { type: 'preset', name: 'Speech Lead', path: 'lead.json', category: 'sampler', tags: [] },
+            { type: 'preset', name: 'Speech Harmony', path: 'harmony.json', category: 'sampler', tags: [] },
         ],
-        integrity: { 'lead.json': digest(lead), 'harmony.json': digest(harmony), 'vowels.wav': digest(wav) },
+        integrity: { 'speech.json': digest(speech), 'lead.json': digest(lead), 'harmony.json': digest(harmony), 'speech.wav': digest(wav) },
     });
     const source = readFileSync(new URL('../src/examples/phrase-sampler-harmony.sw', import.meta.url), 'utf8')
         .replace('@PHRASE_INDEX_SHA256@', digest(index));
     return new Map([
         ['songwalker-phrase/v1/index.json', ['application/json', index]],
+        ['songwalker-phrase/v1/speech.json', ['application/json', speech]],
         ['songwalker-phrase/v1/lead.json', ['application/json', lead]],
         ['songwalker-phrase/v1/harmony.json', ['application/json', harmony]],
-        ['songwalker-phrase/v1/vowels.wav', ['audio/wav', wav]],
+        ['songwalker-phrase/v1/speech.wav', ['audio/wav', wav]],
         ['songs/phrase-sampler-harmony.sw', ['text/plain; charset=utf-8', Buffer.from(source)]],
     ]);
 }

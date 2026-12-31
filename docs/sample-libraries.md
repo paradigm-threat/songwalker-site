@@ -125,3 +125,21 @@ Phrase starts with one voice and a 25 ms pitch slide. Releasing the last note pa
 Each authored track call gets its own playback state. A child call inherits the parent sampler's position when both use the same binding. Root notes keep playing across the call boundary, and the child plays when it receives its own notes. Repeated or parallel calls can advance independently. They share the source audio and analysis data.
 
 Phrase requires the matching SDK and an authored Songwalker source. The existing compiled score package omits track-call placement metadata. Use the source archive for editable playback and export WAV when a receiver needs portable audio.
+
+### Instrument bends
+
+Use **Detect Notes → Instrument bends** for an isolated recording that plays
+one note at a time. A measured slide between stable notes becomes two overlapping
+notes in a mono Phrase sampler. The overlap is the duration of the glide. The
+sampler follows the recording's source position at arrangement note starts, so
+rests won't shift the recording against the notes. Keyboard and MIDI audition
+retain the usual pause-and-resume behavior.
+
+A bend without a stable destination preserves the recorded pitch contour. Its
+time range appears in **Bends to review**, with a button that plays that part of
+the original. These ranges are also saved with the sampler. Instrument imports
+retain source timing. Single-note and chord detection still offer quantization.
+
+The Phrase Sampler Harmony example opens with Linda Johnson's public-domain
+spoken passage on printing, followed by independently timed calls and a harmony.
+[Recording and transcript](../src/examples/audio/README.md)

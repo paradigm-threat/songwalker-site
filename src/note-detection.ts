@@ -5,13 +5,13 @@ const MAX_SECONDS = 30;
 const MAX_FILE_BYTES = 64 * 1024 * 1024;
 const CONFIG_KEY = 'songwalker.phrase.settings.v1';
 
-export type DetectedNote = { start: number; end: number; pitch: number; strength: number };
-type Analysis = { notes: DetectedNote[]; contour: { at: number; hz: number }[] };
+export type DetectedNote = { start: number; end: number; pitch: number; strength: number; bend_start?: number };
+type Analysis = { notes: DetectedNote[]; contour: PhrasePlayback['contour']; review: NonNullable<PhraseSettings['reviewBends']> };
 type Host = {
     append: (notes: readonly DetectedNote[], quantize: boolean) => boolean;
     selectedNotes: () => readonly DetectedNote[];
     embed: (samples: Float32Array, rate: number) => Promise<void>;
-    save: (samples: Float32Array, rate: number, phrase: PhrasePlayback, pitch: number) => Promise<void>;
+    save: (samples: Float32Array, rate: number, phrase: PhrasePlayback, pitch: number, notes?: readonly DetectedNote[]) => Promise<void>;
     recording: () => boolean;
 };
 
@@ -45,7 +45,7 @@ function engineAsset(name: string) {
     return new URL(import.meta.env.BASE_URL + name, document.baseURI).href;
 }
 
-function detect(samples: Float32Array, chords: boolean, signal: AbortSignal): Promise<Analysis> {
+function detect(samples: Float32Array, mode: string, signal: AbortSignal): Promise<Analysis> {
     return new Promise((resolve, reject) => {
         signal.throwIfAborted();
         const worker = new Worker(new URL('./note-detection.worker.ts', import.meta.url), { type: 'module' });
@@ -62,7 +62,7 @@ function detect(samples: Float32Array, chords: boolean, signal: AbortSignal): Pr
             if (data.result) resolve(data.result);
             else reject(Error(data.error || 'Note detection failed.'));
         };
-        worker.postMessage({ engineUrl: engineAsset('_note-engine/songwalker_note_engine.js'), samples, chords }, [samples.buffer]);
+        worker.postMessage({ engineUrl: engineAsset('_note-engine/songwalker_note_engine.js'), samples, mode }, [samples.buffer]);
     });
 }
 
@@ -147,11 +147,14 @@ export function mountNoteDetection(host: Host) {
     const sourcePanel = get('note-detection-source');
     const previewControls = get('note-phrase-preview-controls');
     const saveStatus = get('note-phrase-save-status');
+    const bendReview = get('note-phrase-bend-review');
     let job: AbortController | undefined;
     let audio: AudioContext | undefined;
     let decoded: AudioBuffer | undefined;
     let passage: Float32Array | undefined;
     let analysis: Analysis | undefined;
+    let instrumentAnalysis = false;
+    let savedSettings: PhraseSettings | undefined;
     let preview: GainNode | undefined;
     let player: AudioWorkletNode | undefined;
     let phrasePreparation = 0;
@@ -178,12 +181,43 @@ export function mountNoteDetection(host: Host) {
         reset.disabled = true;
     }
 
+    function showReview(spans: Analysis['review'] = [], canListen = false) {
+        bendReview.hidden = spans.length === 0;
+        bendReview.replaceChildren(...spans.map(({ start, end }) => {
+            const item = document.createElement('li');
+            const label = `Review bend from ${start.toFixed(2)} to ${end.toFixed(2)} seconds`;
+            if (!canListen) item.textContent = label;
+            else {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = label;
+                button.onclick = () => {
+                    const source = passage?.slice(Math.floor(start * RATE), Math.ceil(end * RATE));
+                    if (!source?.length) return;
+                    void listen((ctx, bus) => {
+                        const buffer = ctx.createBuffer(1, source.length, RATE);
+                        buffer.getChannelData(0).set(source);
+                        const audio = ctx.createBufferSource();
+                        audio.buffer = buffer;
+                        audio.connect(bus);
+                        audio.start();
+                        audio.onended = () => { if (preview === bus) stopPreview(); };
+                    });
+                };
+                item.append(button);
+            }
+            return item;
+        }));
+    }
+
     function state() {
         scan.disabled = !decoded || Boolean(job);
         cancel.disabled = !job && !renderJob;
         original.disabled = !passage;
         detected.disabled = !analysis?.notes.length;
         apply.disabled = !analysis?.notes.length;
+        quantize.disabled = instrumentAnalysis;
+        apply.textContent = instrumentAnalysis ? 'Open Phrase settings' : 'Add notes after song';
         phrase.disabled = pendingPhrase || !analysis?.contour.some(point => point.hz > 0);
         save.disabled = saving || (!updateSaved && phrase.disabled) || host.recording();
     }
@@ -196,6 +230,8 @@ export function mountNoteDetection(host: Host) {
         disconnectPhrase();
         stopPreview();
         analysis = undefined;
+        instrumentAnalysis = false;
+        showReview();
         passage = undefined;
         listing.replaceChildren();
         phrasePanel.hidden = true;
@@ -230,6 +266,8 @@ export function mountNoteDetection(host: Host) {
         if (host.recording() || dialog.open || saving) return;
         returnFocus = trigger;
         updateSaved = onSave;
+        savedSettings = existing;
+        showReview(existing.reviewBends);
         previousValues = config.map(field => field.type === 'checkbox' ? field.checked : field.valueAsNumber);
         config.forEach((field, index) => {
             const value = existing[settingKeys[index]];
@@ -255,6 +293,7 @@ export function mountNoteDetection(host: Host) {
         });
         previousValues = undefined;
         updateSaved = undefined;
+        savedSettings = undefined;
         sourcePanel.hidden = previewControls.hidden = false;
         get('note-detection-title').textContent = 'Detect Notes';
         save.textContent = 'Add Phrase Sampler';
@@ -329,20 +368,32 @@ export function mountNoteDetection(host: Host) {
         state();
         cancel.focus();
         try {
-            const result = await detect(passage.slice(), mode.value === 'chords', controller.signal);
+            const selectedMode = mode.value;
+            const result = await detect(passage.slice(), selectedMode, controller.signal);
             if (job !== controller || !dialog.open) return;
+            instrumentAnalysis = selectedMode === 'instrument';
             analysis = { ...result, notes: result.notes.slice(0, 2048) };
             waveform(canvas, passage, analysis.notes);
-            if (openPhraseOnDetection && analysis.contour.some(frame => frame.hz > 0)) phrasePanel.hidden = false;
+            if (instrumentAnalysis) {
+                config[0].value = '1';
+                config[2].checked = false;
+                config[3].checked = false;
+                config[4].value = '1';
+                config[5].value = '1';
+                config[12].checked = true;
+                showReview(analysis.review, true);
+            }
+            if ((openPhraseOnDetection || instrumentAnalysis) && analysis.contour.some(frame => frame.hz > 0)) phrasePanel.hidden = false;
             const rows = analysis.notes.slice(0, 30).map(note => {
                 const row = document.createElement('li');
-                row.textContent = `MIDI ${note.pitch}, ${note.start.toFixed(2)} to ${note.end.toFixed(2)} seconds`;
+                row.textContent = `MIDI ${note.pitch}, ${note.start.toFixed(2)} to ${note.end.toFixed(2)} seconds${note.bend_start === undefined ? '' : ', slide in'}`;
                 return row;
             });
             listing.replaceChildren(...rows);
             status.textContent = analysis.notes.length
                 ? `${analysis.notes.length} notes detected.${analysis.notes.length > rows.length ? ' Showing the first 30 below.' : ''}`
                 : 'No notes detected. Try a clearer or longer passage.';
+            if (analysis.review.length) status.textContent += ` ${analysis.review.length} bend passages to review.`;
         } catch (error) {
             if (job === controller) status.textContent = error instanceof Error ? error.message : String(error);
         } finally {
@@ -413,6 +464,11 @@ export function mountNoteDetection(host: Host) {
     stopAudio.onclick = stopPreview;
     apply.onclick = () => {
         if (!analysis?.notes.length || host.recording()) return;
+        if (instrumentAnalysis) {
+            phrasePanel.hidden = false;
+            save.focus();
+            return;
+        }
         if (host.append(analysis.notes, quantize.checked)) {
             closeDialog();
         } else status.textContent = 'Could not add notes. Check the song source and try again.';
@@ -431,7 +487,7 @@ export function mountNoteDetection(host: Host) {
         const values = phraseSettings();
         if (!values) return;
         const source = passage;
-        const contour = Float32Array.from(analysis.contour.flatMap(({ at, hz }) => [at, hz]));
+        const contour = Float32Array.from(analysis.contour.flatMap(({ at, hz, referenceHz }) => [at, hz, referenceHz ?? 0]));
         stopPreview();
         disconnectPhrase();
         const generation = phrasePreparation;
@@ -498,7 +554,11 @@ export function mountNoteDetection(host: Host) {
             renderJob.terminate();
             renderJob = undefined;
         }
-        const notes = get<HTMLSelectElement>('note-phrase-sequence').value === 'arrangement' ? host.selectedNotes() : analysis.notes;
+        const useArrangement = get<HTMLSelectElement>('note-phrase-sequence').value === 'arrangement';
+        const followSourceClock = instrumentAnalysis && !useArrangement;
+        const notes = useArrangement ? host.selectedNotes() : analysis.notes.map(note => ({
+            ...note, start: note.start / values[8], end: note.end / values[8],
+        }));
         if (!notes.length) {
             status.textContent = 'Select an arrangement clip with notes, or use the detected melody.';
             return;
@@ -548,10 +608,10 @@ export function mountNoteDetection(host: Host) {
             void context().resume().catch(() => {});
         }
         const samples = passage.slice();
-        const contour = Float32Array.from(analysis.contour.flatMap(({ at, hz }) => [at, hz]));
+        const contour = Float32Array.from(analysis.contour.flatMap(({ at, hz, referenceHz }) => [at, hz, referenceHz ?? 0]));
         worker.postMessage({
             url: engineAsset('_phrase-engine/songwalker_phrase_engine.js'), samples, contour, notes,
-            settings: Float32Array.from(values.slice(0, -1)), overlapSlide: Boolean(values.at(-1)),
+            settings: Float32Array.from(values.slice(0, -1)), overlapSlide: Boolean(values.at(-1)), followSourceClock,
         }, [samples.buffer, contour.buffer]);
     }
 
@@ -565,6 +625,8 @@ export function mountNoteDetection(host: Host) {
             polyphony, slideMs, restartOnNote: Boolean(restart), loopSource: Boolean(loop), correction,
             expression, tuning, unvoicedGain, speed, attackMs, releaseMs, velocityResponse,
             overlapSlide: Boolean(overlapSlide),
+            ...(savedSettings?.followSourceClock || instrumentAnalysis ? { followSourceClock: true } : {}),
+            ...(savedSettings?.reviewBends || analysis?.review.length ? { reviewBends: savedSettings?.reviewBends ?? analysis?.review } : {}),
         };
         const first = analysis?.contour.find(point => point.hz > 0);
         if (!updateSaved && (!first || !passage || !analysis)) return;
@@ -575,7 +637,8 @@ export function mountNoteDetection(host: Host) {
             if (updateSaved) await updateSaved(settings);
             else if (first && passage && analysis) {
                 const pitch = Math.min(127, Math.max(0, Math.round(69 + 12 * Math.log2(first.hz / tuning))));
-                await host.save(passage, RATE, { version: 1, contour: analysis.contour, config: settings }, pitch);
+                await host.save(passage, RATE, { version: 1, contour: analysis.contour, config: settings }, pitch,
+                    instrumentAnalysis ? analysis.notes : undefined);
             }
             closeDialog();
         } catch (error) {

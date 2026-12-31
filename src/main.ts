@@ -1349,7 +1349,7 @@ async function main() {
                 staged.free();
             }
         },
-        async save(samples, rate, phrase, pitch) {
+        async save(samples, rate, phrase, pitch, notes) {
             const version = editVersion();
             const archive = openedArchive;
             const snapshot = workspace.playbackSnapshot();
@@ -1366,8 +1366,20 @@ async function main() {
             let index = 1;
             while (names.has('phraseSampler' + index)) index++;
             const track = insertPhrase(change.source, snapshot.song, 'phraseSampler' + index);
+            const lines: string[] = [];
+            if (notes?.length) {
+                const timeToBeat = sourceTempo() / (60 * phrase.config.speed);
+                let previous = 0;
+                for (const note of notes) {
+                    if (note.start > previous) lines.push(beatText((note.start - previous) * timeToBeat));
+                    lines.push(pitchName(note.pitch) + '@' + beatText((note.end - note.start) * timeToBeat));
+                    previous = note.start;
+                }
+            } else {
+                lines.push(pitchName(pitch) + '@' + beatText(beats));
+            }
             track.text = track.text.replace('Oscillator();', 'loadPreset(' + JSON.stringify(change.reference) + ');\n    '
-                + pitchName(pitch) + '@' + beatText(beats));
+                + lines.join('\n    '));
             const next = applyEdits(change.source, [track]);
             const staged = openSongArchive(change.bytes);
             try {
