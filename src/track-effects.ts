@@ -83,8 +83,14 @@ export function mountTrackEffects(host: Host) {
         const route = current.note?.state?.effect_route;
         const stages = route === undefined ? undefined : current.song.score.events.find(({ kind }) =>
             kind.EffectRoute?.id === route)?.kind.EffectRoute?.effects;
+        const labels = stages?.map(effect => {
+            if (effect.Sidechain) return 'Compressor keyed by ' + effect.Sidechain.bus;
+            if (effect.Compressor) return 'Compressor';
+            return effect.Delay ? 'Delay' : 'Reverb';
+        });
+        const send = current.note?.state?.send;
         playing.textContent = current.note
-            ? 'Selected note · ' + (stages?.map(effect => effect.Compressor ? 'Compressor' : effect.Delay ? 'Delay' : 'Reverb').join(' → ') || 'Dry')
+            ? 'Selected note · ' + (labels?.join(' → ') || 'Dry') + (send ? ' · Sends to ' + send : '')
             : '';
 
         if (previousSource === current.source && previousTrack === current.track.name) return;

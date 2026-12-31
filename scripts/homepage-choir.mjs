@@ -271,11 +271,81 @@ function auditionBank() {
             envelope: { attack: 0.025, decay: 0.52, sustain: 0.51, release: 1.15 } },
         0.16, { attack: 0.012, decay: 0.07, sustain: 0.6, release: 0.21 });
     composite('Soft Choir Hybrid', 'choir.json', 'vowel.wav',
-        { mixer: 0.105, partials: [1, 0.39, 0.15, 0.04], brightness: 0.75, lowpass: 1350,
+        { mixer: 0.105, partials: [1, 0.39, 0.15, 0.04], brightness: 0.75, lowpass: 1350, mod_wheel_cutoff: 34,
             tremolo_rate: 0.085, tremolo_depth: 0.06, filter_motion: 0.31,
             envelope: { attack: 1.35, decay: 2.2, sustain: 0.8, release: 3.1 } },
         0.16, { attack: 1.8, decay: 2.0, sustain: 0.71, release: 3.55 },
         { start: 4400, end: 26400 });
+
+    function oscillator(name, path, tags, config, auditionEffects) {
+        add(path, 'application/json', json({
+            format: 'songwalker-preset', version: 1, name, category: 'synth', tags,
+            metadata: { license: 'MIT', source: 'Original Songwalker audition bank' },
+            node: { type: 'oscillator', config },
+            ...(auditionEffects && { auditionEffects }),
+        }));
+        entries.push({ type: 'preset', name, path, category: 'synth', tags });
+    }
+
+    oscillator('Warm Pad', 'warm-pad.json', ['audition', 'pad', 'additive'], {
+        waveform: 'additive', partials: [1, 0.35, 0.16, 0.08, 0.035], brightness: 0.7,
+        mixer: 0.13, lowpass: 1200, mod_wheel_cutoff: 36, tremolo_rate: 0.063, tremolo_depth: 0.07, filter_motion: 0.7,
+        envelope: { attack: 1.5, decay: 3, sustain: 0.78, release: 3 },
+    });
+    oscillator('Resonant Keys', 'resonant-keys.json', ['audition', 'keys', 'saw'], {
+        waveform: 'sawtooth', mixer: 0.073, cutoff: 81, resonance: 36, mod_wheel_cutoff: 37,
+        envelope: { attack: 0.025, decay: 0.45, sustain: 0.54, release: 1 },
+        cutoff_envelope: { attack: 0.08, decay: 0.65, sustain: 0.28, release: 0.72, depth: 0.39 },
+    });
+    oscillator('Bright Sweep', 'bright-sweep.json', ['audition', 'keys', 'saw'], {
+        waveform: 'sawtooth', mixer: 0.24, highpass: 90, cutoff: 108, resonance: 78, mod_wheel_cutoff: 19,
+        envelope: { attack: 0.012, decay: 0.28, sustain: 0.7, release: 0.25 },
+        cutoff_envelope: { attack: 0.32, decay: 0.55, sustain: 0.55, release: 0.3, depth: 0.57 },
+    });
+    oscillator('Hollow Reed', 'hollow-reed.json', ['audition', 'keys', 'square'], {
+        waveform: 'square', mixer: 0.12, highpass: 115, cutoff: 98, resonance: 42, mod_wheel_cutoff: 29,
+        envelope: { attack: 0.06, decay: 0.42, sustain: 0.59, release: 0.45 },
+        cutoff_envelope: { attack: 0.48, decay: 0.7, sustain: 0.4, release: 0.45, depth: 0.46 },
+    });
+    oscillator('Retro Saw Blade', 'retro-saw-blade.json', ['audition', 'lead', 'saw', 'retro', 'midi'], {
+        waveform: 'sawtooth', mixer: 0.65, highpass: 95, cutoff: 76, resonance: 88,
+        envelope: { attack: 0.009, decay: 0.19, sustain: 0.78, release: 0.16 },
+        cutoff_envelope: { attack: 0.075, decay: 0.22, sustain: 0.4, release: 0.18, depth: 0.23 },
+        glide: 0.18, mod_wheel_cutoff: 51,
+    }, [
+        { Delay: { seconds: 0.28, feedback: 0.34, mix: 0.23 } },
+        { Reverb: { room_size: 0.37, damping: 0.63, mix: 0.045 } },
+    ]);
+
+    oscillator('Voltage Kick', 'voltage-kick.json', ['audition', 'drum', 'kick', 'retro'], {
+        waveform: 'sine', mixer: 0.88, highpass: 24, lowpass: 3600, mod_wheel_cutoff: 24,
+        envelope: { attack: 0.0018, decay: 0.235, sustain: 0, release: 0.045 },
+        pitch_envelope: { attack: 0, decay: 0.081, sustain: 0, release: 0.035, depth: 3000 },
+    });
+    oscillator('Sub Dive', 'sub-dive.json', ['audition', 'bass', 'sub', 'drop', 'retro'], {
+        waveform: 'additive', partials: [1, 0.26, 0.10, 0.035], brightness: 0.76,
+        mixer: 0.80, highpass: 25, lowpass: 1100, mod_wheel_cutoff: 31,
+        envelope: { attack: 0.018, decay: 0.68, sustain: 0.56, release: 0.21 },
+        pitch_envelope: { attack: 0, decay: 0.56, sustain: 0, release: 0.09, depth: 1800 },
+    });
+    oscillator('Octave Pulse Bass', 'octave-pulse-bass.json', ['audition', 'bass', 'square', 'retro'], {
+        waveform: 'square', mixer: 0.49, highpass: 33, cutoff: 56, resonance: 50,
+        envelope: { attack: 0.004, decay: 0.145, sustain: 0.42, release: 0.075 },
+        cutoff_envelope: { attack: 0.005, decay: 0.114, sustain: 0.12, release: 0.075, depth: 0.89 },
+        mod_wheel_cutoff: 26,
+    });
+
+    oscillator('Detuned Subline', 'detuned-subline.json', ['audition', 'sub', 'bass', 'lead', 'retro', 'midi'], {
+        waveform: 'additive',
+        partials: [1, 0.68, 0.38, 0.26, 0.19, 0.15, 0.11, 0.08, 0.06, 0.045, 0.034, 0.024],
+        brightness: 0.93, mixer: 0.84, highpass: 29, cutoff: 14, resonance: 32,
+        envelope: { attack: 0.012, decay: 0.21, sustain: 0.78, release: 0.18 },
+        cutoff_envelope: { attack: 0.038, decay: 0.30, sustain: 0.24, release: 0.14, depth: 0.36 },
+        unison_detune: 17, glide: 0.125, mod_wheel_cutoff: 79,
+    }, [
+        { Delay: { seconds: 0.30, feedback: 0.31, mix: 0.19 } },
+        { Reverb: { room_size: 0.42, damping: 0.68, mix: 0.04 } },
+    ]);
 
     const index = json({ format: 'songwalker-index', version: 1, name: 'Synth Audition', entries, integrity });
     assets.set(directory + '/index.json', ['application/json', index]);

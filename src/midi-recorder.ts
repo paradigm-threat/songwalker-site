@@ -19,7 +19,7 @@ type Host = {
     endTake: (keep: boolean) => number | undefined;
     auditionVisible: () => boolean;
     auditionNote: (pitch: number, velocity: number, on: boolean) => void;
-    auditionControl: (parameter: Parameter, value: number) => void;
+    auditionControl: (parameter: Parameter | "modWheel", value: number) => void;
     clearAudition: () => void;
     position: (timestamp: number) => number;
     tempo: () => number;
@@ -84,6 +84,16 @@ export function mountMidiRecorder(host: Host) {
     const midiMonitor = mountMidiMonitor(document.getElementById('song-midi-connection')!,
         document.getElementById('song-midi-activity')!);
     const countIn = document.querySelector<HTMLInputElement>('#song-record-countin')!;
+    const octave = document.querySelector<HTMLSelectElement>('#song-midi-octave')!;
+    const octaveKey = import.meta.env.VITE_SONG_STORAGE_KEY + '_midi_octave';
+    try {
+        const saved = localStorage.getItem(octaveKey);
+        if (saved !== null && [...octave.options].some(option => option.value === saved)) octave.value = saved;
+    } catch { /* Session only. */ }
+    octave.onchange = () => {
+        try { localStorage.setItem(octaveKey, octave.value); } catch { /* Session only. */ }
+    };
+
     const quantize = document.querySelector<HTMLButtonElement>('#song-record-quantize')!;
     const quantizeState = quantize.querySelector('[data-quantize-state]')!;
     const quantizePreference = 'songwalker.record.quantize';
@@ -117,7 +127,7 @@ export function mountMidiRecorder(host: Host) {
     } catch { /* The controller can still be mapped for this session. */ }
     let learning = false;
     let learnPad: { channel: number; pitch: number } | undefined;
-    const down = new Set<string>();
+    const down = new Map<string, number>();
     let automation: Curves = {};
     const hasTake = () => take.length > 0 || Object.keys(automation).length > 0;
     const curveCount = () => Object.keys(automation).length;
@@ -141,7 +151,7 @@ export function mountMidiRecorder(host: Host) {
     let take: TimedNote[] = [];
     const held = new Map<string, Held[]>();
     const sustain = new Set<string>();
-    const keyboard = new Map<string, number>();
+    const keyboard = new Set<string>();
     const monitored = new Map<string, number>();
     const sustainedMonitorKeys = new Set<string>();
     let lastBeat = -1;
@@ -166,6 +176,8 @@ export function mountMidiRecorder(host: Host) {
                 text = scope + ' · Beat ' + displayBeat(target.beat + 1) + shared + (sound ? ' · Audition: ' + sound : '');
             }
             editDestination.hidden = !text;
+            const live = editing ? 'polite' : 'off';
+            if (editDestination.getAttribute('aria-live') !== live) editDestination.setAttribute('aria-live', live);
             if (editDestination.textContent !== text) editDestination.textContent = text;
         });
     }
@@ -271,6 +283,10 @@ export function mountMidiRecorder(host: Host) {
             return;
         }
         const binding = bindings.find(candidate => matches(candidate, port, signal));
+        if (!binding && signal.kind === 'cc' && signal.number === 1) {
+            host.auditionControl('modWheel', signal.value);
+            return;
+        }
         const destination = binding?.target ?? standardParameter(signal);
         if (!destination) return;
         if (binding?.kind === 'pressure' && binding.pad !== undefined && signal.value > 0 &&
@@ -384,7 +400,11 @@ export function mountMidiRecorder(host: Host) {
             else if (pitch !== target.voice) return;
         }
         sustainedMonitorKeys.delete(key);
+        const previous = monitored.get(key);
         monitored.set(key, pitch);
+        if (previous !== undefined && previous !== pitch && ![...monitored.values()].includes(previous)) {
+            monitor(previous, 0, false);
+        }
         monitor(pitch, velocity, true);
         if (audition || !active || timestamp < startedAt) return;
         const time = currentBeat(timestamp);
@@ -395,7 +415,7 @@ export function mountMidiRecorder(host: Host) {
         draw();
     }
 
-    function noteOff(key: string, pitch: number, timestamp: number) {
+    function noteOff(key: string, timestamp: number) {
         const played = monitored.get(key);
         if (played !== undefined && sustain.has(key.slice(0, key.lastIndexOf(':')))) {
             sustainedMonitorKeys.add(key);
@@ -628,24 +648,23 @@ export function mountMidiRecorder(host: Host) {
                 if (type === 144 || type === 128) {
                     if (event.data.length < 3) return;
                     const on = type === 144 && velocity > 0;
-                    if (on) down.add(key); else down.delete(key);
-                    if (audition) {
-                        if (on) noteOn(key, group, pitch, velocity, at);
-                        else noteOff(key, pitch, at);
-                        return;
-                    }
-                    if (learning) {
+                    // Keep the physical key as the identity, including when the octave changes before release.
+                    const inputPitch = down.get(key) ?? pitch + Number(octave.value) * 12;
+                    if (on) down.set(key, inputPitch); else down.delete(key);
+                    if (!audition && learning) {
                         if (on) learnPad = { channel, pitch };
                         return;
                     }
-                    if (bindings.some(binding => binding.port === port.id && binding.channel === channel &&
+                    if (!audition && bindings.some(binding => binding.port === port.id && binding.channel === channel &&
                         binding.pad === pitch && binding.silent)) return;
-                    if (editing && !active && !pending) editNote(key, pitch, velocity, on, at);
-                    const inputMode = modeValue();
-                    if (!active && !pending && inputMode !== 'audition' &&
-                        host.stepInput(key, pitch, velocity, on, inputMode)) return;
-                    if (on) noteOn(key, group, pitch, velocity, at);
-                    else noteOff(key, pitch, at);
+                    if (on && (inputPitch < 0 || inputPitch > 127)) return;
+                    if (!audition && !active && !pending) {
+                        if (editing) editNote(key, inputPitch, velocity, on, at);
+                        const inputMode = modeValue();
+                        if (inputMode !== 'audition' && host.stepInput(key, inputPitch, velocity, on, inputMode)) return;
+                    }
+                    if (on) noteOn(key, group, inputPitch, velocity, at);
+                    else noteOff(key, at);
                 } else if (type === 176 && pitch === 64 && event.data.length >= 3) {
                     pedal(group, velocity >= 64, at);
                 } else {
@@ -741,23 +760,20 @@ export function mountMidiRecorder(host: Host) {
         }
         if ((!active && !audition) || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
         const element = event.target as HTMLElement | null;
-        if (element?.closest('textarea, input, select, [contenteditable], .monaco-editor, [role="dialog"]')) return;
+        if (element?.closest('textarea, input, select, [contenteditable], .monaco-editor, [role="dialog"], #song-piano-dock')) return;
         const pitch = host.keyPitch(event.code);
         if (pitch === undefined || event.repeat) return;
         event.preventDefault();
         event.stopPropagation();
-        keyboard.set(event.code, pitch);
+        keyboard.add(event.code);
         noteOn('computer:' + event.code, 'computer', pitch, 100, event.timeStamp);
     }, true);
     window.addEventListener('keyup', event => {
-        const pitch = keyboard.get(event.code);
-        if (pitch === undefined) return;
-        keyboard.delete(event.code);
-        noteOff('computer:' + event.code, pitch, event.timeStamp);
+        if (keyboard.delete(event.code)) noteOff('computer:' + event.code, event.timeStamp);
     });
     window.addEventListener('blur', () => {
         chord = undefined;
-        for (const [code, pitch] of keyboard) noteOff('computer:' + code, pitch, performance.now());
+        for (const code of keyboard) noteOff('computer:' + code, performance.now());
         keyboard.clear();
         if (audition || active || pending) return;
         if (modeValue() === 'replace') {

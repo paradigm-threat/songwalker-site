@@ -24,6 +24,7 @@ export type InstrumentEditorTarget = {
     duplicate?: () => void;
     existing?: () => void;
     samples?: () => void;
+    effects?: () => void;
 };
 
 type Input = HTMLInputElement | HTMLSelectElement;
@@ -122,6 +123,7 @@ export function mountInstrumentEditor(root: HTMLElement, host: {
         root.append(controls, actions, status);
         if (target.existing) actions.append(action('Open source editor', target.existing));
         if (target.samples) actions.append(action('Sample tools', target.samples));
+        if (target.effects) actions.append(action('Track effects', target.effects));
         const duplicate = target.duplicate && action('Duplicate for this track', target.duplicate);
         if (duplicate) actions.append(duplicate);
         if (!schema) return;
@@ -160,7 +162,10 @@ export function mountInstrumentEditor(root: HTMLElement, host: {
         function appendField(container: HTMLElement, field: EditorField, value: unknown, locked: boolean) {
             const row = fieldControl(field, value ?? field.default, !editable || locked);
             row.control.addEventListener('input', changed);
-            row.control.addEventListener('change', changed);
+            row.control.addEventListener('change', () => {
+                changed();
+                if (root.closest('.instrument-rack-settings') && (template === 'oscillator' || template === 'voice')) void save();
+            });
             container.append(row.label);
             return row;
         }
@@ -372,6 +377,8 @@ export function mountInstrumentEditor(root: HTMLElement, host: {
         dirty = stale = false;
         readDraft = reload = recheck = undefined;
         const restoreFocus = root.contains(document.activeElement);
+        const focusField = restoreFocus && document.activeElement instanceof HTMLElement
+            ? document.activeElement.dataset.instrumentField : undefined;
         root.hidden = !id;
         root.replaceChildren();
         if (!id) return;
@@ -386,7 +393,8 @@ export function mountInstrumentEditor(root: HTMLElement, host: {
             if (signal.aborted) return;
             draw(target, schema, signal);
             if (restoreFocus && document.activeElement === document.body) {
-                root.querySelector('h3')?.focus({ preventScroll: true });
+                (focusField ? root.querySelector<HTMLElement>('[data-instrument-field="' + CSS.escape(focusField) + '"]')
+                    : root.querySelector<HTMLElement>('h3'))?.focus({ preventScroll: true });
             }
         }).catch(error => {
             if (!signal.aborted) {

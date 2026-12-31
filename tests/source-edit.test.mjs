@@ -38,6 +38,8 @@ test('sample mapping detects an inclusive overlap and preserves packed sample by
     const voice = {low:55, high:60, root:57, cents:-11, fixedPitch:false};
     const adjacent = {low:60, high:72, root:69, cents:0, fixedPitch:false};
     assert.match(mappingError([voice, adjacent]), /Zones 1 and 2 both cover C4/);
+    assert.equal(mappingError([voice, adjacent], [{ low: 1, high: 63 }, { low: 64, high: 127 }]), '');
+    assert.match(mappingError([voice, adjacent], [{ low: 1, high: 64 }, { low: 64, high: 127 }]), /both cover C4/);
     assert.equal(mappingError([voice, {...adjacent, low:61}]), '');
     assert.match(mappingError([{...voice, high:54}]), /first note/);
     const examples = homepageExamples();
@@ -566,6 +568,44 @@ test('audition follows the selected lane and a call loop uses its own compiled e
     assert.deepEqual(loop.mix, { mutedInstruments: [] });
     assert.throws(() => playbackOptions(song, { mode: 'loop', call: { ...verse, count: 1 }, audition: false }, new Set(), false),
         /no longer has a playable range/);
+});
+
+test('first-call playback includes child tracks and skips muted onsets and overlapping calls', () => {
+    const source = `
+        const bass = Oscillator({type: 'sine'});
+        const leadTone = Oscillator({type: 'triangle'});
+        const mutedTone = Muted(Oscillator({type: 'square'}));
+        song.solo = [bass];
+        2
+        verse() 1;
+        verse();
+        other();
+        track verse() { lead(); low(); muted(); }
+        track lead() { track.instrument = leadTone; track.beatsPerMinute = 240; 0.25 E5@1 2 }
+        track low() { track.instrument = bass; 0.5 C3@1 2 }
+        track muted() { track.instrument = mutedTone; C6@1 2 }
+        track other() { track.instrument = bass; C7@1 2 }
+    `;
+    const document = new SongDocument(source);
+    const audition = document.without_instrument_solo();
+    try {
+        const score = document.inspection();
+        const first = { mode: 'first', lane: 'verse', repeat: false };
+        const once = playbackOptions(score, first, new Set(), true);
+        assert.deepEqual(once.range, { start: 2.5, end: 4.5, repeat: false, ringOut: true });
+        assert.deepEqual(once.mix.placements.map(id => score.placements[id].track), ['verse', 'lead', 'low', 'muted']);
+        assert.ok(once.mix.placements.every(id => score.placements[id].beat < 3));
+        assert.equal(once.mix.backing, undefined);
+        const loop = playbackOptions(audition.inspection(), { ...first, repeat: true }, new Set(), false);
+        assert.deepEqual(loop.range, { start: 2.125, end: 4.5, repeat: true, ringOut: false });
+        assert.deepEqual(loop.mix, once.mix);
+        assert.throws(() => playbackOptions(audition.inspection(), { ...first, lane: 'verse/muted' }, new Set(), false),
+            /no audible calls/);
+        assert.equal(playbackOptions(document.inspection(), first, new Set(), false).range.start, 2.5);
+    } finally {
+        audition.free();
+        document.free();
+    }
 });
 
 test('a drag snaps at both timing boundaries and keeps preview text identical to the applied patch', () => {

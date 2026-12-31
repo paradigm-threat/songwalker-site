@@ -1,15 +1,23 @@
+import { mountInstrumentRack, type RackRow } from './instrument-rack';
+import { mountRackPresets, type RackPreset } from './rack-presets';
+import { mountPianoDock, type PianoZone } from './piano-dock';
+import { mountAudioOutput } from './audio-output';
+import './vendor/transport-range.js';
 import { convertMidiFile } from './midi-file';
 import { mountSongQuality } from './song-quality';
 import { mountAudioVisualizer } from './audio-visualizer';
+import { mountAuditionCalibration, type CalibrationResult } from './audition-calibration';
+import listeningLimiterUrl from './listening-limiter.ts?worker&url';
+import type { PeakFrame } from './monitor-plots';
 import { mountWorkspaceWindow } from './workspace-window';
 import { factoryArchiveAssets, factoryLibrary, mountSoundBank } from './sound-bank';
 import { mountArchiveSampleControls } from './archive-sample-controls';
 import { changeSampleMappings, copySampleInstrument, sampleZones, writeArchive, sourcePins, type SampleArchiveChange, type SampleMapping } from './archive-samples';
-import { initWasm, core_version, SongDocument, prepareChipRenders, inspectChipFile, SongPlayer, PresetLoader, PresetBrowser, SongPresetPreparation, openSongArchive, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback } from 'songwalker-js';
+import { initWasm, core_version, SongDocument, prepareChipRenders, inspectChipFile, SongPlayer, PresetLoader, PresetBrowser, SongPresetPreparation, openSongArchive, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback, type PresetDescriptor, type PresetNode, type SampleLibrary } from 'songwalker-js';
 import { LANGUAGE_ID } from 'songwalker-js/monaco';
 import { createSongSourceEditor } from './source-editor';
 import * as monaco from 'monaco-editor';
-import { applyEdits, beatText, DEFAULT_SONG, midiPitch, pitchName, sourceOffsets, type Inspection, type Instrument, type VoiceConfig } from './song-edit';
+import { applyEdits, beatText, DEFAULT_SONG, instrumentSource, midiPitch, pitchName, sourceOffsets, type Inspection, type Instrument, type VoiceConfig } from './song-edit';
 import { mountSongWorkspace, type Snapshot } from './song-workspace';
 import { playbackOptions, type PlaybackTarget, type TrackCall } from './track-playback';
 import { enableRemoteNavigation } from './tv-navigation';
@@ -320,7 +328,7 @@ async function main() {
             auditionPlayer.stop();
             await auditionPlayer.unlock();
             if (request.signal.aborted) return;
-            configureOutput(auditionPlayer);
+            await configureOutput(auditionPlayer);
             const { formant_scale: formantScale, ...rest } = settings;
             const fields = Object.entries({ ...rest, formantScale }).map(([key, value]) =>
                 `${key}: ${JSON.stringify(value)}`).join(', ');
@@ -389,48 +397,163 @@ async function main() {
 
     // Listening gain is downstream of the song renderer. It does not affect exports.
     const volume = document.querySelector<HTMLInputElement>('#song-volume')!;
+    const auditionLevel = document.querySelector<HTMLInputElement>('#song-audition-level')!;
+    const auditionLevelValue = document.getElementById('song-audition-level-value')!;
+    const transportRange = globalThis.ClevertreeTransportRange;
+    for (const slider of [volume, auditionLevel]) {
+        transportRange.bind(slider, { amount: transportRange.VOLUME_STEP_RATIO * 100 });
+    }
     const volumePreference = STORAGE_KEY + '_listening_volume';
+    const auditionLevelPreference = STORAGE_KEY + '_audition_level';
     const outputs = new Map<SongPlayer, GainNode>();
     try {
-        const loaded = localStorage.getItem(volumePreference);
-        if (loaded !== null) volume.value = loaded;
+        for (const [slider, key] of [[volume, volumePreference], [auditionLevel, auditionLevelPreference]] as const) {
+            const saved = localStorage.getItem(key);
+            if (saved !== null && saved.trim() && Number.isFinite(Number(saved))) slider.value = saved;
+        }
     } catch { /* Session only. */ }
+    const attachAudioOutput = mountAudioOutput(STORAGE_KEY + '_audio_output', async () => {
+        await player.unlock();
+        return player.getAnalyser()!.context as AudioContext;
+    });
     let mixAnalyser: AnalyserNode | undefined;
     let listeningBus: GainNode | undefined;
     const listeningLimiter = document.querySelector<HTMLInputElement>('#song-listening-limiter')!;
     const limiterStatus = document.querySelector<HTMLElement>('#song-listening-limiter-status')!;
     const limiterPreference = STORAGE_KEY + '_listening_limiter';
     let limiterParameter: AudioParam | undefined;
+    let limiterReady: Promise<AudioWorkletNode | undefined> | undefined;
+    let limiterNode: AudioWorkletNode | undefined;
+    let auditionSource: AnalyserNode | undefined;
+    const listeningCeilingDbtp = -2;
+    const auditionMaximum = Number(auditionLevel.max);
+    const auditionGainStatus = document.getElementById('song-audition-gain-status')!;
+    let recordListeningPeak: ((frame: PeakFrame) => void) | undefined;
+    const playbackBoost = document.querySelector<HTMLInputElement>('#song-playback-boost')!;
+    const boostStatus = document.getElementById('song-playback-boost-status')!;
+    const boostPreference = STORAGE_KEY + '_playback_boost';
+    let songMonitor: { analyser: AnalyserNode; level: GainNode; dynamics: DynamicsCompressorNode; boosted: boolean } | undefined;
+    function updatePlaybackBoost() {
+        const boost = playbackBoost.checked && listeningLimiter.checked && Boolean(limiterParameter);
+        const message = playbackBoost.checked && !listeningLimiter.checked ? 'Enable the listening limiter to use playback boost.' :
+            playbackBoost.checked && limiterStatus.textContent ? 'Playback boost is unavailable without the listening limiter.' : '';
+        if (boostStatus.textContent !== message) boostStatus.textContent = message;
+        if (!songMonitor) return;
+        const { analyser, level, dynamics, boosted } = songMonitor;
+        if (boost !== boosted) {
+            analyser.disconnect(boosted ? dynamics : level);
+            analyser.connect(boost ? dynamics : level);
+            songMonitor.boosted = boost;
+        }
+        level.gain.setTargetAtTime(volume.valueAsNumber / 100, analyser.context.currentTime, 0.025);
+    }
+
     try {
+        playbackBoost.checked = localStorage.getItem(boostPreference) === 'on';
         listeningLimiter.checked = localStorage.getItem(limiterPreference) !== 'off';
     } catch { /* Session only. */ }
+    function auditionGain() {
+        const allowed = limiterParameter && listeningLimiter.checked ? auditionMaximum : 100;
+        return Math.min(auditionLevel.valueAsNumber, allowed) / 100;
+    }
+
+    function updateAuditionGain(immediate = false) {
+        const percent = auditionLevel.value + '%';
+        const extended = auditionLevel.valueAsNumber > 100;
+        const allowed = Boolean(limiterParameter && listeningLimiter.checked);
+        auditionLevel.setAttribute('aria-valuetext', percent);
+        auditionLevelValue.textContent = percent;
+        auditionGainStatus.textContent = extended && !allowed ? 'Gain above 100% requires the listening limiter.' : '';
+        const output = outputs.get(auditionPlayer);
+        if (!output) return;
+        const time = output.context.currentTime;
+        const gain = volume.valueAsNumber / 100 * auditionGain();
+        if (immediate) {
+            output.gain.cancelScheduledValues(time);
+            output.gain.setValueAtTime(gain, time);
+        } else {
+            output.gain.setTargetAtTime(gain, time, 0.025);
+        }
+    }
+
+    function saveAuditionGain() {
+        try { localStorage.setItem(auditionLevelPreference, auditionLevel.value); } catch { /* Session only. */ }
+    }
+
+    const calibration = mountAuditionCalibration({
+        async start() {
+            if (!listeningLimiter.checked) throw Error('Enable Limit playback and live audition to calibrate.');
+            await auditionPlayer.unlock();
+            await configureOutput(auditionPlayer);
+            return listeningLimiter.checked ? limiterReady : undefined;
+        },
+        apply(percent) {
+            auditionLevel.value = String(percent);
+            updateAuditionGain();
+            saveAuditionGain();
+        },
+        ceiling: listeningCeilingDbtp,
+        maximum: auditionMaximum,
+    });
+
+    playbackBoost.onchange = () => {
+        updatePlaybackBoost();
+        try { localStorage.setItem(boostPreference, playbackBoost.checked ? 'on' : 'off'); } catch { /* Session only. */ }
+    };
     listeningLimiter.onchange = () => {
-        if (limiterParameter) limiterParameter.value = Number(listeningLimiter.checked);
+        const enabled = listeningLimiter.checked;
+        const now = listeningBus?.context.currentTime ?? 0;
+        limiterParameter?.cancelScheduledValues(now);
+        if (enabled) limiterParameter?.setValueAtTime(1, now);
+        else calibration.cancel('Calibration canceled because the listening limiter was turned off.');
+        updatePlaybackBoost();
+        updateAuditionGain(!enabled);
+        // Drain boosted samples from the lookahead buffer before bypassing protection.
+        if (!enabled) limiterParameter?.setValueAtTime(0, now + 0.012);
         try {
-            localStorage.setItem(limiterPreference, listeningLimiter.checked ? 'on' : 'off');
+            localStorage.setItem(limiterPreference, enabled ? 'on' : 'off');
         } catch { /* Session only. */ }
     };
+
+    updatePlaybackBoost();
+    updateAuditionGain();
 
     async function connectListeningLimiter(bus: GainNode, analyser: AnalyserNode, context: AudioContext) {
         try {
             if (!context.audioWorklet) throw Error('AudioWorklet unavailable');
-            await context.audioWorklet.addModule(import.meta.env.BASE_URL + 'listening-limiter.js');
+            await context.audioWorklet.addModule(listeningLimiterUrl);
             const limiter = new AudioWorkletNode(context, 'songwalker-listening-limiter', {
+                numberOfInputs: 2,
+                channelCount: 2,
+                channelCountMode: 'explicit',
                 outputChannelCount: [2],
                 parameterData: { enabled: Number(listeningLimiter.checked) },
+                processorOptions: { ceilingDbtp: listeningCeilingDbtp },
             });
-            limiterParameter = limiter.parameters.get('enabled');
-            bus.disconnect(analyser);
+            limiter.port.onmessage = (event: MessageEvent<PeakFrame | CalibrationResult>) => {
+                if ('kind' in event.data) calibration.accept(event.data);
+                else recordListeningPeak?.(event.data);
+            };
+            auditionSource?.connect(limiter, 0, 1);
             bus.connect(limiter).connect(analyser);
+            bus.disconnect(analyser);
+            limiterNode = limiter;
+            limiterParameter = limiter.parameters.get('enabled');
+            updatePlaybackBoost();
+            updateAuditionGain();
+            return limiter;
         } catch {
             limiterStatus.textContent = 'The listening limiter is unavailable in this browser.';
+            updatePlaybackBoost();
+            updateAuditionGain();
+            return undefined;
         }
     }
     function configureOutput(target = player) {
         const analyser = target.getAnalyser();
-        if (!analyser) return;
+        if (!analyser) return Promise.resolve();
         const context = analyser.context as AudioContext;
-        const level = volume.valueAsNumber / 100 * (target === auditionPlayer ? 0.42 : 1);
+        const level = volume.valueAsNumber / 100 * (target === auditionPlayer ? auditionGain() : 1);
         let output = outputs.get(target);
         if (!output) {
             output = context.createGain();
@@ -442,13 +565,28 @@ async function main() {
                 mixAnalyser.connect(context.destination);
                 listeningBus = context.createGain();
                 listeningBus.connect(mixAnalyser);
-                void connectListeningLimiter(listeningBus, mixAnalyser, context);
+                limiterReady = connectListeningLimiter(listeningBus, mixAnalyser, context);
             }
             analyser.connect(output).connect(listeningBus!);
             outputs.set(target, output);
-        } else {
-            output.gain.setTargetAtTime(level, context.currentTime, 0.025);
+            if (target === player) {
+                const dynamics = context.createDynamicsCompressor();
+                // Web Audio already applies automatic makeup gain for this curve.
+                dynamics.threshold.value = -20;
+                dynamics.knee.value = 6;
+                dynamics.ratio.value = 2;
+                dynamics.attack.value = 0.015;
+                dynamics.release.value = 0.18;
+                dynamics.connect(output);
+                songMonitor = { analyser, level: output, dynamics, boosted: false };
+            } else {
+                auditionSource = analyser;
+                if (limiterNode) auditionSource.connect(limiterNode, 0, 1);
+            }
         }
+        if (target === player) updatePlaybackBoost();
+        else updateAuditionGain();
+        return attachAudioOutput(context);
     }
     volume.oninput = () => {
         configureOutput();
@@ -457,12 +595,22 @@ async function main() {
     volume.onchange = () => {
         try { localStorage.setItem(volumePreference, volume.value); } catch { /* Session only. */ }
     };
+    auditionLevel.oninput = () => {
+        calibration.cancel('Calibration canceled. Audition gain was adjusted manually.');
+        updateAuditionGain();
+    };
+    auditionLevel.onchange = saveAuditionGain;
     const highlighter = new NoteHighlighter(editor, player);
 
     // UI elements
     const playBtn = document.getElementById('play-btn')!;
     const stopBtn = document.getElementById('stop-btn')!;
     const seek = document.getElementById('song-seek') as HTMLInputElement;
+    let bpmForSeek = 120;
+    const seekWheel = transportRange.bind(seek, {
+        amount: () => transportRange.SEEK_SECONDS * (paused || player.isPlaying ? bpmForSeek : sourceTempo()) / 60,
+        delay: transportRange.SEEK_DELAY_MS,
+    });
     const playLabel = document.getElementById('song-play-label')!;
     const openBtn = document.getElementById('open-btn')!;
     const saveBtn = document.getElementById('save-btn')!;
@@ -561,18 +709,18 @@ async function main() {
     let playingSource = '';
     let activeTarget: PlaybackTarget | undefined;
     let activeSnapshot: Snapshot | undefined;
+    let activePlaybackSong: Inspection | undefined;
     let activeDependencies = '';
-    let instrumentControlsKey = '';
-    let instrumentSong: Inspection | undefined;
     let selectedCall: TrackCall | undefined;
     let latestSong: Inspection | undefined;
-    const muted = new Set<string>();
     const backing = document.querySelector<HTMLSelectElement>('#song-backing')!;
     const audibleStatus = document.getElementById('song-monitor-status')!;
-    const mutes = document.getElementById('song-monitor-instruments')!;
     const auditionBtn = document.querySelector<HTMLButtonElement>('#song-audition')!;
     const callBtn = document.querySelector<HTMLButtonElement>('#song-play-call')!;
     const loopBtn = document.querySelector<HTMLButtonElement>('#song-loop-call')!;
+    const playFirst = document.querySelector<HTMLButtonElement>('#song-play-first-call')!;
+    const loopFirst = document.querySelector<HTMLButtonElement>('#song-loop-first-call')!;
+    const ignoreSolo = document.querySelector<HTMLInputElement>('#song-audition-ignore-solo')!;
     const startBtn = document.querySelector<HTMLButtonElement>('#song-play-start')!;
     const fromBtn = document.querySelector<HTMLButtonElement>('#song-play-from')!;
     const fullMixBtn = document.querySelector<HTMLButtonElement>('#song-play-full')!;
@@ -600,9 +748,31 @@ async function main() {
         }
     });
     const backingSetting = 'songwalker_audition_backing';
+    const ignoreSoloSetting = 'songwalker_audition_ignore_instrument_solo';
+    try { ignoreSolo.checked = localStorage.getItem(ignoreSoloSetting) === 'true'; } catch { /* Session only. */ }
+    ignoreSolo.addEventListener('change', () => {
+        try { localStorage.setItem(ignoreSoloSetting, String(ignoreSolo.checked)); } catch { /* Session only. */ }
+    });
+
+    function isTrackAudition(target?: PlaybackTarget): boolean {
+        return target?.mode === 'first' || target?.mode === 'audition' ||
+            Boolean(target && 'audition' in target && target.audition);
+    }
+
+    function auditionSnapshot(snapshot: Snapshot, target: PlaybackTarget): Snapshot {
+        if (!target.ignoreInstrumentSolo) return snapshot;
+        const document = snapshot.document.without_instrument_solo();
+        try {
+            return { ...snapshot, document, song: document.inspection() };
+        } catch (error) {
+            document.free();
+            throw error;
+        }
+    }
     try { if (localStorage.getItem(backingSetting) === 'quieter') backing.value = 'quieter'; } catch { /* Session only. */ }
     const dependencyKey = (snapshot: Snapshot) => JSON.stringify([snapshot.song.required_presets, snapshot.song.libraries, snapshot.song.kit_bindings]);
-    const mixOptions = (song: Inspection, mode: PlaybackTarget) => playbackOptions(song, mode, muted, backing.value === 'quieter');
+    const emptyMutes: ReadonlySet<string> = new Set();
+    const mixOptions = (song: Inspection, mode: PlaybackTarget) => playbackOptions(song, mode, emptyMutes, backing.value === 'quieter');
     let pendingPreparation: AbortController | undefined;
     let previewPresets = '';
 
@@ -826,7 +996,7 @@ async function main() {
         auditionPlayer.stop();
         try {
             await auditionPlayer.unlock();
-            configureOutput(auditionPlayer);
+            await configureOutput(auditionPlayer);
             if (request.signal.aborted) return '';
             if (!presetLoader.getAudioContext()) {
                 presetLoader.setAudioContext(new AudioContext({ sampleRate: player.sampleRate }));
@@ -860,10 +1030,10 @@ async function main() {
     function updateMonitorControls() {
         const usable = selectedCall !== undefined && selectedCall.end > selectedCall.start;
         const hasSong = (latestSong?.score.total_beats ?? 0) > 0;
-        auditionBtn.disabled = callBtn.disabled = loopBtn.disabled = !usable;
+        auditionBtn.disabled = callBtn.disabled = loopBtn.disabled = playFirst.disabled = loopFirst.disabled = !usable;
         startBtn.disabled = fromBtn.disabled = !hasSong;
         const target = activeTarget;
-        const isolated = target?.mode === 'audition' || Boolean(target && 'audition' in target && target.audition);
+        const isolated = isTrackAudition(target);
         if (!isolated && document.activeElement === fullMixBtn) closePlaybackOptions();
         fullMixBtn.hidden = !isolated;
         loopBtn.setAttribute('aria-pressed', String(target?.mode === 'loop' && selectedCall?.lane === target.call.lane &&
@@ -872,16 +1042,18 @@ async function main() {
             audibleStatus.textContent = '';
         } else if (target.mode === 'audition') {
             audibleStatus.textContent = 'Auditioning ' + target.lane.split('/').join(' › ');
-        } else if (activeSnapshot) {
-            const range = mixOptions(activeSnapshot.song, target).range!;
-            const name = target.call.lane.split('/').join(' › ');
-            audibleStatus.textContent = `${target.mode === 'loop' ? 'Loop' : 'Call'} · ${name} · beats ${beatText(range.start + 1)}–${beatText(range.end + 1)}`;
+        } else if (activePlaybackSong) {
+            const range = mixOptions(activePlaybackSong, target).range!;
+            const name = (target.mode === 'first' ? target.lane : target.call.lane).split('/').join(' › ');
+            const label = target.mode === 'first' ? (target.repeat ? 'Loop first call' : 'Play first call')
+                : target.mode === 'loop' ? 'Loop' : 'Call';
+            audibleStatus.textContent = `${label} · ${name} · beats ${beatText(range.start + 1)}–${beatText(range.end + 1)}`;
         }
     }
 
     function changeMonitorMix() {
-        if (activeTarget && activeSnapshot) {
-            const mix = mixOptions(activeSnapshot.song, activeTarget).mix ?? {};
+        if (activeTarget && activePlaybackSong && activeTarget.mode !== 'first') {
+            const mix = mixOptions(activePlaybackSong, activeTarget).mix ?? {};
             void player.setMonitorMix(mix).catch(error => showStatusWarning(String(error)));
         }
     }
@@ -894,28 +1066,7 @@ async function main() {
             seek.max = String(Math.max(0.25, song.score.total_beats));
             seek.disabled = song.score.total_beats <= 0;
         }
-        if (!song || song === instrumentSong) return;
-        instrumentSong = song;
-        const used = new Set(song.origins.filter((_, index) => song.score.events[index]?.kind.Note)
-            .map(origin => origin.instrument));
-        const instruments = song.instruments.filter((_, index) => used.has(index));
-        const key = JSON.stringify(instruments);
-        if (key === instrumentControlsKey) return;
-        instrumentControlsKey = key;
-        mutes.replaceChildren(...instruments.map(instrument => {
-            const label = document.createElement('label');
-            const input = document.createElement('input');
-            input.type = 'checkbox';
-            input.checked = muted.has(instrument.key);
-            input.addEventListener('change', () => {
-                if (input.checked) muted.add(instrument.key);
-                else muted.delete(instrument.key);
-                changeMonitorMix();
-            });
-            label.append(input, ' Mute ' + instrument.name);
-            return label;
-        }));
-        if (!instruments.length) mutes.textContent = 'No instruments are used in this song.';
+
     };
 
     backing.addEventListener('change', () => {
@@ -925,15 +1076,20 @@ async function main() {
 
     async function compileAndPlay(target: PlaybackTarget = { mode: 'song' }, startBeat?: number) {
         if (exampleLoad) return;
+        seekWheel.cancel();
         const request = beginPreparation();
+        target = { ...target, ignoreInstrumentSolo: isTrackAudition(target) && ignoreSolo.checked };
+        let audition: Snapshot | undefined;
+        let snapshot: Snapshot | undefined;
         try {
-            const snapshot = workspace.playbackSnapshot();
-            const options = mixOptions(snapshot.song, target);
+            snapshot = workspace.playbackSnapshot();
+            audition = auditionSnapshot(snapshot, target);
+            const options = mixOptions(audition.song, target);
             if (startBeat !== undefined) options.startBeat = startBeat;
             await player.unlock();
-            configureOutput();
+            await configureOutput();
             if (request.signal.aborted) return;
-            const presetsJson = await preparePresets(snapshot, request);
+            const presetsJson = await preparePresets(audition, request);
             if (request.signal.aborted) return;
             player.chipReader = chipReader(request.signal);
             if (request.signal.aborted) return;
@@ -944,11 +1100,12 @@ async function main() {
             paused = false;
             playingSource = snapshot.source;
             activeSnapshot = snapshot;
+            activePlaybackSong = audition.song;
             activeTarget = target;
-            activeDependencies = dependencyKey(snapshot);
+            activeDependencies = dependencyKey(audition);
             updateMonitorControls();
-            options.mix = mixOptions(snapshot.song, target).mix;
-            await player.playDocument(snapshot.document, presetsJson, options);
+            options.mix = mixOptions(audition.song, target).mix;
+            await player.playDocument(audition.document, presetsJson, options);
             previewPresets = presetsJson;
             if (!request.signal.aborted) {
                 changeMonitorMix();
@@ -959,6 +1116,8 @@ async function main() {
                 stop();
                 showStatusError(String(error));
             }
+        } finally {
+            if (audition && audition !== snapshot) audition.document.free();
         }
     }
 
@@ -1009,19 +1168,22 @@ async function main() {
         const position = player.isPlaying ? player.getCurrentBeat() : undefined;
         const request = beginPreparation();
         void (async () => {
+            let audition: Snapshot | undefined;
             try {
-                const options = mixOptions(snapshot.song, target);
-                const dependencies = dependencyKey(snapshot);
-                const presets = dependencies === activeDependencies && player.isPlaying ? undefined
-                    : await preparePresets(snapshot, request);
+                audition = auditionSnapshot(snapshot, target);
+                const options = mixOptions(audition.song, target);
+                const dependencies = dependencyKey(audition);
+                const presets = !options.range?.ringOut && dependencies === activeDependencies && player.isPlaying ? undefined
+                    : await preparePresets(audition, request);
                 if (request.signal.aborted || !workspace.isCurrent(snapshot)) return;
                 playingSource = snapshot.source;
                 activeSnapshot = snapshot;
+                activePlaybackSong = audition.song;
                 activeDependencies = dependencies;
-                options.mix = mixOptions(snapshot.song, target).mix;
+                options.mix = mixOptions(audition.song, target).mix;
                 updateMonitorControls();
-                if (player.isPlaying) await player.replaceDocument(snapshot.document, options, presets);
-                else if (presets !== undefined) await player.playDocument(snapshot.document, presets, {
+                if (player.isPlaying) await player.replaceDocument(audition.document, options, presets);
+                else if (presets !== undefined) await player.playDocument(audition.document, presets, {
                     ...options, startBeat: position ?? options.startBeat,
                 });
                 if (request.signal.aborted) return;
@@ -1032,6 +1194,8 @@ async function main() {
                     stop();
                     showStatusWarning(String(error));
                 }
+            } finally {
+                if (audition && audition !== snapshot) audition.document.free();
             }
         })();
     };
@@ -1045,23 +1209,238 @@ async function main() {
     const auditionVisible = () => !instrumentView.closest('[hidden]');
     const bank = __SW_SOUND_BANK__;
     const factory = bank ? factoryLibrary(bank) : undefined;
-    type PreviewSound = { id: string; name: string; canonical?: string; config?: Instrument; span?: { start: number; end: number }; factory?: boolean };
+    type PreviewSound = { id: string; name: string; canonical?: string; config?: Instrument; span?: { start: number; end: number }; factory?: boolean; catalog?: boolean; library?: SampleLibrary };
     const sinePreview: PreviewSound = { id: 'fallback:sine', name: 'Sine wave (audition only)', config: { waveform: 'sine' } };
     let previewSounds: PreviewSound[] = [];
+    let previewRevision = -1;
+    let preferredPreviewId = '';
+    let catalogSound: PreviewSound | undefined;
     let auditionRequest = new AbortController();
-    let preparedPreview: Promise<string> | undefined;
+    type SamplePiano = ReturnType<NonNullable<typeof sampleControls>['piano']>;
+    type PreparedPreview = { json: string; reference?: string };
+    let preparedPreview: Promise<PreparedPreview> | undefined;
+    const pianoNotes = new Set<number>();
+    const pianoStarts = new Map<number, Promise<number>>();
+    const auditionMidiNotes = new Set<number>();
+    const samplesPanel = document.getElementById('sound-samples')!;
+    const pianoStatus = document.getElementById('song-piano-audition-status')!;
+    let sampleSignature = '';
+    let pianoFrame = 0;
+    let pianoMapRequest: AbortController | undefined;
+    let lastPianoArchive: OpenSongArchive | undefined;
+    let lastPianoKey = '';
+
+    function samplePiano() {
+        return samplesPanel.closest('[hidden]') ? undefined : sampleControls?.piano();
+    }
+
+    function pianoSound(sample?: SamplePiano): PreviewSound {
+        if (sample?.reference || sample?.draft) return {
+            id: 'sample:' + (sample.reference || sample.name), name: sample.name || sample.reference || 'Sample',
+            config: { waveform: 'triangle', preset_ref: sample.reference },
+        };
+        return auditionVisible() ? catalogSound ?? selectedSound() : midiSound ?? selectedSound();
+    }
+
+    function presetPianoZones(preset: PresetDescriptor): PianoZone[] {
+        const zones: PianoZone[] = [];
+        function visit(node: PresetNode, low = 0, high = 127) {
+            if (node.type === 'sampler') {
+                for (const zone of node.config.zones) {
+                    const triggerLow = Math.max(low, zone.keyRange?.low ?? 0);
+                    const triggerHigh = Math.min(high, zone.keyRange?.high ?? 127);
+                    if (triggerLow > triggerHigh) continue;
+                    const hit = triggerLow === triggerHigh ? preset.kitVoices?.find(voice => voice.note === triggerLow) : undefined;
+                    zones.push({ label: hit?.label ?? hit?.id ?? 'Zone ' + (zones.length + 1), low: triggerLow,
+                        high: triggerHigh, root: zone.pitch.rootNote, velocity: zone.velocityRange, fixedPitch: zone.pitch.fixedPitch });
+                }
+            } else if (node.type === 'composite') {
+                const split = node.mode === 'split' ? node.splitPoints ?? node.config?.splitPoints : undefined;
+                const children = node.mode === 'chain' ? node.children.slice(0, 1) : node.children;
+                children.forEach((child, index) => visit(child, Math.max(low, split?.[index - 1] ?? low),
+                    Math.min(high, split?.[index] === undefined ? high : split[index] - 1)));
+            }
+        }
+        const node = preset.node ?? preset.graph;
+        if (node) visit(node);
+        return zones;
+    }
+
+    const piano = mountPianoDock(document.getElementById('song-piano-dock')!, {
+        note(pitch, on, minimumMs) { routeAudition(pianoNotes, pitch, 96, on, minimumMs); },
+        range(index, low, high) { sampleControls?.pianoRange(index, low, high); },
+        focusRange() { samplesPanel.querySelector<HTMLElement>('[data-sample=low]')?.focus(); },
+        edit() {
+            if (samplePiano()?.edit) { sampleControls?.pianoEdit(); return; }
+            const reference = pianoSound().config?.preset_ref;
+            if (!reference) return;
+            workspace.showInstruments();
+            showSounds('samples', true);
+            const selected = sampleControls?.selectInstrument(reference);
+            if (selected && samplePiano()?.edit) sampleControls?.pianoEdit();
+            else if (!document.querySelector<HTMLElement>('#song-sample-copy')?.hidden) {
+                document.getElementById('song-sample-copy')?.focus();
+            }
+        },
+    });
+
+    function refreshPiano() {
+        if (pianoFrame) return;
+        pianoFrame = requestAnimationFrame(() => {
+            pianoFrame = 0;
+            const sample = samplePiano();
+            updatePianoSample(sample);
+            const sound = pianoSound(sample);
+            const reference = sound.config?.preset_ref;
+            const name = sound.name;
+            const libraries = sound.library ? [sound.library] : factory && sound.factory ? [factory] : latestSong?.libraries ?? [];
+            const archive = sound.factory || sound.catalog ? undefined : openedArchive;
+            const key = JSON.stringify([name, reference, libraries.map(library => [library.alias, library.index, library.sha256]),
+                sample?.zones, sample?.selected, sample?.move, sample?.edit, sample?.conflict]);
+            if (lastPianoKey === key && lastPianoArchive === archive) return;
+            lastPianoKey = key;
+            lastPianoArchive = archive;
+            pianoMapRequest?.abort();
+            const edit = sample?.edit;
+            const zones = sample?.zones?.filter(zone =>
+                [zone.low, zone.high, zone.root].every(n => Number.isInteger(n) && n >= 0 && n <= 127) && zone.low <= zone.high) ?? [];
+            const valid = !sample?.zones || sample.zones.length === zones.length;
+            const zone = valid && sample?.selected !== undefined ? zones[sample.selected] : undefined;
+            const draftStatus = zone && sample?.move ? `Draft range ${pitchName(zone.low)}–${pitchName(zone.high)}` : undefined;
+            const mapping = { name, zones, edit, selected: valid ? sample?.selected : undefined, move: valid && sample?.move,
+                status: sample?.conflict || draftStatus };
+            piano.show(mapping);
+            if (!reference || zones.length || sample?.draft) return;
+            const request = new AbortController();
+            pianoMapRequest = request;
+            void preparation.describePreset(reference, { libraries, baseUrl: document.baseURI,
+                signal: request.signal, ...archive?.assetOptions(request.signal) }).then(preset => {
+                if (request.signal.aborted) return;
+                const zones = presetPianoZones(preset);
+                piano.show({ ...mapping, edit: Boolean(zones.length && !sample), zones });
+            }).catch(() => {
+                if (!request.signal.aborted) piano.show({ ...mapping, status: 'Sample mapping unavailable.' });
+            });
+        });
+    }
+
+    function updatePianoSample(sample: SamplePiano, keepPianoKeys = false) {
+        const next = sample ? JSON.stringify([sample.reference, sample.draft ? sample.zones : null]) : '';
+        if (next === sampleSignature) return;
+        sampleSignature = next;
+        clearInstrumentPreview(keepPianoKeys);
+    }
+
+    function routeAudition(notes: Set<number>, pitch: number, velocity: number, on: boolean, minimumMs = 0) {
+        const dock = notes === pianoNotes;
+        const others = dock ? auditionMidiNotes : pianoNotes;
+        if (on) {
+            const sample = samplePiano();
+            updatePianoSample(sample, dock);
+            notes.add(pitch);
+            const started = others.has(pitch) ? Promise.resolve() : auditionInstrument(pitch, velocity, true, false, sample);
+            if (dock) pianoStarts.set(pitch, started.then(() => performance.now()));
+            return;
+        }
+
+        const start = dock ? pianoStarts.get(pitch) : undefined;
+        if (start && minimumMs > 0 && !others.has(pitch)) {
+            // Give fast taps and sweeps time to sound after the instrument is ready.
+            void start.then(at => {
+                window.setTimeout(() => {
+                    if (pianoStarts.get(pitch) === start) routeAudition(notes, pitch, 0, false);
+                }, Math.max(0, at + minimumMs - performance.now()));
+            });
+            return;
+        }
+        if (dock) pianoStarts.delete(pitch);
+        if (notes.delete(pitch) && !others.has(pitch)) void auditionInstrument(pitch, velocity, false);
+    }
+    window.addEventListener('blur', () => {
+        for (const pitch of pianoNotes) routeAudition(pianoNotes, pitch, 0, false);
+    });
     const instrumentEditor = mountInstrumentEditor(document.getElementById('song-selected-instrument')!, {
         revision: () => editor.getModel()!.getVersionId(),
         changed: () => clearInstrumentPreview(),
     });
 
-    function clearInstrumentPreview() {
+    const rack = mountInstrumentRack(
+        document.querySelector<HTMLOListElement>('#song-instrument-rack')!,
+        document.getElementById('song-selected-instrument')!,
+        document.getElementById('song-rack-status')!,
+        {
+            select(name) {
+                rackPresets.close();
+                instrumentPicker.value = 'project:' + name;
+                instrumentPicker.dispatchEvent(new Event('change'));
+            },
+            mute: workspace.setRackMute,
+            solo: workspace.setRackSolo,
+            gain: workspace.rackGain,
+            endGain: workspace.endRackGesture,
+            move: workspace.moveRackInstrument,
+        },
+    );
+
+    function builtinPresets(): RackPreset[] {
+        const auditionBank = __SW_AUDITION_BANK__;
+        const presets: RackPreset[] = auditionBank.presets.map(preset => ({
+            catalog: 'Songwalker', mirrored: 'SNESology', name: preset.name, tags: preset.tags,
+            reference: auditionBank.alias + '/' + preset.name,
+            library: { alias: auditionBank.alias, sha256: auditionBank.digest,
+                index: new URL(auditionBank.index, document.baseURI).href },
+        }));
+        if (bank && factory) presets.push(...bank.presets.map((preset): RackPreset => ({
+            catalog: 'Songwalker', name: preset.name, tags: preset.tags, reference: bank.alias + '/' + preset.name,
+            library: { ...factory, index: new URL(factory.index, document.baseURI).href },
+        })));
+        return presets;
+    }
+
+    const catalogSources: Array<{catalog: 'Songwalker' | 'SNESology'; index: string}> = [
+        { catalog: 'SNESology', index: import.meta.env.VITE_SNESOLOGY_CATALOG_URL },
+    ];
+    if (import.meta.env.VITE_SONGWALKER_CATALOG_URL) {
+        catalogSources.push({ catalog: 'Songwalker', index: import.meta.env.VITE_SONGWALKER_CATALOG_URL });
+    }
+    const rackPresets = mountRackPresets(
+        document.getElementById('song-rack-browser')!,
+        document.querySelector<HTMLButtonElement>('#song-rack-browse')!,
+        builtinPresets(), catalogSources,
+        import.meta.env.VITE_SONG_STORAGE_KEY === 'snesology_source' ? 'SNESology' : 'Songwalker',
+        {
+            async select(preset) {
+                showSounds('instruments');
+                catalogSound = { id: 'catalog:' + preset.reference, name: preset.name, catalog: true,
+                    library: preset.library, config: preset.config ?? { waveform: 'triangle', preset_ref: preset.reference } };
+                selectMidiSound(catalogSound);
+                const signal = auditionRequest.signal;
+                const unlocking = auditionPlayer.unlock().then(() => configureOutput(auditionPlayer));
+                await Promise.all([unlocking, prepareAuditionPreset(catalogSound.config!, catalogSound, undefined, signal)]);
+                signal.throwIfAborted();
+            },
+            clear() {
+                if (!catalogSound) return;
+                catalogSound = undefined;
+                selectMidiSound(selectedSound());
+            },
+            add: preset => workspace.addRackPreset(preset.name, preset.reference, preset.library,
+                preset.config && instrumentSource(preset.config)),
+        },
+    );
+
+    function clearInstrumentPreview(keepPianoKeys = false) {
         auditionRequest.abort();
         auditionRequest = new AbortController();
         preparedPreview = undefined;
         auditionPlayer.clearNotePreview();
         instrumentStatus.textContent = '';
+        pianoStatus.textContent = '';
         previewKeys.clear();
+        pianoNotes.clear();
+        pianoStarts.clear();
+        auditionMidiNotes.clear();
+        if (!keepPianoKeys) piano.clear();
     }
 
     let midiSound: PreviewSound | undefined;
@@ -1075,13 +1454,15 @@ async function main() {
             clearInstrumentPreview();
             midiSound = sound;
             midiTuning = tuning;
+            rack.setAudition(sound.id.startsWith('project:') ? sound.id.slice('project:'.length) : undefined);
+            refreshPiano();
         }
     }
 
     function followMidiSelection() {
         if (!midiSound) selectMidiSound(selectedSound());
         if (auditionVisible()) {
-            selectMidiSound(selectedSound());
+            selectMidiSound(catalogSound ?? selectedSound());
             return;
         }
         const selection = workspace.midiAuditionSelection();
@@ -1094,8 +1475,6 @@ async function main() {
         const named = declaration ?? previewSounds.find(sound => sound.id === 'project:' + identifier) ??
             previewSounds.find(sound => sound.id === 'project:' + selection.name);
         if (named?.config) {
-            instrumentPicker.value = named.id;
-            updatePreviewControls();
             selectMidiSound(named, selection.tuning);
         } else if (selection.config) {
             selectMidiSound({ id: 'inline', name: selection.name ?? 'Track instrument', config: selection.config }, selection.tuning);
@@ -1103,8 +1482,11 @@ async function main() {
     }
 
     function selectedSound() {
-        const selected = previewSounds.find(sound => sound.id === instrumentPicker.value && sound.config);
-        if (selected) return selected;
+        const selected = previewSounds.find(sound => sound.id === (preferredPreviewId || instrumentPicker.value) && sound.config);
+        if (selected) {
+            if (instrumentPicker.value !== selected.id) instrumentPicker.value = selected.id;
+            return selected;
+        }
         const first = previewSounds.find(sound => sound.config) ?? sinePreview;
         if (previewSounds.length) instrumentPicker.value = first.id;
         return first;
@@ -1141,7 +1523,7 @@ async function main() {
         const useFallback = !listed.some(sound => sound.config);
         const next = useFallback ? [...listed, sinePreview] : listed;
         const previous = previewSounds.find(sound => sound.id === instrumentPicker.value);
-        const key = instrumentPicker.value;
+        const key = preferredPreviewId || instrumentPicker.value;
         const names = (sounds: PreviewSound[]) => JSON.stringify(sounds.map(sound => [sound.id, sound.name, Boolean(sound.config)]));
         if (names(next) !== names(previewSounds) || !instrumentPicker.options.length) {
             const group = (label: string, sounds: PreviewSound[]) => {
@@ -1161,14 +1543,30 @@ async function main() {
             instrumentPicker.value = key;
         }
         previewSounds = next;
+        previewRevision = editor.getModel()!.getVersionId();
+        const rackRows = project.flatMap((sound): RackRow[] => {
+            const instrument = song?.instruments.find(item => item.key === 'const:' + sound.id.slice('project:'.length));
+            const config = sound.config;
+            if (!instrument || !config) return [];
+            const site = workspace.selectedInstrumentContext(instrument.name);
+            const gain = site?.site.kind === 'voice' ? config.voice?.gain
+                : site?.site.kind === 'oscillator' && site.source.oscillatorFields(site.binding).has('mixer') ? config.mixer ?? 1
+                    : undefined;
+            return [{ name: instrument.name, muted: instrument.muted ?? false, soloed: instrument.soloed ?? false,
+                kind: config.chip ? 'Chip' : config.voice ? 'Voice' : config.preset_ref?.split('/').at(-1) ?? config.waveform,
+                gain }];
+        });
+        rack.update(rackRows, localSpans && !workspace.recordingLocked());
         const current = selectedSound();
-        if (previous?.id !== current.id || JSON.stringify(previous?.config) !== JSON.stringify(current.config)) clearInstrumentPreview();
-        if (!midiSound || midiSound.id !== 'inline') {
+        if (!catalogSound && (previous?.id !== current.id ||
+            JSON.stringify(previous?.config) !== JSON.stringify(current.config))) clearInstrumentPreview();
+        if (!catalogSound && (!midiSound || midiSound.id !== 'inline')) {
             selectMidiSound(next.find(sound => sound.id === midiSound?.id && sound.config) ?? current, midiTuning);
         }
         updatePreviewControls();
         refreshSelectedEditor();
         followMidiSelection();
+        refreshPiano();
     }
 
     function updatePreviewControls() {
@@ -1183,6 +1581,8 @@ async function main() {
     }
     instrumentPicker.addEventListener('pointerup', unlockPreviewFromSelection);
     instrumentPicker.onchange = event => {
+        preferredPreviewId = instrumentPicker.value;
+        calibration.cancel('Calibration canceled because the preview instrument changed.');
         selectMidiSound(selectedSound());
         workspaceMidiSelection();
         updatePreviewControls();
@@ -1195,37 +1595,19 @@ async function main() {
         if (span) workspace.revealSource(span);
     };
     function refreshSelectedEditor() {
-        if (!auditionVisible()) return;
+        if (!auditionVisible() || previewRevision !== editor.getModel()!.getVersionId()) return;
         const sound = selectedSound();
         const config = sound.id === sinePreview.id ? undefined : sound.config;
-        instrumentEditor.select(config ? sound.id : '', editor.getModel()!.getVersionId(), async signal =>
+        instrumentEditor.select(config ? sound.id : '', previewRevision, async signal =>
             config ? resolveInstrumentEditor(sound, config, signal) : undefined);
     }
 
-    let visualizerEnabled = false;
-    let meterLoad: AbortController | undefined;
-    mountAudioVisualizer({
+    recordListeningPeak = mountAudioVisualizer({
         analyser: () => mixAnalyser,
-        voices: () => [
-            ...player.getSpcVoiceFrames().map(voice => ({ ...voice, source: 'Song' })),
-            ...auditionPlayer.getSpcVoiceFrames().map(voice => ({ ...voice, source: 'Audition', id: 'audition:' + voice.id })),
-        ],
-        playbackLabel: () => player.isPlaying && auditionPlayer.isAuditioning ? 'Song + Audition'
-            : player.isPlaying ? 'Song' : auditionPlayer.isAuditioning ? 'Audition' : 'Waiting for playback',
-        enabled(active) {
-            visualizerEnabled = active;
-            player.setMetering(active);
-            auditionPlayer.setMetering(active);
-            meterLoad?.abort();
-            if (active && player.isPlaying && latestSong?.score) {
-                const controller = new AbortController();
-                meterLoad = controller;
-                const read = chipReader(controller.signal);
-                void prepareChipRenders(latestSong.score, player.sampleRate, read, true).catch(() => {
-                    // Mixed analysis stays available when a source cannot supply voice data.
-                });
-            }
-        },
+        compressorReduction: () => songMonitor?.boosted ? songMonitor.dynamics.reduction : undefined,
+        meterUnavailable: () => Boolean(limiterStatus.textContent),
+        ceiling: listeningCeilingDbtp,
+        audioActive: () => player.isPlaying || auditionPlayer.isAuditioning,
     });
 
     function sampleMappings(draft: InstrumentDraft): SampleMapping[] {
@@ -1260,8 +1642,11 @@ async function main() {
         const reference = config.preset_ref;
         const existing = context && sound.canonical ? () => { workspace.openSelectedInstrument(sound.canonical!); } : undefined;
         const samples = reference ? () => { workspace.showInstruments(); showSounds('samples', true); sampleControls?.selectInstrument(reference); } : undefined;
+        const effects = context?.tracks.length && sound.canonical ? () => {
+            if (workspace.selectRackUse(sound.canonical!)) showSounds('effects', true);
+        } : undefined;
         const result: InstrumentEditorTarget = { name: sound.name, config, existing, duplicate: context?.duplicate,
-            tracks: context?.tracks, samples };
+            tracks: context?.tracks, samples, effects };
         const valid = (request: AbortSignal) => {
             if (request.aborted || signal.aborted || source !== editor.getValue() || archive !== openedArchive ||
                 workspace.recordingLocked()) throw Error('The song or selection changed. Reopen the instrument.');
@@ -1329,38 +1714,47 @@ async function main() {
     renderInstruments(latestSong);
 
     function prepareAuditionPreset(config: Instrument, sound: PreviewSound, draft: ReturnType<typeof instrumentEditor.draft>,
-        signal: AbortSignal): Promise<string> | undefined {
-        const reference = config.preset_ref;
-        if (!reference && !config.chip) return undefined;
+        signal: AbortSignal, sample?: SamplePiano): Promise<PreparedPreview> | undefined {
+        let reference = config.preset_ref;
+        if (!reference && !config.chip && !sample?.draft) return undefined;
         preparedPreview ??= (async () => {
             if (config.chip) {
                 await prepareChipRenders({ events: [{ kind: { Note: { instrument: config } } }] },
-                    auditionPlayer.sampleRate, chipReader(signal), visualizerEnabled);
+                    auditionPlayer.sampleRate, chipReader(signal), false);
             }
-            if (!reference) return '[]';
             const inspection = latestSong;
             if (!presetLoader.getAudioContext()) {
                 presetLoader.setAudioContext(new AudioContext({ sampleRate: auditionPlayer.sampleRate }));
             }
             const archive = openedArchive;
             let staged: OpenSongArchive | undefined;
-            if (archive && draft?.mappings.length) {
+            if (sample?.draft) {
+                if (sample.conflict) throw Error(sample.conflict);
+                const change = await sample.draft();
+                signal.throwIfAborted();
+                reference = change.reference;
+                staged = openSongArchive(change.bytes);
+            } else if (reference && archive && draft?.mappings.length) {
                 const change = await changeSampleMappings(editor.getValue(), archive, inspection?.libraries ?? [], reference, sampleMappings(draft));
-                if (signal.aborted) return '[]';
+                signal.throwIfAborted();
                 staged = openSongArchive(change.bytes);
             }
+            if (!reference) return { json: '[]' };
             try {
                 const stagedDoc = staged ? new SongDocument(staged.playbackSource()) : undefined;
-                let libraries = factory && sound.factory ? [factory] : inspection?.libraries;
+                let libraries = sound.library ? [sound.library] : factory && sound.factory ? [factory] : inspection?.libraries;
                 try {
                     if (stagedDoc) libraries = (stagedDoc.inspection() as Inspection).libraries;
                 } finally { stagedDoc?.free(); }
                 const result = await preparation.prepare([reference], {
-                    libraries, kitBindings: sound.factory ? undefined : inspection?.kit_bindings,
+                    libraries, kitBindings: sound.factory || sound.catalog || sample?.draft ? undefined : inspection?.kit_bindings,
                     baseUrl: document.baseURI, fallback: 'require-sample', signal,
-                    ...(!sound.factory ? (staged ?? archive)?.assetOptions(signal) : undefined),
+                    ...(!sound.factory && !sound.catalog ? (staged ?? archive)?.assetOptions(signal) : undefined),
                 });
-                return result.json;
+                if (sound.catalog && result.substitutions.length) {
+                    throw Error('Preset audio is unavailable. ' + result.substitutions[0].reason);
+                }
+                return { json: result.json, reference };
             } finally { staged?.free(); }
         })();
         return preparedPreview;
@@ -1369,7 +1763,7 @@ async function main() {
     function warmSelectedPreset() {
         const sound = selectedSound();
         const signal = auditionRequest.signal;
-        if (!sound.config?.preset_ref || preparedPreview) return;
+        if (samplePiano() || !sound.config?.preset_ref || preparedPreview) return;
         const pending = prepareAuditionPreset(sound.config, sound, instrumentEditor.draft(), signal);
         pending?.catch(error => {
             if (!signal.aborted && preparedPreview === pending) {
@@ -1379,14 +1773,14 @@ async function main() {
         });
     }
 
-    async function auditionInstrument(pitch: number, velocity: number, on: boolean, tap = false) {
+    async function auditionInstrument(pitch: number, velocity: number, on: boolean, tap = false, sample?: SamplePiano) {
         if (!on) {
             previewKeys.delete(pitch);
             auditionPlayer.releaseMidiNote(pitch);
             return;
         }
         const useEditor = auditionVisible() || tap;
-        const sound = useEditor ? selectedSound() : midiSound ?? selectedSound();
+        const sound = sample ? pianoSound(sample) : catalogSound ?? (useEditor ? selectedSound() : midiSound ?? selectedSound());
         const key = Symbol();
         if (!tap) previewKeys.set(pitch, key);
         const original = sound?.config;
@@ -1394,12 +1788,14 @@ async function main() {
         const signal = auditionRequest.signal;
         const tuning = (useEditor ? undefined : midiTuning) ?? workspace.samplePreviewTuning();
         try {
-            const draft = useEditor && sound.id !== sinePreview.id ? instrumentEditor.draft() : undefined;
+            const draft = !sample && !sound.catalog && useEditor && sound.id !== sinePreview.id ? instrumentEditor.draft() : undefined;
             const config = updateDraftSound(original, draft?.fields ?? {});
             const opening = auditionPlayer.unlock();
-            configureOutput(auditionPlayer);
-            const prepared = prepareAuditionPreset(config, sound, draft, signal);
-            const [presets] = await Promise.all([prepared, opening]);
+            const routing = configureOutput(auditionPlayer);
+            const prepared = prepareAuditionPreset(config, sound, draft, signal, sample);
+            const [presetData] = await Promise.all([prepared, opening, routing]);
+            const presets = presetData?.json;
+            if (presetData?.reference) config.preset_ref = presetData.reference;
             if (signal.aborted || !tap && previewKeys.get(pitch) !== key) return;
             if (!tap && !config.chip && !config.voice) {
                 const preset = config.preset_ref && presets ? { name: config.preset_ref, json: presets } : undefined;
@@ -1407,18 +1803,24 @@ async function main() {
             } else {
                 await auditionPlayer.playNote(pitchName(pitch), velocity, JSON.stringify(config), presets, tuning);
             }
-            if (!signal.aborted) instrumentStatus.textContent = '';
+            if (!signal.aborted) {
+                instrumentStatus.textContent = '';
+                pianoStatus.textContent = '';
+            }
         } catch (error) {
             if (!signal.aborted) {
                 preparedPreview = undefined;
                 instrumentStatus.textContent = String(error);
+                pianoStatus.textContent = String(error);
             }
         }
     }
-    previewButton.onclick = () => { void auditionInstrument(60, 90, true, true); };
+    previewButton.onclick = () => { void auditionInstrument(60, 90, true, true, samplePiano()); };
     document.addEventListener('workspacechange', () => {
         if (auditionVisible()) refreshSelectedEditor();
+        else rackPresets.close();
         workspaceMidiSelection();
+        refreshPiano();
     });
 
     let recordClock = { at: 0, beat: 0, tempo: 120 };
@@ -1429,8 +1831,8 @@ async function main() {
     function previewMidi(pitch: number, velocity: number, target?: { track: string; placement: number }) {
         const instrument = workspace.recordingInstrument(target);
         if (!instrument || instrument.preset_ref && !previewPresets) return;
-        void player.unlock().then(() => {
-            configureOutput();
+        void player.unlock().then(async () => {
+            await configureOutput();
             return player.playNote(pitchName(pitch), velocity, JSON.stringify(instrument), previewPresets || undefined);
         }).catch(error => showStatusWarning(String(error)));
     }
@@ -1452,7 +1854,7 @@ async function main() {
         async start() {
             const beat = player.isPlaying ? player.getCurrentBeat() : seek.valueAsNumber;
             await player.unlock();
-            configureOutput();
+            await configureOutput();
             if (!player.isPlaying && (latestSong?.score.total_beats ?? 0) > beat) {
                 await compileAndPlay({ mode: 'song', startBeat: beat });
             }
@@ -1468,9 +1870,12 @@ async function main() {
         updateTake: workspace.writeLiveTake,
         endTake: workspace.endLiveTake,
         auditionVisible,
-        auditionNote: (pitch, velocity, on) => { void auditionInstrument(pitch, velocity, on); },
+        auditionNote: (pitch, velocity, on) => {
+            routeAudition(auditionMidiNotes, pitch, velocity, on);
+            piano.indicate(pitch, on);
+        },
         auditionControl: (parameter, value) => auditionPlayer.setMidiParameter([], parameter, value),
-        clearAudition: clearInstrumentPreview,
+        clearAudition: () => clearInstrumentPreview(),
         keyPitch: workspace.trackerKeyPitch,
         stepInput: workspace.trackerMidiStep,
         mode: selected => {
@@ -1497,6 +1902,7 @@ async function main() {
         },
         resetAutomation: () => player.clearMidiParameters(),
         monitor(pitch, velocity, on, target) {
+            piano.indicate(pitch, on);
             if (!on) { player.releaseMidiNote(pitch); return; }
             const instrument = workspace.recordingInstrument(target);
             if (instrument?.preset_ref || instrument?.chip || instrument?.voice) {
@@ -1504,13 +1910,13 @@ async function main() {
                 return;
             }
             try {
-                configureOutput();
+                void configureOutput();
                 player.midiNote(pitch, pitchName(pitch), velocity, JSON.stringify(instrument));
             } catch (error) {
                 showStatusWarning(String(error));
             }
         },
-        recording: workspace.setRecording,
+        recording(active) { workspace.setRecording(active); renderInstruments(latestSong); },
         preview: workspace.showRecording,
     });
     workspaceMidiSelection = () => {
@@ -1625,6 +2031,7 @@ async function main() {
     }
 
     function stop(commitRecording = true) {
+        seekWheel.cancel();
         const inArrange = workspace.isArranging();
         const at = inArrange && (player.isPlaying || paused) ? player.getCurrentBeat() : arrangeCursor;
         if (recorder.isBusy()) recorder.finish(commitRecording);
@@ -1638,6 +2045,7 @@ async function main() {
         previewPresets = '';
         activeTarget = undefined;
         activeSnapshot = undefined;
+        activePlaybackSong = undefined;
         player.stop();
         arrangeCursor = inArrange ? at : 0;
         seek.value = String(arrangeCursor);
@@ -1662,9 +2070,10 @@ async function main() {
         arrangeCursor = 0;
         seek.value = '0';
         workspace.setArrangeHead(0);
-        muted.clear();
-        instrumentControlsKey = '';
-        instrumentSong = undefined;
+        rackPresets.close();
+        rack.collapse();
+        preferredPreviewId = '';
+        instrumentPicker.value = '';
         const resetHistory = archiveRevisions.size > 0 || archive !== undefined;
         archiveRevisions.clear();
         activePins = sourcePins(source);
@@ -1729,6 +2138,7 @@ async function main() {
             return copySampleInstrument(context.source, context.archive, context.libraries, sampler);
         },
         showSamples: () => { workspace.showInstruments(); showSounds('samples', true); },
+        keyboardChanged: refreshPiano,
         stopPreview: () => { pendingAudition?.abort(); auditionPlayer.stop(); },
         rekeyAliases: (reference, moves) => {
             const source = editor.getValue();
@@ -1873,6 +2283,13 @@ async function main() {
             void compileAndPlay(audition ? { mode: 'audition', lane: selectedCall.lane } : { mode: 'song' }, player.getCurrentBeat());
         } else void compileAndPlay({ mode, call: selectedCall, audition });
     }
+    function playFirstCall(repeat: boolean) {
+        if (!selectedCall) return;
+        closePlaybackOptions();
+        void compileAndPlay({ mode: 'first', lane: selectedCall.lane, repeat });
+    }
+    playFirst.addEventListener('click', () => playFirstCall(false));
+    loopFirst.addEventListener('click', () => playFirstCall(true));
     callBtn.addEventListener('click', () => playCall('call'));
     loopBtn.addEventListener('click', () => playCall('loop'));
     document.getElementById('new-btn')!.addEventListener('click', () => {
@@ -1976,7 +2393,8 @@ async function main() {
 
     presetBtn.addEventListener('click', () => {
         choosingTrackPreset = false;
-        presetBrowser.toggle();
+        showTab('instruments');
+        rackPresets.open();
     });
 
     // Register Ctrl+Enter as a Monaco keybinding
@@ -1988,9 +2406,9 @@ async function main() {
     });
 
     // Display playback state + stop visualisers when done
-    let bpmForSeek = 120;
     setTimelinePosition = beat => {
         if (!Number.isFinite(beat) || beat < 0) return;
+        seekWheel.cancel();
         arrangeCursor = beat;
         seek.value = String(beat);
         workspace.setArrangeHead(beat);
@@ -2023,6 +2441,7 @@ async function main() {
         showTab,
         showView: workspace.showView,
         showCode: workspace.focusCode,
+        codeOutline: workspace.codeOutline,
     });
     let playheadFrame: number | undefined;
     function refreshPlayhead() {
@@ -2040,7 +2459,7 @@ async function main() {
         bpmForSeek = state.bpm;
         seek.disabled = state.totalBeats <= 0 && (latestSong?.score.total_beats ?? 0) <= 0;
         seek.max = String(Math.max(.25, state.totalBeats || (latestSong?.score.total_beats ?? 0)));
-        if (state.totalBeats > 0 && document.activeElement !== seek) seek.value = String(Math.max(0, state.currentBeat));
+        if (state.totalBeats > 0 && !seekWheel.pending && document.activeElement !== seek) seek.value = String(Math.max(0, state.currentBeat));
         if (!state.playing && !paused && state.totalBeats > 0) {
             activeTarget = undefined;
             updateMonitorControls();

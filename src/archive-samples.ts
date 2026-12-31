@@ -15,6 +15,7 @@ type ProjectIndex = {
 };
 type Zone = {
     keyRange?: { low: number; high: number };
+    velocityRange?: { low: number; high: number };
     pitch: { rootNote: number; fineTuneCents: number; fixedPitch?: boolean };
     sampleRate: number;
     audio: { type: string; path?: string; url?: string; codec?: string; sha256?: string };
@@ -128,7 +129,7 @@ function mappingOf(zone: Zone): SampleMapping {
     };
 }
 
-export function mappingError(mappings: readonly SampleMapping[]): string {
+export function mappingError(mappings: readonly SampleMapping[], velocity: readonly (Zone['velocityRange'] | undefined)[] = []): string {
     for (const [index, value] of mappings.entries()) {
         if (![value.low, value.high, value.root].every(n => Number.isInteger(n) && n >= 0 && n <= 127)) {
             return 'Enter MIDI notes from 0 to 127.';
@@ -138,6 +139,8 @@ export function mappingError(mappings: readonly SampleMapping[]): string {
         for (let other = 0; other < index; other++) {
             const low = Math.max(value.low, mappings[other].low);
             const high = Math.min(value.high, mappings[other].high);
+            const a = velocity[index], b = velocity[other];
+            if (a && b && (a.low > b.high || b.low > a.high)) continue;
             if (low <= high) return `Zones ${other + 1} and ${index + 1} both cover ${noteName(low)}${low === high ? '' : '–' + noteName(high)}.`;
         }
     }
@@ -159,7 +162,7 @@ export function sampleZones(archive: OpenSongArchive | undefined, libraries: Sam
     return zones.map((zone, index) => {
         const mapping = mappingOf(zone);
         const hit = sampler.preset.kitVoices?.find(voice => voice.note === mapping.low && mapping.low === mapping.high);
-        return { label: hit?.id ?? `Zone ${index + 1}`, mapping, oneKey: Boolean(hit),
+        return { label: hit?.id ?? `Zone ${index + 1}`, mapping, velocity: zone.velocityRange, oneKey: Boolean(hit),
             sample: () => ({
                 label: hit?.id ?? sampler.preset.name, rate: zone.sampleRate,
                 bytes: archive.embeddedFile(sources[index]!.path),
@@ -172,7 +175,7 @@ export async function changeSampleMappings(source: string, archive: OpenSongArch
     reference: string, mappings: SampleMapping[]): Promise<SampleArchiveChange> {
     const target = embeddedSampler(archive, libraries, reference);
     if (!target || target.graph.config.zones.length !== mappings.length) throw Error('The sampler changed. Open it again.');
-    const error = mappingError(mappings);
+    const error = mappingError(mappings, target.graph.config.zones.map(zone => zone.velocityRange));
     if (error) throw Error(error);
     for (const voice of target.preset.kitVoices ?? []) {
         const index = target.graph.config.zones.findIndex(zone => {

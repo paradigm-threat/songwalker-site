@@ -1,3 +1,5 @@
+import { StereoTruePeak, truePeakDelay } from './true-peak.ts';
+
 // BS.1770 integrated stereo loudness and 4× windowed-sinc peak estimation at 48 kHz.
 export const masteringRate = 48_000;
 export const targetLufs = -16;
@@ -39,42 +41,6 @@ function weighting(rate: number): Filter {
     return value => highPass(shelf(value));
 }
 
-const taps = 24;
-const phases = [0.25, 0.5, 0.75].map(fraction => {
-    const weights = Array.from({ length: taps }, (_, tap) => {
-        const offset = tap - (taps / 2 - 1) - fraction;
-        const window = 0.5 + 0.5 * Math.cos(Math.PI * offset / (taps / 2));
-        return Math.sin(Math.PI * offset) / (Math.PI * offset) * window;
-    });
-    const sum = weights.reduce((total, weight) => total + weight, 0);
-    return weights.map(weight => weight / sum);
-});
-
-function peakMeasure() {
-    const left = new Float64Array(taps * 2);
-    const right = new Float64Array(taps * 2);
-    let cursor = 0;
-    let peak = 0;
-    return {
-        push(l: number, r: number) {
-            left[cursor] = left[cursor + taps] = l;
-            right[cursor] = right[cursor + taps] = r;
-            cursor = (cursor + 1) % taps;
-            peak = Math.max(peak, Math.abs(l), Math.abs(r));
-            for (const weights of phases) {
-                let betweenLeft = 0;
-                let betweenRight = 0;
-                for (let tap = 0; tap < taps; tap++) {
-                    betweenLeft += weights[tap] * left[cursor + tap];
-                    betweenRight += weights[tap] * right[cursor + tap];
-                }
-                peak = Math.max(peak, Math.abs(betweenLeft), Math.abs(betweenRight));
-            }
-        },
-        get peak() { return peak; },
-    };
-}
-
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 const lufs = (power: number) => -0.691 + 10 * Math.log10(power);
 
@@ -82,7 +48,8 @@ export class MasteringMeter {
     private readonly left: Filter;
     private readonly right: Filter;
     private readonly hopSize: number;
-    private readonly peak = peakMeasure();
+    private readonly peak = new StereoTruePeak();
+    private maxPeak = 0;
     private readonly windows: number[] = [];
     private readonly hops = new Float64Array(4);
     private hop = 0;
@@ -101,7 +68,7 @@ export class MasteringMeter {
         for (let i = 0; i < interleaved.length; i += 2) {
             const left = interleaved[i];
             const right = interleaved[i + 1];
-            this.peak.push(left, right);
+            this.maxPeak = Math.max(this.maxPeak, this.peak.push(left, right));
             this.power += this.left(left) ** 2 + this.right(right) ** 2;
             this.frames++;
             if (this.frames % this.hopSize !== 0) continue;
@@ -116,13 +83,13 @@ export class MasteringMeter {
 
     finish() {
         if (this.result) return this.result;
-        for (let i = 0; i < taps / 2 + 1; i++) this.peak.push(0, 0);
+        for (let i = 0; i <= truePeakDelay; i++) this.maxPeak = Math.max(this.maxPeak, this.peak.push(0, 0));
         const absolute = this.windows.filter(power => lufs(power) >= -70);
         const relative = mean(absolute) * 0.1;
         const gated = absolute.filter(power => power >= relative);
         this.result = {
             lufs: gated.length ? lufs(mean(gated)) : -Infinity,
-            dbtp: 20 * Math.log10(this.peak.peak),
+            dbtp: 20 * Math.log10(this.maxPeak),
         };
         return this.result;
     }
