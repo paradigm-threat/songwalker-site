@@ -521,6 +521,11 @@ browserSuite: try {
             !document.querySelector('#songwalker-media-studio fieldset').disabled &&
             document.querySelector('#songwalker-media-code').value.includes('/test-tone.wav')`),
             'Studio did not expose the active TV media timeline');
+        assert.ok(await evalJs(`[...document.querySelectorAll('#songwalker-media-studio [data-studio-edit]')]
+            .filter(button => !button.hidden).every(button => button.getBoundingClientRect().height >= 44)`),
+            'TV media editing actions need 44px targets');
+        assert.equal(await evalJs(`getComputedStyle(document.querySelector('#songwalker-media-code')).color`),
+            await evalJs(`getComputedStyle(document.querySelector('#songwalker-media-studio fieldset')).color`));
         await click('tab-player');
         assert.equal(await paneExpanded(), 'true');
         await captureLayout('webos-studio-library');
