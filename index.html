@@ -334,10 +334,10 @@
             }
         }
     </style>
-  <script type="module" crossorigin src="/assets/main-BRnMojOt.js"></script>
+  <script type="module" crossorigin src="/assets/main-CA7dG-2-.js"></script>
   <link rel="modulepreload" crossorigin href="/assets/monaco-editor-cmCfzw9_.js">
   <link rel="stylesheet" crossorigin href="/assets/monaco-editor-lE0XZrts.css">
-  <link rel="stylesheet" crossorigin href="/assets/main-CiBBunGR.css">
+  <link rel="stylesheet" crossorigin href="/assets/main-BP4yFpU0.css">
 </head>
 
 <body>
@@ -607,7 +607,7 @@
             <section aria-labelledby="song-examples-heading">
                 <h3 id="song-examples-heading">Examples</h3>
                 <select id="song-select" size="6" aria-labelledby="song-examples-heading">
-                    <option value="first-groove">First Groove</option><option value="sleep-choir">Evening Choir</option><option value="talking-choir">Frère Jacques (Talking Choir)</option><option value="synth-waves">Synth Waves</option><option value="slow-echo">Slow Echo</option><option value="synth-audition">Synth Audition Bank</option><option value="resonant-air-soft">Resonant Air (Soft Sweep)</option><option value="resonant-air-brighter">Resonant Air (Brighter Sweep)</option><option value="voice-greeting">Voice Greeting</option><option value="chiptune-march">Chiptune March</option><option value="piano-ballad">Piano Ballad</option><option value="rock-beat">Rock Beat</option><option value="jazz-cafe">Jazz Café</option><option value="funk-slap">Funk Slap</option><option value="latin-groove">Latin Groove</option><option value="orchestral-sketch">Orchestral Sketch</option><option value="harp-and-strings">Harp &amp; Strings</option><option value="ambient-drift">Ambient Drift</option><option value="432hz-meditation">432 Hz Meditation</option><option value="composite-demo">Composite Demo</option><option value="modern-groove">Modern Groove</option><option value="additive-keys">Additive Keys</option><option value="tidal-sleep">Tidal Sleep · 432 Hz</option>
+                    <option value="first-groove">First Groove</option><option value="sleep-choir">Evening Choir</option><option value="talking-choir">Frère Jacques (Talking Choir)</option><option value="phrase-sampler-harmony">Phrase Sampler Harmony</option><option value="synth-waves">Synth Waves</option><option value="slow-echo">Slow Echo</option><option value="synth-audition">Synth Audition Bank</option><option value="resonant-air-soft">Resonant Air (Soft Sweep)</option><option value="resonant-air-brighter">Resonant Air (Brighter Sweep)</option><option value="voice-greeting">Voice Greeting</option><option value="chiptune-march">Chiptune March</option><option value="piano-ballad">Piano Ballad</option><option value="rock-beat">Rock Beat</option><option value="jazz-cafe">Jazz Café</option><option value="funk-slap">Funk Slap</option><option value="latin-groove">Latin Groove</option><option value="orchestral-sketch">Orchestral Sketch</option><option value="harp-and-strings">Harp &amp; Strings</option><option value="ambient-drift">Ambient Drift</option><option value="432hz-meditation">432 Hz Meditation</option><option value="composite-demo">Composite Demo</option><option value="modern-groove">Modern Groove</option><option value="additive-keys">Additive Keys</option><option value="tidal-sleep">Tidal Sleep · 432 Hz</option>
                 </select>
                 <p id="song-examples-empty" hidden>No matching examples.</p>
                 <div class="roll-tools">
@@ -654,6 +654,7 @@
                         </select>
                     </label>
                     <button id="song-add" type="button">Add note</button>
+                    <button id="song-detect-notes" type="button" aria-haspopup="dialog">Detect Notes</button>
                     <button id="song-undo" type="button">Undo</button>
                 </div>
                 <details id="song-automation-lanes">
@@ -792,6 +793,11 @@
     <section id="panel-instruments" class="workspace-panel instrument-view" role="tabpanel" aria-labelledby="tab-instruments" hidden>
         <div class="instrument-rack-heading">
             <h2>Instrument rack</h2>
+            <details id="song-new-sampler">
+                <summary>New sampler</summary>
+                <button type="button" id="song-open-classic">Classic</button>
+                <button type="button" id="song-open-phrase" aria-haspopup="dialog">Phrase</button>
+            </details>
             <button id="song-rack-browse" type="button" aria-controls="song-rack-browser" aria-expanded="false">Browse presets</button>
         </div>
         <section id="song-rack-browser" class="rack-preset-browser" aria-label="Preset browser" hidden>
@@ -1129,6 +1135,47 @@
         Built with Rust, WebAssembly &amp; Monaco Editor
     </div>
 
+    <dialog id="note-detection-dialog" aria-labelledby="note-detection-title">
+        <div class="note-detection-layout">
+            <h2 id="note-detection-title">Detect Notes</h2>
+            <div id="note-detection-source">
+            <label>Local audio file <input id="note-detection-file" type="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a"></label>
+            <div class="note-detection-row">
+                <label>Start (seconds) <input id="note-detection-start" type="number" step="any" value="0" min="0" required></label>
+                <label>End (seconds) <input id="note-detection-end" type="number" step="any" min="0" required></label>
+                <label>Detection <select id="note-detection-mode"><option value="solo">Single notes</option><option value="chords">Chords</option></select></label>
+                <button type="button" id="note-detection-scan" disabled>Detect</button>
+                <button type="button" id="note-detection-cancel" disabled>Cancel processing</button>
+            </div>
+            <p id="note-detection-status" role="status"></p>
+            <canvas id="note-detection-waveform" width="760" height="120" aria-hidden="true"></canvas>
+            <details><summary>Detected note times</summary><ol id="note-detection-results"></ol></details>
+            <div class="note-detection-row">
+                <button type="button" id="note-detection-original" disabled>Play original</button>
+                <button type="button" id="note-detection-audition" disabled>Play detected notes</button>
+                <button type="button" id="note-detection-stop" disabled>Stop preview</button>
+                <label><input id="note-detection-quantize" type="checkbox"> Quantize to sixteenth notes</label>
+                <button type="button" id="note-detection-apply" disabled>Add notes after song</button>
+                <button type="button" id="note-detection-phrase" disabled>Configure Phrase mode</button>
+            </div>
+            </div>
+            <section id="note-phrase-controls" aria-labelledby="note-phrase-title" hidden>
+                <h3 id="note-phrase-title">Sampler · Phrase</h3>
+                <div id="note-phrase-settings"></div>
+                <div class="note-detection-row" id="note-phrase-preview-controls">
+                    <button type="button" id="note-phrase-load">Apply instrument settings</button>
+                    <button type="button" id="note-phrase-reset" disabled>Reset source position</button>
+                    <label>Note sequence <select id="note-phrase-sequence"><option value="detected">Detected melody</option><option value="arrangement">Selected arrangement clip</option></select></label>
+                    <button type="button" id="note-phrase-preview">Preview sequence</button>
+                    <button type="button" id="note-phrase-embed">Render to Audio</button>
+                </div>
+                <button type="button" id="note-phrase-save" disabled>Add Phrase Sampler</button>
+                <p id="note-phrase-save-status" role="status"></p>
+                <div class="note-detection-row" id="note-phrase-keys" role="group" aria-label="Phrase Instrument audition notes" hidden></div>
+            </section>
+            <button type="button" id="note-detection-close">Close</button>
+        </div>
+    </dialog>
     <dialog id="song-switch-dialog" aria-labelledby="song-switch-title" aria-describedby="song-switch-message">
         <form method="dialog">
             <h2 id="song-switch-title">Unsaved edits</h2>
@@ -1141,7 +1188,7 @@
         </form>
     </dialog>
 
-
+    
 
 </body>
 </html>
