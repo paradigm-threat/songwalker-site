@@ -517,6 +517,10 @@ browserSuite: try {
 
         await click('song-workspace-mode');
         assert.equal(await backState(), true);
+        await until(() => evalJs(`document.querySelector('#songwalker-media-studio details').open &&
+            !document.querySelector('#songwalker-media-studio fieldset').disabled &&
+            document.querySelector('#songwalker-media-code').value.includes('/test-tone.wav')`),
+            'Studio did not expose the active TV media timeline');
         await click('tab-player');
         assert.equal(await paneExpanded(), 'true');
         await captureLayout('webos-studio-library');

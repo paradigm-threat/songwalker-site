@@ -2725,6 +2725,10 @@ async function main() {
         themeChanged: applySongSourceTheme,
         change(state) {
             const media = Boolean(state.active && state.url && !state.url.startsWith('songwalker:'));
+            if (media && mediaPanel.hidden) {
+                const timeline = mediaPanel.querySelector('details');
+                if (timeline) timeline.open = true;
+            }
             mediaPanel.hidden = !media;
             songPanel.hidden = media;
             if (media) {
