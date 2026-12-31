@@ -1,17 +1,8 @@
 import * as sdk from 'songwalker-js';
 
-export type EditorTemplate = 'oscillator' | 'voice' | 'chip' | 'kit' | 'sampler';
-export type EditorValues = Record<string, unknown>;
-export type EditorField = {
-    id: string;
-    label: string;
-    control: 'number' | 'integer' | 'select' | 'text' | 'asset' | 'tags' | 'numbers' | 'aliases' | 'checkbox';
-    default: unknown;
-    min?: number;
-    max?: number;
-    choices?: [string, string][];
-};
-export type EditorSchema = { version: number; template: EditorTemplate; fields: EditorField[]; actions: string[] };
+import { readInstrumentEditor, type EditorSchema, type EditorTemplate, type EditorValues } from './instrument-hook-contract';
+
+export type { EditorField, EditorSchema, EditorTemplate, EditorValues } from './instrument-hook-contract';
 
 type InstrumentSdk = {
     instrument_editor_schema?: (template: EditorTemplate) => string;
@@ -41,17 +32,7 @@ export async function instrumentHook(template: EditorTemplate): Promise<EditorSc
         if (!source) throw Error('This template has no bundled editor hook.');
         runtime ??= loadRuntime();
         const relay = await runtime;
-        const packet = JSON.parse(relay.run_hook_with_file(source, path))?.Element;
-        if (packet?.tag !== 'songwalkerInstrumentEditor' || packet.props?.template?.value !== template ||
-            packet.props?.version?.value !== '1' || packet.children?.length ||
-            Object.keys(packet.props ?? {}).some(key => key !== 'template' && key !== 'version')) {
-            throw Error('The bundled instrument hook returned an unsupported editor.');
-        }
-        const schema = JSON.parse(core.instrument_editor_schema(template)) as EditorSchema;
-        if (schema.version !== 1 || schema.template !== template || !schema.fields.length) {
-            throw Error('The instrument editor contract is incompatible with this build.');
-        }
-        return schema;
+        return readInstrumentEditor(template, relay.run_hook_with_file(source, path), core.instrument_editor_schema(template));
     })();
     schemas.set(template, request);
     return request;
