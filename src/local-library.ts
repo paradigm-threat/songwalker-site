@@ -1,7 +1,12 @@
-type SongContent = { source: string } | { archive: Uint8Array };
-type SavedSong = SongContent & { id: string; name: string; created?: number };
+export type SongContent = { source: string } | { archive: Uint8Array };
+export type SavedSong = SongContent & { id: string; name: string; created?: number; autosaved?: boolean };
 const legacyKey = 'songwalker.projects.v1';
 const storeName = 'songs';
+
+export function localSongId() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte =>
+        byte.toString(16).padStart(2, '0')).join('');
+}
 
 function legacySongs(): SavedSong[] {
     let value: unknown;
@@ -44,80 +49,93 @@ async function readSongs() {
     }
 }
 
-export function mountLocalLibrary(readContent: () => { content: SongContent; persisted: () => void }, openContent: (content: SavedSong) => boolean) {
+export function saveLocalDraft(id: string, name: string, content: SongContent) {
+    return withLibrary('readwrite', store => store.put({
+        ...content, id, name, created: Date.now(), autosaved: true,
+    } satisfies SavedSong));
+}
+
+export async function readLocalSong(id: string) {
+    const legacy = legacySongs().find(song => song.id === id);
+    return legacy ?? await withLibrary<SavedSong | undefined>('readonly', store => store.get(id));
+}
+
+export function mountLocalLibrary(readContent: () => { content: SongContent; persisted: () => void },
+    trackSave: <T>(save: () => Promise<T>) => Promise<T>) {
     const library = document.querySelector<HTMLElement>('#panel-saved')!;
     const name = library.querySelector<HTMLInputElement>('#song-project-name')!;
     const picker = library.querySelector<HTMLSelectElement>('#song-projects')!;
     const save = library.querySelector<HTMLButtonElement>('#song-project-save')!;
-    const open = library.querySelector<HTMLButtonElement>('#song-project-open')!;
+    const play = library.querySelector<HTMLButtonElement>('#song-project-open')!;
+    const queue = library.querySelector<HTMLButtonElement>('#song-project-queue')!;
     const status = library.querySelector<HTMLElement>('#song-project-status')!;
     const empty = library.querySelector<HTMLElement>('#song-saved-empty')!;
     const search = document.querySelector<HTMLInputElement>('#song-library-search')!;
     let songs: SavedSong[] = [];
     let selected = '';
     let busy = false;
+    let readToken = 0;
+
+    function updateButtons() {
+        play.disabled = queue.disabled = busy || !picker.value;
+        save.disabled = busy;
+    }
 
     function render() {
         const query = search.value.trim().toLocaleLowerCase();
         const matches = songs.filter(song => song.name.toLocaleLowerCase().includes(query));
-        picker.replaceChildren(...matches.map(song => new Option(song.name, song.id)));
+        const scroll = picker.scrollTop;
+        picker.replaceChildren(...matches.map(song => new Option(song.name + (song.autosaved ? ' (Autosaved)' : ''), song.id)));
         picker.value = selected;
-        open.disabled = busy || !picker.value;
-        save.disabled = busy;
+        picker.scrollTop = scroll;
+        updateButtons();
         empty.hidden = matches.length > 0;
         empty.textContent = songs.length ? 'No matching saved songs.' : 'No songs saved on this device.';
     }
 
-    picker.onchange = () => {
-        selected = picker.value;
-        open.disabled = busy || !selected;
-    };
+    picker.onchange = () => { selected = picker.value; updateButtons(); };
     search.addEventListener('input', render);
-    busy = true;
-    render();
-    void readSongs().then(saved => { songs = saved; })
-        .catch(() => { status.textContent = 'Saved songs could not be read.'; })
-        .finally(() => { busy = false; render(); });
-    library.closest('#panel-library')!.addEventListener('songlibraryopen', async () => {
+    async function refresh() {
         if (busy) return;
+        const token = ++readToken;
         try {
             const saved = await readSongs();
-            if (!busy) { songs = saved; render(); }
-        } catch { status.textContent = 'Saved songs could not be read.'; }
-    });
-    save.onclick = async () => {
+            if (!busy && token === readToken) { songs = saved; render(); }
+        } catch {
+            if (!busy && token === readToken) status.textContent = 'Saved songs could not be read.';
+        }
+    }
+    render();
+    void refresh();
+    document.querySelector('#panel-player')!.addEventListener('workspaceactivate', () => void refresh());
+    save.onclick = () => void trackSave(async () => {
         if (busy) return;
         busy = true;
-        render();
+        ++readToken;
+        updateButtons();
         try {
             const { content, persisted } = readContent();
             const existing = await readSongs();
-            if (existing.length >= 50) throw Error('Storage limit reached. Export this song as a file.');
+            if (existing.filter(song => !song.autosaved).length >= 50) {
+                throw Error('Storage limit reached. Export this song as a file.');
+            }
             const base = name.value.trim() || 'Song ' + (existing.length + 1);
             const names = new Set(existing.map(song => song.name));
             let value = base;
             for (let suffix = 2; names.has(value); suffix++) value = base + ' (' + suffix + ')';
-            const id = crypto.randomUUID();
+            const id = localSongId();
             const song = { id, name: value, created: Date.now(), ...content };
             await withLibrary('readwrite', store => store.add(song));
             persisted();
-            songs = [song, ...existing];
             selected = id;
             status.textContent = 'Saved ' + value + ' on this device.';
         } catch (error) {
             status.textContent = 'Could not save song. ' + String(error);
         } finally {
             busy = false;
-            render();
+            await refresh();
+            updateButtons();
         }
-    };
-    open.onclick = () => {
-        try {
-            const song = songs.find(entry => entry.id === picker.value);
-            if (!song) return;
-            if (openContent(song)) status.textContent = 'Opened ' + song.name + '.';
-        } catch (error) {
-            status.textContent = 'Could not open song. ' + String(error);
-        }
-    };
+    });
+    return { picker, play, queue, refresh, name: (id: string) => songs.find(song => song.id === id)?.name };
 }
