@@ -324,6 +324,17 @@ browserSuite: try {
         await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
         await send('Page.navigate', { url: address + '/?player-workspace' });
         await ready();
+        if (isSnesology) {
+            assert.equal(await evalJs('document.querySelector(".site-header h1 a").textContent.trim()'), 'SNESology');
+        } else {
+            await until(() => evalJs(`(() => {
+                const logo = document.querySelector('.site-header h1 a img');
+                if (!logo?.complete || logo.alt !== 'Songwalker' || logo.naturalWidth !== 486) return false;
+                const header = logo.closest('header');
+                const image = logo.getBoundingClientRect();
+                return image.width > 110 && image.height < 20 && header.getBoundingClientRect().height <= 40;
+            })()`), 'The compact Songwalker logo did not fit beside the desktop tabs');
+        }
         assert.ok(await visible('panel-editor'));
         await click('tab-player');
         assert.ok(await visible('panel-player'));
@@ -4005,7 +4016,7 @@ browserSuite: try {
     await evalJs('document.querySelector("#stop-btn").click()');
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/' });
     await until(() => evalJs('window.musicPlayAttached && document.querySelector(".monaco-editor")'), 'Songwalker editor did not load');
-    assert.equal(await evalJs('document.querySelector("h1").textContent.trim()'), isSnesology ? 'SNESology' : 'Songwalker');
+    assert.equal(await evalJs('document.querySelector(".site-header h1").getAttribute("aria-label")'), isSnesology ? 'SNESology' : 'Songwalker');
     assert.equal(await evalJs('document.querySelector("link[rel=canonical]").href'),
         isSnesology ? 'https://snesology.org/' : 'https://songwalker.net/');
     console.log('Cold editor timing:', await evalJs(`JSON.stringify({

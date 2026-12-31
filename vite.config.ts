@@ -107,6 +107,8 @@ function siteBranding(): Plugin {
     const name = isSnesology ? 'SNESology' : 'Songwalker';
     const values = {
         NAME: name,
+        BRAND: isSnesology ? name :
+            '<img class="site-brand-image" src="/songwalker-header-wordmark.png" alt="Songwalker" width="486" height="75">',
         TITLE: isSnesology ? 'SNESology — Retro Music Composer' : 'Songwalker — Song Editor',
         DESCRIPTION: isSnesology
             ? 'Compose retro music in the browser with Songwalker and the SNESology instrument library.'
@@ -121,7 +123,7 @@ function siteBranding(): Plugin {
             order: 'pre',
             handler(html, context) {
                 if (context.path !== '/index.html' && context.path !== '/') return html;
-                return html.replace(/%SITE_(NAME|TITLE|DESCRIPTION|URL|ICON)%/g,
+                return html.replace(/%SITE_(NAME|BRAND|TITLE|DESCRIPTION|URL|ICON)%/g,
                     (_, field: keyof typeof values) => values[field])
                     .replace('<!-- bundled-examples -->', exampleList.map(([slug, name]) =>
                         `<option value="${slug}">${name}</option>`).join(''))
