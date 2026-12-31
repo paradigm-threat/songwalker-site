@@ -441,7 +441,7 @@
     <section class="workspace-panel" id="panel-library" role="tabpanel" aria-labelledby="tab-library" hidden>
         <div class="roll-tools song-file-actions">
             <button id="new-btn" type="button">New song</button>
-            <button id="open-btn" type="button">Open .sw or .swa</button>
+            <button id="open-btn" type="button">Open song or MIDI</button>
             <button id="save-btn" type="button">Export .sw</button>
             <button id="voice-archive-btn" type="button" hidden>Export voice archive</button>
         </div>
@@ -468,6 +468,7 @@
             <summary>File tools</summary>
             <div class="roll-tools">
                 <button id="export-btn" type="button">Export WAV</button>
+                <button id="export-midi-btn" type="button">Export MIDI</button>
                 <button id="preset-btn" type="button">Presets</button>
             </div>
         </details>
@@ -904,6 +905,7 @@
         <ul id="song-command-results"></ul>
     </section>
     </div>
+    <p id="midi-file-status" class="midi-file-status" role="status"></p>
     <div class="editor-statusbar">
         <div class="status-left">
             <span id="status-errors" class="status-errors" role="alert"></span>

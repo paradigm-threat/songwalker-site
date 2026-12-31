@@ -1,3 +1,4 @@
+import { midiFixture } from './midi-file-fixture.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -240,6 +241,79 @@ browserSuite: try {
         assert.deepEqual(pageErrors, []);
         await evalJs(`document.querySelector('#stop-btn').click()`);
         console.log(`Chrome played ${title} offline with no separate sample requests.`);
+        break browserSuite;
+    }
+    if (process.env.SONGWALKER_MIDI_FILE_ONLY === '1') {
+        const address = 'http://127.0.0.1:' + server.address().port + '/?midi-file#song-editor';
+        await send('Page.navigate', { url: address });
+        await until(() => evalJs('window.musicPlayAttached'), 'MIDI file fixture did not initialize');
+        const bytes = JSON.stringify([...midiFixture()]);
+        await evalJs(`window.showOpenFilePicker = async () => [{ async getFile() {
+            return new File([Uint8Array.from(${bytes})], "tempo-change.mid", {type: 'audio/midi'});
+        }}];
+        document.querySelector('#tab-library').click();
+        document.querySelector('#open-btn').focus();`);
+        for (const type of ['rawKeyDown', 'keyUp']) {
+            await send('Input.dispatchKeyEvent', {type, key:' ', code:'Space', windowsVirtualKeyCode:32});
+        }
+        const fileStatus = () => evalJs('document.querySelector("#midi-file-status").textContent');
+        await until(async () => (await fileStatus()).includes('Imported 2 MIDI notes.'), 'MIDI import did not finish');
+        assert.match(await fileStatus(), /Original tempo changes are retained/);
+        await evalJs(`const view = document.querySelector('#song-view'); view.value = 'tracker';
+            view.dispatchEvent(new Event('change'));`);
+        const leadCell = '#tracker-grid td[data-track="midi_t2_c3"][aria-label*="A4"]';
+        await until(() => evalJs('Boolean(document.querySelector(' + JSON.stringify(leadCell) + '))'), 'The imported lead was absent from Tracker');
+        await evalJs('document.querySelector(' + JSON.stringify(leadCell) + ').click()');
+        for (const type of ['rawKeyDown', 'keyUp']) {
+            await send('Input.dispatchKeyEvent', { type, key: 'q', code: 'KeyQ', modifiers: 2, windowsVirtualKeyCode: 81 });
+        }
+        const editedCell = '#tracker-grid td[data-track="midi_t2_c3"][aria-label*="A#4"]';
+        await until(() => evalJs('Boolean(document.querySelector(' + JSON.stringify(editedCell) + '))'), 'Tracker did not transpose the imported lead');
+        await evalJs(`window.showSaveFilePicker = async options => ({
+            async createWritable() { return {
+                async write(data) { window.exportedMidi = [...new Uint8Array(data)]; window.exportedMidiName = options.suggestedName },
+                async close() {}
+            }; }
+        });
+        document.querySelector('#tab-library').click(); document.querySelector('#export-midi-btn').click();`);
+        await until(async () => (await fileStatus()).startsWith('Exported MIDI.'), 'Edited MIDI did not export');
+        assert.equal(await evalJs('window.exportedMidiName'), 'song.mid');
+        assert.deepEqual(await evalJs('window.exportedMidi.slice(0, 14)'), [77,84,104,100,0,0,0,6,0,1,0,3,1,224]);
+        const output = await evalJs('window.exportedMidi');
+        const contains = (values) => output.some((_, index) => values.every((value, offset) => output[index+offset] === value));
+        assert(contains([131,96,255,81,3,15,66,64]), 'Export lost the tempo change at tick 480');
+        assert(contains([129,112,146,70,90]), 'Export lost the edited note or its original tick');
+        assert(contains([120,178,64,127]), 'Export lost sustain');
+        await evalJs(`window.showOpenFilePicker = async () => [{ async getFile() {
+            return new File([Uint8Array.from(window.exportedMidi)], 'edited.mid');
+        }}];
+        document.querySelector('#open-btn').click();`);
+        await until(async () => (await fileStatus()).includes('Imported 2 MIDI notes.'), 'Exported MIDI could not be reopened');
+        assert.match(await evalJs('localStorage.getItem(' + storageKey + ')'), /A#4\*90/);
+        const reopenedSong = await evalJs('localStorage.getItem(' + storageKey + ')');
+        await send('Emulation.setDeviceMetricsOverride', {
+            width: 390, height: 844, deviceScaleFactor: 1, mobile: true,
+        });
+        await evalJs(`window.showOpenFilePicker = async () => [{ async getFile() {
+            return new File([Uint8Array.from([0, 1, 2])], 'invalid.mid');
+        }}];
+        document.querySelector('#tab-library').click();
+        document.querySelector('#open-btn').focus();`);
+        assert.equal(await evalJs('document.activeElement.id'), 'open-btn');
+        for (const type of ['rawKeyDown', 'keyUp']) {
+            await send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+        }
+        await until(async () => (await fileStatus()).startsWith('MIDI import failed.'), 'Invalid MIDI was not reported');
+        assert.equal(await evalJs('document.querySelector("#midi-file-status").getAttribute("role")'), 'status');
+        assert.equal(await evalJs('document.querySelector("#open-btn").getAttribute("aria-disabled")'), 'false');
+        assert.equal(await evalJs('localStorage.getItem(' + storageKey + ')'), reopenedSong);
+        assert.ok(await evalJs(`(() => {
+            const button = document.querySelector("#open-btn");
+            const rect = button.getBoundingClientRect();
+            return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth;
+        })()`), 'The open control should fit on the narrow screen');
+        assert.deepEqual(pageErrors, []);
+        console.log('Chrome imported MIDI, edited a note in Tracker, exported the retained tempo and controls, and reopened the result.');
         break browserSuite;
     }
     if (process.env.SONGWALKER_QUALITY_ONLY === '1') {

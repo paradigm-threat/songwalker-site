@@ -1,3 +1,4 @@
+import { convertMidiFile } from './midi-file';
 import { mountSongQuality } from './song-quality';
 import { mountAudioVisualizer } from './audio-visualizer';
 import { mountWorkspaceWindow } from './workspace-window';
@@ -61,7 +62,7 @@ async function openFile(): Promise<File | null> {
     if (hasFileSystemAccess()) {
         try {
             const [handle] = await (window as any).showOpenFilePicker({
-                types: [{ description: 'Songwalker files', accept: { 'text/plain': ['.sw', '.txt'], 'application/octet-stream': ['.swa'] } }],
+                types: [{ description: 'Songwalker files', accept: { 'text/plain': ['.sw', '.txt'], 'application/octet-stream': ['.swa'], 'audio/midi': ['.mid', '.midi'] } }],
             });
             return await handle.getFile();
         } catch {
@@ -71,7 +72,7 @@ async function openFile(): Promise<File | null> {
         return new Promise((resolve) => {
             const input = document.createElement('input');
             input.type = 'file';
-            input.accept = '.sw,.swa,.txt';
+            input.accept = '.sw,.swa,.txt,.mid,.midi';
             input.oncancel = () => resolve(null);
             input.onchange = async () => {
                 const file = input.files?.[0];
@@ -83,8 +84,8 @@ async function openFile(): Promise<File | null> {
 }
 
 async function saveFile(source: string | ArrayBuffer, name: string): Promise<boolean> {
-    const mime = typeof source === 'string' ? 'text/plain' : 'application/octet-stream';
     const extension = name.slice(name.lastIndexOf('.'));
+    const mime = extension === '.mid' ? 'audio/midi' : typeof source === 'string' ? 'text/plain' : 'application/octet-stream';
     if (hasFileSystemAccess()) {
         try {
             const handle = await (window as any).showSaveFilePicker({
@@ -1861,17 +1862,71 @@ async function main() {
     });
     stopBtn.addEventListener('click', () => stop());
 
+    const exportMidiBtn = document.querySelector<HTMLButtonElement>('#export-midi-btn')!;
+    const midiFileStatus = document.querySelector<HTMLElement>('#midi-file-status')!;
+    let midiFileBusy = false;
+    function setMidiFileBusy(busy: boolean) {
+        midiFileBusy = busy;
+        openBtn.setAttribute('aria-disabled', String(busy));
+        exportMidiBtn.setAttribute('aria-disabled', String(busy));
+    }
+
     openBtn.addEventListener('click', async () => {
+        if (midiFileBusy) return;
         finishExampleLoad();
+        const version = editVersion();
+        setMidiFileBusy(true);
+        midiFileStatus.textContent = '';
+        let importingMidi = false;
         try {
             const file = await openFile();
-            if (!file) return;
-            const contents = await readSongFile(file);
-            if (typeof contents === 'string') openSource(contents);
-            else openArchive(contents);
-            showTab('editor', true);
+            if (!file || version !== editVersion()) return;
+            if (/\.midi?$/i.test(file.name)) {
+                importingMidi = true;
+                if (workspace.recordingLocked()) throw new Error('Stop recording before opening a MIDI file.');
+                if (file.size > 4 * 1024 * 1024) throw new Error('Choose a MIDI file under 4 MiB.');
+                midiFileStatus.textContent = 'Importing MIDI…';
+                const result = await convertMidiFile({ kind: 'import', bytes: await file.arrayBuffer() });
+                if (result.kind !== 'import') throw new Error('MIDI import did not return an editable song.');
+                if (version !== editVersion() || workspace.recordingLocked()) {
+                    throw new Error('The workspace changed during MIDI import. Open the file again when ready.');
+                }
+                openSource(result.source);
+                showTab('editor', true);
+                midiFileStatus.textContent = 'Imported ' + result.notes + ' MIDI notes. ' + result.warnings.join(' ');
+            } else {
+                const contents = await readSongFile(file);
+                if (version !== editVersion()) return;
+                if (typeof contents === 'string') openSource(contents);
+                else openArchive(contents);
+                showTab('editor', true);
+            }
         } catch (error) {
-            showStatusError(String(error));
+            if (importingMidi) {
+                midiFileStatus.textContent = 'MIDI import failed. ' + (error instanceof Error ? error.message : String(error));
+            } else {
+                showStatusError(String(error));
+            }
+        } finally {
+            setMidiFileBusy(false);
+        }
+    });
+
+    exportMidiBtn.addEventListener('click', async () => {
+        if (midiFileBusy) return;
+        setMidiFileBusy(true);
+        midiFileStatus.textContent = 'Exporting MIDI…';
+        try {
+            const snapshot = workspace.playbackSnapshot();
+            const result = await convertMidiFile({ kind: 'export', source: snapshot.playbackSource });
+            if (result.kind !== 'export') throw new Error('MIDI export did not return a file.');
+            if (!workspace.isCurrent(snapshot)) throw new Error('The song changed during MIDI export. Export the current version again.');
+            const saved = await saveFile(result.bytes, 'song.mid');
+            midiFileStatus.textContent = saved ? ['Exported MIDI.', ...result.warnings].join(' ') : 'MIDI export cancelled.';
+        } catch (error) {
+            midiFileStatus.textContent = 'MIDI export failed. ' + (error instanceof Error ? error.message : String(error));
+        } finally {
+            setMidiFileBusy(false);
         }
     });
 

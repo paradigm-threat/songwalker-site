@@ -41,6 +41,8 @@ const exampleList = [
     ['talking-choir', 'Frère Jacques (Talking Choir)'],
     ['synth-waves', 'Synth Waves'],
     ['slow-echo', 'Slow Echo'],
+    ['resonant-air-soft', 'Resonant Air (Soft Sweep)'],
+    ['resonant-air-brighter', 'Resonant Air (Brighter Sweep)'],
     ['voice-greeting', 'Voice Greeting'],
     ['chiptune-march', 'Chiptune March'],
     ['piano-ballad', 'Piano Ballad', true],

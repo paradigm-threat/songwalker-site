@@ -692,3 +692,7 @@ html.songwalker-expanded .editor-statusbar {
 #panel-quality li { margin-block: .75rem; overflow-wrap: anywhere; }
 #panel-quality li p { margin-block: .25rem; }
 #panel-quality li button + button { margin-inline-start: .4rem; }
+
+/* Keep conversion notices visible across workspace tabs. */
+.midi-file-status { margin: 0; padding: .35rem .75rem; overflow-wrap: anywhere; }
+.midi-file-status:empty { padding: 0; }

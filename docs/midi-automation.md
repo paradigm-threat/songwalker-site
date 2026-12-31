@@ -53,3 +53,5 @@ Opening Instruments during a take routes MIDI to preview and keeps the take runn
 
 
 The bottom **MIDI** line shows the selected input, the most recent note or controller message, and the event count. Events from another connected port are marked **unselected**. Timing clock and active sensing count as traffic while leaving the last note or controller message visible.
+
+For standard `.mid` and `.midi` files, see [MIDI file interchange](midi-files.md).
