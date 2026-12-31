@@ -1,12 +1,12 @@
 {
-  "editor": "e322a2523c0e275f6eb78d5d3b75ec13b6b58915",
-  "sdk": "76d6d5f66a6a65eda6989510f87126aabfbc8dea",
+  "editor": "34eec863f54be7fc188a2c9b04d89a4dadafed1d",
+  "sdk": "c402f4682f4fc25552283c7dd6609db69bee8784",
   "site": "songwalker-web",
   "archiveFormat": 1,
   "sampleEditor": 1,
   "restMigration": false,
   "legacyRestPlayback": false,
-  "coreWasmSha256": "492ab4746b257b8472e308ce3a2ac9ca62c8d57e2c5c70f7135077d18f492bcf",
+  "coreWasmSha256": "f6572198331102e80514f1c291940a13f8661ad61ea1db06266c55175cddd7ef",
   "codeCursor": 1,
   "firstGrooveSha256": "b7efb4e56685ff254aca50a07176a3a906b46fcdaea99fd6564bf3c922743da6",
   "tvAdjacentFocus": 1,
@@ -14,11 +14,11 @@
   "sleepChoirSha256": "bfc2dd6c5fb2d07abf54db5e1f7fcdc7913114cbf86e69421222ef295ed11a37",
   "continuousTracker": true,
   "editorDensityControls": true,
-  "core": "76b81e8ebf3cddee7044c98e16e635da7e54d6ac",
+  "core": "8099b0ff37730897c139db9b45d2661a1d4a1dd1",
   "modernCatalog": "2196b3ace302abe5c429ac555b5251fc10ae6e7e",
   "modernEssentials": true,
   "pitchAndFilterModulation": true,
-  "offlineExampleCount": 20,
+  "offlineExampleCount": 22,
   "exampleArchives": {
     "432hz-meditation": "cf625ed333d18b6429c7da2e274729a2c0c0d9bea64ae170421f92bae6f0dbd4",
     "additive-keys": "61eccb6afd7dbc6722bdebade2784952c94880f6c6d8af8f2dfa0aba6055d102",
@@ -39,7 +39,9 @@
     "synth-waves": "5024e03bff0a130b0fc4f5fe7313343ad5d55cf104eed9735c8dc2152de201e5",
     "talking-choir": "8bb17ae96a4b972eadf9d3a5b691d0a0a845b32adf98e0deacea75c4bff72b76",
     "tidal-sleep": "5e5623cf6217005c37c48155cefe1b6d5f6a10e745e712dfecc9d8deeaa4f722",
-    "voice-greeting": "2044474093c2845d2b82ada4b313f9675ab3cd0d0dbdb6ed322434137ab6b2dc"
+    "voice-greeting": "2044474093c2845d2b82ada4b313f9675ab3cd0d0dbdb6ed322434137ab6b2dc",
+    "resonant-air-soft": "02ab0ad508430a6debae9e4d4e88a331b10adac1840d44e38e919cb9357c0ab9",
+    "resonant-air-brighter": "f07468d118e56aabd548b31640e23bf0868600aebdbb669263d18c627bb33a58"
   },
   "versionedExampleArchives": {
     "432hz-meditation": "songs/432hz-meditation-cf625ed333d18b64.swa",
@@ -61,19 +63,21 @@
     "synth-waves": "songs/synth-waves-5024e03bff0a130b.swa",
     "talking-choir": "songs/talking-choir-8bb17ae96a4b972e.swa",
     "tidal-sleep": "songs/tidal-sleep-5e5623cf6217005c.swa",
-    "voice-greeting": "songs/voice-greeting-2044474093c2845d.swa"
+    "voice-greeting": "songs/voice-greeting-2044474093c2845d.swa",
+    "resonant-air-soft": "songs/resonant-air-soft-02ab0ad508430a6d.swa",
+    "resonant-air-brighter": "songs/resonant-air-brighter-f07468d118e56aab.swa"
   },
   "pitchedTrackCalls": true,
   "trackEffects": true,
-  "editorBundle": "assets/main-TPPCOMsz.js",
-  "coreWasm": "assets/songwalker_core_bg-CesHaTWh.wasm",
+  "editorBundle": "assets/main-DkigHQ9n.js",
+  "coreWasm": "assets/songwalker_core_bg-jaXXiXUu.wasm",
   "sampleWorkspace": true,
   "pitchAnalysis": true,
   "sampleRanges": true,
   "singleTimingModel": true,
   "isolatedTrackState": true,
   "retroDrumKit": "snesology-retro/v1",
-  "sdkPin": "76d6d5f66a6a65eda6989510f87126aabfbc8dea",
+  "sdkPin": "c402f4682f4fc25552283c7dd6609db69bee8784",
   "catalog": "68253d4543995fcf8353000419153694cc21a80c",
   "samplePreviewTrackTuning": true,
   "silentUnmappedKeys": true,
@@ -88,7 +92,7 @@
   "chipWasmSha256": "69f58841b94a8c212d6538ef0551ed70ce350acd42d7e1968db54e2a5203b26a",
   "mastering": true,
   "listeningLimiter": true,
-  "wasmSdkPackageSha256": "d628bc82cc25249e37a9dad16ad4a0050e13339150f555ba6c6f8d02bdee8686",
+  "wasmSdkPackageSha256": "7328c11ed92f93ec1dc5bb4a551d832de2e3fbe0726bc3be0f6409760e625e5b",
   "demoLoudnessAudit": {
     "432hz-meditation": {
       "44100": {
@@ -313,5 +317,8 @@
   },
   "choirVowels": true,
   "audioQa": true,
-  "audioQaWorker": "assets/song-quality.worker-BzsWCFWj.js"
+  "audioQaWorker": "assets/song-quality.worker-C7TcqBf7.js",
+  "midiFileWorker": "assets/midi-file.worker-CAno69Z0.js",
+  "midiFileInterchange": true,
+  "samplerVelocityLayers": true
 }
