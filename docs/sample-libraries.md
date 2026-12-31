@@ -183,3 +183,9 @@ Hear the original at 0:00, Natural at 0:02.5, and Hard Tune at 0:05.
 holds one note. Natural retunes it to E5, A5, F♯5, E5 at 0:04.5, and Hard Tune
 plays C♯5, G♯5, D♯5, B5 at 0:09. Both passes preserve the source timing.
 [Recording and clearance](../src/examples/audio/README.md#sustained-vocal-and-two-new-melodies)
+
+The arrangement enters at 0:14 in **One Voice, Two New Melodies**. It brings
+the lead together with two CC0 companion voices, a four-chord keyboard part,
+bass and the Workshop drum kit. **Silver Moon** and **Feel the Rhythm** also
+end with short band arrangements after their isolated vocal comparisons.
+[Ensemble recording credits](../src/examples/audio/README.md#ensemble-voices)
