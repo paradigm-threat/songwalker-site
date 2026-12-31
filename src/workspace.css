@@ -428,6 +428,8 @@ html.songwalker-expanded .editor-statusbar {
     gap: .3rem;
     padding-inline: .55rem;
 }
+#song-midi-quick-connect { min-block-size: 40px; padding-inline: .8rem; }
+#song-midi-quick-connect:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .transport-actions button > svg { inline-size: 1rem; block-size: 1rem; flex: none; }
 #play-btn:not([data-playing]) .pause-icon, #play-btn[data-playing] .play-icon { display: none; }
 .play-split { position: relative; display: inline-flex; }

@@ -1187,6 +1187,7 @@ async function main() {
         workspaceMidiSelection();
         updatePreviewControls();
         refreshSelectedEditor();
+        warmSelectedPreset();
         unlockPreviewFromSelection(event);
     };
     previewSource.onclick = () => {
@@ -1327,6 +1328,57 @@ async function main() {
     refreshInstruments = renderInstruments;
     renderInstruments(latestSong);
 
+    function prepareAuditionPreset(config: Instrument, sound: PreviewSound, draft: ReturnType<typeof instrumentEditor.draft>,
+        signal: AbortSignal): Promise<string> | undefined {
+        const reference = config.preset_ref;
+        if (!reference && !config.chip) return undefined;
+        preparedPreview ??= (async () => {
+            if (config.chip) {
+                await prepareChipRenders({ events: [{ kind: { Note: { instrument: config } } }] },
+                    auditionPlayer.sampleRate, chipReader(signal), visualizerEnabled);
+            }
+            if (!reference) return '[]';
+            const inspection = latestSong;
+            if (!presetLoader.getAudioContext()) {
+                presetLoader.setAudioContext(new AudioContext({ sampleRate: auditionPlayer.sampleRate }));
+            }
+            const archive = openedArchive;
+            let staged: OpenSongArchive | undefined;
+            if (archive && draft?.mappings.length) {
+                const change = await changeSampleMappings(editor.getValue(), archive, inspection?.libraries ?? [], reference, sampleMappings(draft));
+                if (signal.aborted) return '[]';
+                staged = openSongArchive(change.bytes);
+            }
+            try {
+                const stagedDoc = staged ? new SongDocument(staged.playbackSource()) : undefined;
+                let libraries = factory && sound.factory ? [factory] : inspection?.libraries;
+                try {
+                    if (stagedDoc) libraries = (stagedDoc.inspection() as Inspection).libraries;
+                } finally { stagedDoc?.free(); }
+                const result = await preparation.prepare([reference], {
+                    libraries, kitBindings: sound.factory ? undefined : inspection?.kit_bindings,
+                    baseUrl: document.baseURI, fallback: 'require-sample', signal,
+                    ...(!sound.factory ? (staged ?? archive)?.assetOptions(signal) : undefined),
+                });
+                return result.json;
+            } finally { staged?.free(); }
+        })();
+        return preparedPreview;
+    }
+
+    function warmSelectedPreset() {
+        const sound = selectedSound();
+        const signal = auditionRequest.signal;
+        if (!sound.config?.preset_ref || preparedPreview) return;
+        const pending = prepareAuditionPreset(sound.config, sound, instrumentEditor.draft(), signal);
+        pending?.catch(error => {
+            if (!signal.aborted && preparedPreview === pending) {
+                preparedPreview = undefined;
+                instrumentStatus.textContent = String(error);
+            }
+        });
+    }
+
     async function auditionInstrument(pitch: number, velocity: number, on: boolean, tap = false) {
         if (!on) {
             previewKeys.delete(pitch);
@@ -1346,46 +1398,13 @@ async function main() {
             const config = updateDraftSound(original, draft?.fields ?? {});
             const opening = auditionPlayer.unlock();
             configureOutput(auditionPlayer);
-            if (config.preset_ref || config.chip) {
-                const reference = config.preset_ref;
-                preparedPreview ??= (async () => {
-                    if (config.chip) {
-                        await prepareChipRenders({ events: [{ kind: { Note: { instrument: config } } }] },
-                            auditionPlayer.sampleRate, chipReader(signal), visualizerEnabled);
-                    }
-                    if (!reference) return '[]';
-                    const inspection = latestSong;
-                    if (!presetLoader.getAudioContext()) {
-                        presetLoader.setAudioContext(new AudioContext({ sampleRate: auditionPlayer.sampleRate }));
-                    }
-                    const archive = openedArchive;
-                    let staged: OpenSongArchive | undefined;
-                    if (archive && draft?.mappings.length) {
-                        const change = await changeSampleMappings(editor.getValue(), archive, inspection?.libraries ?? [], reference, sampleMappings(draft));
-                        if (signal.aborted) return '[]';
-                        staged = openSongArchive(change.bytes);
-                    }
-                    try {
-                        const stagedDoc = staged ? new SongDocument(staged.playbackSource()) : undefined;
-                        let libraries = factory && sound.factory ? [factory] : inspection?.libraries;
-                        try {
-                            if (stagedDoc) libraries = (stagedDoc.inspection() as Inspection).libraries;
-                        } finally { stagedDoc?.free(); }
-                        const result = await preparation.prepare([reference], {
-                            libraries, kitBindings: sound.factory ? undefined : inspection?.kit_bindings,
-                            baseUrl: document.baseURI, fallback: 'require-sample', signal,
-                            ...(!sound.factory ? (staged ?? archive)?.assetOptions(signal) : undefined),
-                        });
-                        return result.json;
-                    } finally { staged?.free(); }
-                })();
-            }
-            if (!tap && !config.preset_ref && !config.chip && !config.voice) {
-                auditionPlayer.midiNote(pitch, pitchName(pitch), velocity, JSON.stringify(config), tuning);
-                await opening;
+            const prepared = prepareAuditionPreset(config, sound, draft, signal);
+            const [presets] = await Promise.all([prepared, opening]);
+            if (signal.aborted || !tap && previewKeys.get(pitch) !== key) return;
+            if (!tap && !config.chip && !config.voice) {
+                const preset = config.preset_ref && presets ? { name: config.preset_ref, json: presets } : undefined;
+                auditionPlayer.midiNote(pitch, pitchName(pitch), velocity, JSON.stringify(config), tuning, preset);
             } else {
-                const [presets] = await Promise.all([preparedPreview, opening]);
-                if (signal.aborted || !tap && previewKeys.get(pitch) !== key) return;
                 await auditionPlayer.playNote(pitchName(pitch), velocity, JSON.stringify(config), presets, tuning);
             }
             if (!signal.aborted) instrumentStatus.textContent = '';

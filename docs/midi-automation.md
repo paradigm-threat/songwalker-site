@@ -1,8 +1,8 @@
 # Mac MIDI and automation
 
-Use a browser with Web MIDI on the Mac. In **Commands**, choose **Connect MIDI device** and allow access in your browser. Use **Select MIDI device** in Commands or choose a device under **Settings → MIDI**. Songwalker remembers your input on this browser and reconnects on reload when the current site still has permission. If the browser asks whether to remember the permission, choose its persistent option. Temporary grants expire and require another click. The SMK25 candidate is **SINCO SMK25-Master**. The controller preset determines which port, pad, or knob messages actually arrive.
+Use a browser with Web MIDI on the Mac. Choose **Connect MIDI** beside the recording controls and allow access in your browser. Use **Select MIDI device** in Commands or choose a device under **Settings → MIDI**. Songwalker remembers your input on this browser and reconnects on reload when the current site still has permission. If the browser asks whether to remember the permission, choose its persistent option. Temporary grants expire and require another click. The SMK25 candidate is **SINCO SMK25-Master**. The controller preset determines which port, pad, or knob messages actually arrive.
 
-- **Audition** follows the last instrument you select in Code, the note editors, Arrange, or Instruments. It starts with the first playable item in the instrument list. If the list has no playable instruments, Songwalker supplies an audition-only sine wave. It plays notes without editing the song. Built-in oscillators sound until you release them. Other instruments use their existing short preview.
+- **Audition** follows the last instrument you select in Code, the note editors, Arrange, or Instruments. It starts with the first playable item in the instrument list. If the list has no playable instruments, Songwalker supplies an audition-only sine wave. It plays notes without editing the song. Built-in oscillators and prepared sample or composite presets sound until you release them. Voice and chip instruments use short previews.
 - **MIDI Edit** is beside Record and in Commands. Press **Option+Shift+D** on macOS or **Alt+Shift+D** elsewhere while focus is outside the Code editor and form fields. Place the caret or select a beat first. Overlapping key presses form a chord. Releasing the last key adds or replaces that chord in one Undo step, at the same beat. Under Settings → MIDI, **After MIDI Edit** defaults to **Stay at beat**. **Advance by note length** moves to the first grid line at or after the longest note ends. **Advance to next grid line** moves one grid position regardless of note length. **Advance grid** controls both options and is saved separately from **Quantize Length**. The status beside the transport shows the target and number of calls. The top-level Code caret writes directly into the song. Inside a track definition, Code edits affect all calls. In visual views, use **Make Unique** before editing a shared call.
 - **Quantize Length** sets the rhythm grid for MIDI Edit note lengths. **Off** preserves each key’s physical hold time. Sustain affects audition while MIDI Edit uses the key release. Recording’s **Quantize** control applies to recorded note starts.
 - **Step Entry** puts a chord at the Tracker cursor when you release the keys and advances once.
@@ -55,3 +55,11 @@ Opening Instruments during a take routes MIDI to preview and keeps the take runn
 The bottom **MIDI** line shows the selected input, the most recent note or controller message, and the event count. Events from another connected port are marked **unselected**. Timing clock and active sensing count as traffic while leaving the last note or controller message visible.
 
 For standard `.mid` and `.midi` files, see [MIDI file interchange](midi-files.md).
+
+Open **Synth Audition Bank** from the song library to compare Warm Pad,
+Resonant Keys, Plucked Hybrid, and Soft Choir Hybrid. The archive embeds
+the short tuned samples for the hybrid patches. In **Instruments**,
+switch patches with the **Preview instrument** list and play the
+connected keyboard, or use **Play preview note**. A held MIDI note
+and the sustain pedal apply to all layers of a hybrid. The comparison
+score uses the same chords on each patch at A4 = 432 Hz.

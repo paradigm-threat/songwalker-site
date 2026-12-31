@@ -227,6 +227,64 @@ function vowelChoirAssets() {
     return assets;
 }
 
+function auditionBank() {
+    const directory = 'songwalker-audition/v1';
+    const assets = new Map();
+    const integrity = {};
+    const entries = [];
+    function add(path, type, bytes) {
+        assets.set(directory + '/' + path, [type, bytes]);
+        integrity[path] = digest(bytes);
+    }
+
+    const attack = pcmWave(6600, frame => {
+        const time = frame / rate;
+        const phase = (frame % 100) / 100 * Math.PI * 2;
+        return (0.7 * Math.sin(phase) + 0.19 * Math.sin(phase * 3) + 0.09 * Math.sin(phase * 6))
+            * Math.min(1, frame / 80, (6600 - frame) / 400) * Math.exp(-time * 22) * 0.5;
+    });
+    const vowel = choirWave();
+    add('pluck.wav', 'audio/wav', attack);
+    add('vowel.wav', 'audio/wav', vowel);
+
+    function composite(name, path, sample, oscillator, sampleMix, sampleEnvelope, loop) {
+        const preset = {
+            format: 'songwalker-preset', version: 1, name, category: 'composite',
+            tags: ['audition', 'additive'],
+            metadata: { license: 'MIT', source: 'Original Songwalker audition bank' },
+            node: { type: 'composite', mode: 'layer', mixLevels: [1, sampleMix], children: [
+                { type: 'oscillator', config: { waveform: 'additive', ...oscillator } },
+                { type: 'sampler', config: { defaultEnvelope: sampleEnvelope, zones: [{
+                    keyRange: { low: 36, high: 84 },
+                    pitch: { rootNote: 57, fineTuneCents: 0 },
+                    sampleRate: rate, ...(loop ? { loop } : {}),
+                    audio: { type: 'external', path: sample, codec: 'wav', sha256: integrity[sample] },
+                }] } },
+            ] },
+        };
+        add(path, 'application/json', json(preset));
+        entries.push({ type: 'preset', name, path, category: 'composite', tags: ['audition', 'additive'] });
+    }
+
+    composite('Plucked Hybrid', 'pluck.json', 'pluck.wav',
+        { mixer: 0.115, partials: [1, 0.53, 0.17, 0.07], brightness: 0.77,
+            envelope: { attack: 0.025, decay: 0.52, sustain: 0.51, release: 1.15 } },
+        0.16, { attack: 0.012, decay: 0.07, sustain: 0.6, release: 0.21 });
+    composite('Soft Choir Hybrid', 'choir.json', 'vowel.wav',
+        { mixer: 0.105, partials: [1, 0.39, 0.15, 0.04], brightness: 0.75, lowpass: 1350,
+            tremolo_rate: 0.085, tremolo_depth: 0.06, filter_motion: 0.31,
+            envelope: { attack: 1.35, decay: 2.2, sustain: 0.8, release: 3.1 } },
+        0.16, { attack: 1.8, decay: 2.0, sustain: 0.71, release: 3.55 },
+        { start: 4400, end: 26400 });
+
+    const index = json({ format: 'songwalker-index', version: 1, name: 'Synth Audition', entries, integrity });
+    assets.set(directory + '/index.json', ['application/json', index]);
+    const source = readFileSync(new URL('../src/examples/synth-audition.sw', import.meta.url), 'utf8')
+        .replace('@AUDITION_INDEX_SHA256@', digest(index));
+    assets.set('songs/synth-audition.sw', ['text/plain; charset=utf-8', Buffer.from(source)]);
+    return assets;
+}
+
 export function homepageExamples() {
     const choir = homepageChoir();
     const drums = proceduralDrums('songwalker-drums', 'Workshop Kit', 'Workshop drums', workshopVoices);
@@ -240,7 +298,7 @@ export function homepageExamples() {
     const source = readFileSync(new URL('../src/examples/first-groove.sw', import.meta.url), 'utf8')
         .replace('@DRUM_INDEX_SHA256@', drums.digest);
     const assets = new Map([
-        ...choir.assets, ...vowelChoirAssets(), ...drums.assets, ...rhythm.assets, ...electro.assets, ...retro.assets,
+        ...choir.assets, ...vowelChoirAssets(), ...auditionBank(), ...drums.assets, ...rhythm.assets, ...electro.assets, ...retro.assets,
         ['songs/first-groove.sw', ['text/plain; charset=utf-8', Buffer.from(source)]],
         ['songs/synth-waves.sw', ['text/plain; charset=utf-8', Buffer.from(synthWaves)]],
         ['songs/chiptune-march.sw', ['text/plain; charset=utf-8', Buffer.from(chiptune)]],

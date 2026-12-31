@@ -78,6 +78,7 @@ export function mountMidiRecorder(host: Host) {
     const destination = document.querySelector<HTMLButtonElement>('#song-record-destination')!;
     const status = document.getElementById('song-record-status')!;
     const connect = document.querySelector<HTMLButtonElement>('#song-midi-connect')!;
+    const quickConnect = document.querySelector<HTMLButtonElement>('#song-midi-quick-connect')!;
     const input = document.querySelector<HTMLSelectElement>('#song-midi-input')!;
     const midiStatus = document.getElementById('song-midi-status')!;
     const midiMonitor = mountMidiMonitor(document.getElementById('song-midi-connection')!,
@@ -581,10 +582,16 @@ export function mountMidiRecorder(host: Host) {
     function paintConnection() {
         const listening = access?.inputs.get(input.value)?.state === 'connected';
         const supported = typeof navigator.requestMIDIAccess === 'function';
-        connect.textContent = !supported ? 'MIDI unavailable' : connecting ? 'Connecting MIDI…'
-            : listening ? 'MIDI connected' : !access || preferredInput === '' ? 'Connect MIDI'
-            : input.disabled ? 'MIDI: no device' : 'MIDI: choose input';
-        connect.setAttribute('aria-disabled', String(connecting || !supported));
+        const label = !supported ? 'MIDI unavailable' : connecting ? 'Connecting MIDI…'
+            : listening ? 'MIDI connected' : 'Connect MIDI';
+        quickConnect.textContent = label;
+        quickConnect.classList.toggle('primary', supported && !listening);
+        connect.textContent = access && !connecting && !listening && preferredInput !== ''
+            ? input.disabled ? 'MIDI: no device' : 'MIDI: choose input'
+            : label;
+        for (const button of [connect, quickConnect]) {
+            button.setAttribute('aria-disabled', String(connecting || !supported));
+        }
     }
 
     function updateMonitorConnection() {
@@ -675,6 +682,7 @@ export function mountMidiRecorder(host: Host) {
     }
 
     function clickConnect() {
+        if (connecting || !navigator.requestMIDIAccess) return;
         if (!access) {
             void connectMidi();
         } else if (preferredInput === '') {
@@ -686,6 +694,7 @@ export function mountMidiRecorder(host: Host) {
         }
     }
     connect.onclick = clickConnect;
+    quickConnect.onclick = clickConnect;
     input.onchange = () => {
         if (active || pending) finish();
         clearInput();

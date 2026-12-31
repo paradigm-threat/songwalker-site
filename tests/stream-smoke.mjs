@@ -533,10 +533,17 @@ browserSuite: try {
         await until(() => evalJs('window.musicPlayAttached && window.midiPermissionChecked'), 'MIDI permission was not checked');
         const connection = 'document.querySelector("#song-midi-connect")';
         assert.equal(await evalJs(connection + '.textContent'), 'Connect MIDI');
-        assert.equal(await evalJs('document.querySelector("#song-midi-quick-connect")'), null);
-        await findCommand('Connect MIDI device');
+        const quickConnect = 'document.querySelector("#song-midi-quick-connect")';
+        await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+        await evalJs(`(() => { const view = document.querySelector('#song-view'); view.value = 'instruments';
+            view.dispatchEvent(new Event('change')); })()`);
+        assert.equal(await evalJs(quickConnect + '.textContent'), 'Connect MIDI');
+        assert.equal(await evalJs(quickConnect + '.classList.contains("primary")'), true);
+        assert.ok(await evalJs(`(() => { const rect = ${quickConnect}.getBoundingClientRect();
+            return rect.width > 0 && rect.height >= 40 && rect.left >= 0 && rect.right <= innerWidth; })()`));
+        assert.equal(await evalJs('document.querySelector("#panel-settings").hidden'), true);
         assert.equal(await evalJs('window.midiRequests'), 0);
-        await evalJs('document.querySelector("#song-command-results button:enabled").focus()');
+        await evalJs(quickConnect + '.focus()');
         for (const type of ['rawKeyDown', 'keyUp']) {
             await send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
         }
@@ -545,8 +552,11 @@ browserSuite: try {
             throw Error(error.message + ': ' + diagnostic);
         });
         assert.equal(await evalJs('window.midiRequests'), 1);
-        assert.equal(await evalJs('document.querySelector("#panel-settings").hidden'), false);
-        await evalJs(connection + '.click()');
+        assert.equal(await evalJs(quickConnect + '.textContent'), 'MIDI connected');
+        assert.equal(await evalJs(quickConnect + '.classList.contains("primary")'), false);
+        assert.equal(await evalJs('document.activeElement.id'), 'song-midi-quick-connect');
+        assert.equal(await evalJs('document.querySelector("#panel-settings").hidden'), true);
+        await evalJs(quickConnect + '.click()');
         assert.equal(await evalJs('document.activeElement.id'), 'song-midi-input');
         await evalJs(`const input = document.querySelector('#song-midi-input');
             input.value = 'second';
@@ -562,8 +572,10 @@ browserSuite: try {
         assert.equal(await evalJs('window.midiRequests'), 1);
         await evalJs('window.midiHotplug(false)');
         assert.equal(await evalJs('document.querySelector("#song-midi-input").value'), '');
+        assert.equal(await evalJs(quickConnect + '.textContent'), 'Connect MIDI');
         await evalJs('window.midiHotplug(true)');
         assert.equal(await evalJs('document.querySelector("#song-midi-input").value'), 'second');
+        assert.equal(await evalJs(quickConnect + '.textContent'), 'MIDI connected');
         await evalJs("localStorage.removeItem('fixture.midi.permission')");
         await reload();
         assert.equal(await evalJs('window.midiRequests'), 0);
@@ -1007,6 +1019,55 @@ browserSuite: try {
             'The Play options must stay within the viewport on narrow screens');
         assert.deepEqual(pageErrors, []);
         console.log('Chrome verified keyboard placement, pointer drag/cancel, atomic Undo, playhead, looping, and shortcut discovery.');
+        break browserSuite;
+    }
+    if (process.env.SONGWALKER_SYNTH_AUDITION_ONLY === '1') {
+        await send('Network.enable');
+        await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+            const port = {id:'audition-fixture', name:'Audition test', state:'connected', type:'input'};
+            Object.defineProperty(navigator, 'requestMIDIAccess', { value: async () => ({inputs: new Map([[port.id, port]])}) });
+            window.auditionMidi = data => port.onmidimessage({ data: Uint8Array.from(data), timeStamp: performance.now() });
+        ` });
+        await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?example=synth-audition' });
+        await until(() => evalJs(`window.musicPlayAttached && document.querySelector('#status').hasAttribute('data-example-ready')`),
+            'Synth Audition archive did not open');
+        await chooseCommand('Connect MIDI device');
+        await evalJs(`document.querySelector('#tab-editor').click();
+            const view = document.querySelector('#song-view');
+            view.value = 'instruments'; view.dispatchEvent(new Event('change'));`);
+        await until(() => evalJs('document.querySelector("#song-midi-input").value === "audition-fixture"'), 'MIDI fixture did not connect');
+        const select = name => evalJs(`(() => { const picker = document.querySelector('#song-preview-instrument');
+            picker.value = 'project:' + ${JSON.stringify(name)};
+            picker.dispatchEvent(new Event('change')); return picker.value; })()`);
+        const count = () => evalJs('window.audioChunks.length');
+        const before = await evalJs(`localStorage.getItem(${storageKey})`);
+        for (const name of ['warmPad', 'resonantKeys', 'pluckedHybrid', 'softChoirHybrid']) {
+            assert.equal(await select(name), 'project:' + name);
+            await evalJs(`window.checkChoirSignal = true; window.choirPeak = 0;
+                window.auditionMidi([0x90,60,80]); window.auditionMidi([0x90,64,72]);`);
+            await until(() => evalJs('window.choirPeak > 0.004'), name + ' did not make sound');
+        }
+        await evalJs(`window.auditionMidi([0xb0,64,127]);
+            window.auditionMidi([0x80,60,0]); window.auditionMidi([0x80,64,0]);`);
+        const sustainStart = await count();
+        await sleep(1500);
+        assert.ok(await count() > sustainStart + 100, 'Hybrid chord stopped while sustain was down');
+        await evalJs('window.auditionMidi([0xb0,64,0])');
+        await sleep(4700);
+        const stopped = await count();
+        await sleep(150);
+        assert.equal(await count(), stopped, 'Hybrid voices kept scheduling after release');
+        await select('warmPad');
+        await evalJs('document.querySelector("#song-preview-midi").focus()');
+        for (const type of ['rawKeyDown','keyUp']) {
+            await send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+        }
+        await until(async () => await count() > stopped, 'The keyboard preview button did not play');
+        assert.equal(await evalJs(`localStorage.getItem(${storageKey})`), before, 'The audition must leave the source unchanged');
+        assert.equal(await evalJs('document.querySelector("#song-preview-status").textContent'), '');
+        assert.equal(networkRequests.some(url => /songwalker-audition.*\.wav/.test(url)), false, 'A sample left the archive');
+        assert.deepEqual(pageErrors, []);
+        console.log('Chrome played all four patches, sustained and released the hybrid, and verified keyboard audition from the archive.');
         break browserSuite;
     }
     if (process.env.SONGWALKER_AUDITION_DEFAULT_ONLY === '1') {
