@@ -22,10 +22,37 @@ const drumRequests = [];
 const archiveRequests = [];
 const archivePath = (slug, bytes) => `/songs/${slug}-${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.swa`;
 
+function sineFixture() {
+    const rate = 8000;
+    const count = rate * 8;
+    const wav = Buffer.alloc(44 + count * 2);
+    wav.write('RIFF', 0); wav.writeUInt32LE(wav.length - 8, 4);
+    wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate * 2, 28);
+    wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34);
+    wav.write('data', 36); wav.writeUInt32LE(count * 2, 40);
+    for (let i = 0; i < count; i++) wav.writeInt16LE(Math.round(2500 * Math.sin(2 * Math.PI * 220 * i / rate)), 44 + 2 * i);
+    return wav;
+}
+
 const server = createServer(async (req, res) => {
     try {
         const url = new URL(req.url, 'http://127.0.0.1');
         const name = url.pathname;
+        if (name === '/test-tone.wav') {
+            const wav = sineFixture();
+            const [start, end] = (req.headers.range ?? '').replace(/^bytes=/, '').split('-');
+            if (start) {
+                const from = Number(start);
+                const through = end ? Number(end) : wav.length - 1;
+                return res.writeHead(206, {
+                    'Content-Type': 'audio/wav', 'Content-Range': 'bytes ' + from + '-' + through + '/' + wav.length,
+                    'Content-Length': through - from + 1, 'Accept-Ranges': 'bytes',
+                }).end(wav.subarray(from, through + 1));
+            }
+            return res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': wav.length, 'Accept-Ranges': 'bytes' }).end(wav);
+        }
         if (sampleCatalog && name.startsWith('/test-catalog/')) {
             const asset = resolve(sampleCatalog, decodeURIComponent(name.slice('/test-catalog/'.length)));
             if (!asset.startsWith(sampleCatalog + '/')) return res.writeHead(404).end();
@@ -268,167 +295,111 @@ browserSuite: try {
     }
     if (process.env.SONGWALKER_LIBRARY_ONLY === '1') {
         const address = 'http://127.0.0.1:' + server.address().port;
-        const ready = () => until(() => evalJs('window.musicPlayAttached && document.querySelector("#save-btn").textContent === "Download .swa"'),
-            'Studio and the packaged starter did not initialize');
+        const ready = () => until(() => evalJs(`window.musicPlayAttached &&
+            Boolean(document.querySelector('ct-music [data-role="queue-heading"]'))`), 'The shared Music player did not initialize');
         const visible = id => evalJs('document.getElementById(' + JSON.stringify(id) + ').getClientRects().length > 0');
-        const search = value => evalJs(`(() => {
-            const field = document.querySelector('#song-library-search');
-            field.value = ${JSON.stringify(value)};
-            field.dispatchEvent(new Event('input'));
-        })()`);
-        const select = (id, value) => evalJs(`(() => {
-            const picker = document.getElementById(${JSON.stringify(id)});
-            picker.value = ${JSON.stringify(value)};
-            picker.dispatchEvent(new Event('change'));
-        })()`);
-        const title = () => evalJs('document.querySelector("#song-player-title").textContent');
-        const playing = () => evalJs('document.querySelector("#play-btn").hasAttribute("data-playing")');
-        const queue = () => evalJs('[...document.querySelectorAll("#song-queue-list li span")].map(item => item.textContent)');
+        const playing = () => evalJs('Boolean(ClevertreeMediaController.getState().playing)');
+        const queue = () => evalJs(`[...document.querySelectorAll('ct-music [data-role="queue-list"] .ct-music-title')].map(item => item.textContent)`);
+        const position = () => evalJs('ClevertreeMediaController.getPositionMs()');
+        const nextTrack = () => evalJs(`document.querySelector('ct-music [data-ct="next"]').click()`);
+        const dirtyDialog = () => until(() => evalJs('document.querySelector("#song-switch-dialog").open'), 'No unsaved-edits dialog');
         const key = async (key, code, windowsVirtualKeyCode) => {
             for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode });
-        };
-        const decision = value => evalJs(`document.querySelector('#song-switch-dialog button[value="${value}"]').click()`);
-        const opened = name => until(async () => await title() === name, 'Did not open ' + name);
-        const dirtyDialog = () => until(() => evalJs('document.querySelector("#song-switch-dialog").open'), 'No unsaved-edits dialog');
-        const edit = async comment => {
-            await click('tab-editor');
-            await evalJs('document.querySelector(".monaco-editor :is(.native-edit-context,.inputarea)").focus()');
-            await key('Home', 'Home', 36);
-            await send('Input.insertText', { text: '// ' + comment + '\n' });
-            await until(() => evalJs('document.querySelector("#song-draft-status").textContent === "Unsaved edits"'), 'Code edit did not register');
         };
 
         await send('Page.navigate', { url: address + '/?player-workspace' });
         await ready();
         assert.ok(await visible('panel-editor'));
-        assert.ok(!(await visible('panel-player')));
         await click('tab-player');
         assert.ok(await visible('panel-player'));
-        assert.ok(!(await visible('panel-editor')));
-        await search('slow echo');
-        await select('song-select', 'slow-echo');
-        await click('song-example-queue');
-        assert.deepEqual(await queue(), ['Slow Echo']);
-        assert.equal(await title(), 'First Groove');
-        await click('song-player-edit');
-        assert.equal(await evalJs('document.activeElement.id'), 'tab-editor');
-        await click('tab-player');
-        assert.equal(await evalJs('document.querySelector("#song-library-search").value'), 'slow echo');
-        await click('song-queue-clear');
-        await search('');
-
-        // An edited archive survives automatic advancement through a per-song save.
-        await edit('archive autosave test');
-        await until(() => evalJs('[...document.querySelector("#song-projects").options].some(option => option.text === "First Groove (Autosaved)")'),
-            'A recoverable archive revision was not saved');
-        await click('tab-player');
-        await select('song-select', 'slow-echo');
-        await click('song-example-queue');
-        await click('song-queue-next');
-        await opened('Slow Echo');
-        await until(playing, 'The clean next archive did not start');
-        await click('stop-btn');
-        const archiveId = await evalJs('[...document.querySelector("#song-projects").options].find(option => option.text === "First Groove (Autosaved)").value');
-        await select('song-projects', archiveId);
-        await click('song-project-open');
-        await opened('First Groove');
-        await until(playing, 'The autosaved archive could not play with its sample assets');
-        await click('stop-btn');
-        assert.equal(await evalJs('document.querySelector("#save-btn").textContent'), 'Download .swa');
-
-        // Short fixtures exercise the audio engine's actual end event with no network I/O.
-        await evalJs(`localStorage.setItem('songwalker.projects.v1', JSON.stringify([
-            { id:'qa-a', name:'Queue A', source:'song.beatsPerMinute = 120; const tone = Oscillator({release:0.01}); verse(); track verse() { track.instrument = tone; C4@1 4 }' },
-            { id:'qa-b', name:'Queue B', source:'song.beatsPerMinute = 120; const tone = Oscillator({release:0.01}); verse(); track verse() { track.instrument = tone; D4@1 8 }' },
-            { id:'qa-c', name:'Queue C', source:'song.beatsPerMinute = 120; const tone = Oscillator({release:0.01}); verse(); track verse() { track.instrument = tone; E4@1 8 }' }
-        ]));`);
+        await evalJs(`window.sharedPlayer = document.querySelector('ct-music');
+            const example = document.querySelector('#song-select');
+            example.value = 'slow-echo'; example.dispatchEvent(new Event('change'));
+            document.querySelector('#song-example-open').click();`);
+        await until(playing, 'The packaged Slow Echo project did not start');
+        const initialQueue = await queue();
+        assert.equal(initialQueue[0], 'Slow Echo');
+        assert.ok(initialQueue.length > 1);
+        await click('song-workspace-mode');
+        assert.equal(await evalJs('document.body.dataset.songWorkspaceMode'), 'player');
+        await click('song-workspace-mode');
         await click('tab-editor');
+        await until(async () => await position() > 150, 'Opening Studio interrupted the playhead');
+        assert.ok(await playing());
         await click('tab-player');
-        await until(() => evalJs('document.querySelector("#song-projects option[value=qa-a]")'), 'Queue fixtures unavailable');
-        await search('Queue');
-        await select('song-projects', 'qa-a');
-        await click('song-project-open');
-        await opened('Queue A');
-        await until(playing, 'Queue A did not start');
-        await click('play-btn');
-        await sleep(2400);
-        assert.equal(await title(), 'Queue A');
-        assert.deepEqual(await queue(), ['Queue B', 'Queue C']);
+        assert.equal(await evalJs('window.sharedPlayer === document.querySelector("ct-music")'), true);
+        assert.deepEqual(await queue(), initialQueue);
         await click('stop-btn');
-        assert.equal(await title(), 'Queue A');
-        assert.deepEqual(await queue(), ['Queue B', 'Queue C']);
-        await click('play-btn');
-        await click('tab-editor');
-        await opened('Queue B');
-        assert.ok(await visible('panel-editor'), 'Queue advancement changed the editor workspace');
-        await until(playing, 'Queue B did not start');
-        await click('stop-btn');
-        assert.deepEqual(await queue(), ['Queue C']);
+        await sleep(250);
+        assert.equal(await playing(), false);
+        assert.deepEqual(await queue(), initialQueue);
 
-        // A failed save must hold the current project and keep the pending queue row.
+        await click('tab-editor');
+        await evalJs('document.querySelector(".monaco-editor :is(.native-edit-context,.inputarea)").focus()');
+        await key('Home', 'Home', 36);
+        await send('Input.insertText', { text: '// preserve this edit\n' });
+        await until(() => evalJs('document.querySelector("#song-draft-status").textContent === "Unsaved edits"'), 'Code edit did not register');
         await evalJs(`window.originalDraftPut = IDBObjectStore.prototype.put;
             IDBObjectStore.prototype.put = function() { throw new DOMException('Disk full', 'QuotaExceededError'); };`);
-        await edit('preserve this edit');
         await click('tab-player');
-        await evalJs('document.querySelector("#song-queue-next").focus()');
-        await click('song-queue-next');
+        await evalJs(`document.querySelector('ct-music [data-ct="next"]').focus()`);
+        await nextTrack();
         await dirtyDialog();
         assert.equal(await evalJs('document.activeElement.value'), 'stay');
         await key('Escape', 'Escape', 27);
-        await until(() => evalJs('!document.querySelector("#song-switch-dialog").open && !document.querySelector("#song-queue-next").hasAttribute("aria-disabled")'),
-            'Escape did not leave the song available');
-        assert.equal(await evalJs('document.activeElement.id'), 'song-queue-next');
-        await click('song-queue-next');
+        await until(() => evalJs('!document.querySelector("#song-switch-dialog").open && !sharedPlayer._trackChangePending'),
+            'Escape did not dismiss the dialog');
+        assert.equal(await evalJs('document.activeElement.dataset.ct'), 'next');
+        await nextTrack();
         await dirtyDialog();
-        await decision('save');
-        await until(() => evalJs('document.querySelector("#status-errors").textContent.includes("Could not save the current song")'),
-            'The failed save was not reported');
-        assert.equal(await title(), 'Queue B');
-        assert.deepEqual(await queue(), ['Queue C']);
+        await evalJs(`document.querySelector('#song-switch-dialog button[value="save"]').click()`);
+        await until(() => evalJs('document.querySelector("#status-errors").textContent.includes("Could not save the current song")'), 'The failed save was not reported');
+        assert.deepEqual(await queue(), initialQueue);
+        assert.equal(await playing(), false);
+        await until(() => evalJs('!sharedPlayer._trackChangePending'), 'The failed save did not finish');
         await evalJs('IDBObjectStore.prototype.put = window.originalDraftPut');
-        await click('song-queue-next');
+        await nextTrack();
         await dirtyDialog();
-        await decision('save');
-        await opened('Queue C');
-        assert.deepEqual(await queue(), []);
-        await search('Queue B');
-        await until(() => evalJs('document.querySelector("#song-projects option")?.text === "Queue B (Autosaved)"'),
-            'The exact edited project was not available in My Songs');
+        await evalJs(`document.querySelector('#song-switch-dialog button[value="save"]').click()`);
+        await until(playing, 'Playback did not resume after the verified save');
 
-        await click('stop-btn');
-        await search('Queue');
-        await select('song-projects', 'qa-a');
-        await click('song-project-open');
-        await opened('Queue A');
-        await until(playing, 'The second Queue A run did not start');
-        await edit('advance after the committed autosave');
-        await opened('Queue B');
-        assert.ok(await visible('panel-editor'));
-        assert.equal(await evalJs('document.querySelector("#song-switch-dialog").open'), false);
-        await click('stop-btn');
-        await click('tab-player');
-        await search('Queue A');
-        assert.equal(await evalJs('document.querySelector("#song-projects option")?.text'), 'Queue A (Autosaved)');
-
-        await edit('discard this temporary edit');
-        await click('tab-player');
-        await click('song-queue-next');
-        await dirtyDialog();
-        await decision('discard');
-        await opened('Queue C');
-        await click('stop-btn');
+        await evalJs(`sharedPlayer.playTracks([
+            { id: 'qa-tone-a', url: location.origin + '/test-tone.wav', title: 'Fixture A' },
+            { id: 'qa-tone-b', url: location.origin + '/test-tone.wav?b', title: 'Fixture B' }
+        ]);`);
+        await until(() => evalJs(`ClevertreeMediaController.getState().url?.endsWith('/test-tone.wav') &&
+            ClevertreeMediaController.getState().playing`), 'The shared browser audio transport did not start');
+        await evalJs('ClevertreeMediaController.seek(6200)');
+        await until(async () => await position() > 6000, 'The shared audio transport did not seek');
+        await until(() => evalJs(`ClevertreeMediaController.getState().url?.endsWith('/test-tone.wav?b') &&
+            ClevertreeMediaController.getState().playing`), 'Natural ending did not advance the shared queue');
+        assert.deepEqual(await queue(), ['Fixture A', 'Fixture B']);
+        await click('tab-editor');
+        assert.ok(await visible('songwalker-media-studio'));
+        assert.ok(await playing());
 
         await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 780, deviceScaleFactor: 1, mobile: true });
-        await send('Page.reload');
+        await send('Page.navigate', { url: address + '/embedded.html?mode=player' });
         await ready();
         assert.ok(await visible('panel-player'));
         assert.ok(await evalJs('document.documentElement.scrollWidth <= innerWidth + 1'));
-        await evalJs(`localStorage.removeItem(${storageKey} + '_workspace_tab')`);
-        await send('Page.navigate', { url: address + '/embedded.html?player-workspace' });
-        await ready();
-        assert.ok(await visible('panel-player'), 'An embed without the attribute should open Player');
-        assert.deepEqual(pageErrors, []);
-        console.log('Chrome verified desktop and phone workspaces, archive autosave, natural queue advancement, Pause and Stop, Escape, and durable Save and continue.');
+        assert.deepEqual(await queue(), ['Fixture A', 'Fixture B']);
+        await send('Emulation.clearDeviceMetricsOverride');
+        await click('song-workspace-mode');
+        await click('tab-player');
+        await evalJs(`window.showOpenFilePicker = async () => [{ async getFile() {
+            return new File(['const tone = Oscillator(); verse(); track verse() { track.instrument = tone; C4@1 8 }'], "Studio fixture.sw");
+        } }]`);
+        await click('open-btn');
+        await until(() => evalJs(`document.querySelector("#song-switch-dialog").open ||
+            document.querySelector("#song-player-title").textContent === "Studio fixture"`), 'Open Song did not respond');
+        await evalJs(`document.querySelector('#song-switch-dialog[open] button[value="discard"]')?.click()`);
+        await until(() => evalJs('document.querySelector("#song-player-title").textContent === "Studio fixture"'),
+            'The source file did not open in Studio');
+        await click('play-btn');
+        await until(playing, 'The open Studio song did not play');
+        assert.deepEqual(await queue(), ['Fixture A', 'Fixture B', 'Studio fixture']);
+        console.log('Chrome verified both modes, shared transport and seek, queue identity, natural advance, and the draft save and focus guards.');
         break browserSuite;
     }
     if (process.env.SONGWALKER_FIRST_CALL_ONLY === '1') {

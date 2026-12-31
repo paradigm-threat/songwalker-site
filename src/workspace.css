@@ -503,31 +503,18 @@ html.songwalker-expanded .site-header h1 a { display: none; }
     white-space: nowrap;
 }
 .editor-advanced { background: var(--surface); border-block-end: 1px solid var(--border); }
-.studio-player {
-    display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(13rem, 1fr);
-    align-content: start;
-    gap: .65rem 1.25rem;
-    max-inline-size: 84rem;
-    margin-inline: auto;
-}
-.studio-player > .studio-player-heading { grid-column: 1 / -1; border-block-end: 1px solid var(--border); padding-block-end: .5rem; }
-.studio-player-heading, .song-library-search { display: flex; gap: .45rem; align-items: center; flex-wrap: wrap; }
-.studio-player-heading h2, .studio-player-heading h3, .studio-player-heading p, .song-library-sections h3 { margin: 0; }
-#song-player-edit { margin-inline-start: auto; }
-#song-player-title, #song-queue-list li { overflow-wrap: anywhere; }
-.song-library-search { flex-direction: column; align-items: stretch; margin-block: .4rem; }
-.studio-player :is(button, input, select, summary) { min-block-size: 32px; }
-#panel-library select, #panel-library input { inline-size: 100%; box-sizing: border-box; }
-.song-library-sections { display: grid; gap: .65rem; margin-block: .35rem .65rem; }
-.song-library-sections > section { display: grid; gap: .35rem; }
-.song-library-sections p { margin: 0; font-size: .85rem; overflow-wrap: anywhere; }
-.song-library-sections p:empty, #song-queue-status:empty { display: none; }
-.song-library-sections .roll-tools, .song-file-actions { padding-inline: 0; }
-.studio-player-queue { min-inline-size: 0; align-self: start; border: 1px solid var(--border); padding: .6rem; }
-#song-queue-list { padding-inline-start: 1.5rem; }
-#song-queue-list li { margin-block: .3rem; }
-#song-queue-list button { margin-inline-start: .5rem; }
+#song-shared-player { min-inline-size: 0; }
+.studio-player { max-inline-size: 100%; }
+.studio-player-browser { margin-block: .6rem; }
+.studio-player-browser :is(select, input) { max-inline-size: 100%; }
+.song-library-search { display: flex; align-items: center; gap: .45rem; }
+.song-library-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: .65rem; }
+.song-library-sections > section { min-inline-size: 0; display: grid; gap: .35rem; }
+.song-library-sections p:empty { display: none; }
+[data-song-active-workspace="player"] #song-editor .toolbar,
+[data-song-workspace-mode="player"] :is(#song-visualizer-dock, #song-piano-panel, #song-player-edit, #panel-library) { display: none; }
+#songwalker-media-studio:not([hidden]) { flex: 1; padding: 1rem; overflow: auto; }
+#songwalker-media-studio textarea { display: block; width: 100%; }
 #song-switch-dialog {
     color: var(--text);
     background: var(--bg);
