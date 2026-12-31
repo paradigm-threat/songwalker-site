@@ -35,12 +35,14 @@ The browser smoke test checks streamed audio, source updates and undo, the Track
 
 ## webOS
 
-Package a hosted app pointing at the deployed website. The URL uses the same editor with TV navigation enabled. For Developer Mode smoke tests, use an isolated preview app and pass a LAN development URL. [LG hosted web apps](https://webostv.developer.lge.com/develop/getting-started/web-app-types)
+The hosted SongWalker IPK opens the deployed Player and Studio website with TV navigation enabled. The launcher keeps the production app ID `net.clevertree.app.songwalker`. For Developer Mode smoke tests, use the separate preview ID with a trusted HTTPS preview, or a LAN development URL for the navigation smoke. The standalone Components IPK is the locally packaged Player build with the DLNA and Live Audio adapter. [LG hosted web apps](https://webostv.developer.lge.com/develop/getting-started/web-app-types)
 
 ```sh
 npm run build:webos -- https://songwalker.net/ /path/to/output
 npm run build:webos -- http://LAN_ADDRESS:4173/ /path/to/output --preview
 ```
+
+Select Play with the Magic Remote, open Studio, and open **Queue and Library** while playback continues. Back should close the top dialog or pane first, return from Studio to Player, and then let webOS handle leaving the app. Verify the focus indicator, Settings focus restoration, and directional navigation with both five-way and pointer input. The browser regression uses the webOS history path and a local tone. A physical Developer Mode run is required to settle compatibility for the target firmware and to verify the actual remote and audio output. [LG Back behavior](https://webostv.developer.lge.com/develop/guides/back-button)
 
 ## Relay release
 

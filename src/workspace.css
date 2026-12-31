@@ -237,7 +237,13 @@
 }
 .song-seek-label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: .35rem; font-size: .85rem; }
 .song-seek-label input { inline-size: min(9rem, 45vw); accent-color: var(--accent); }
-.tv-controls .toolbar button, .tv-controls .song-workspace button { min-block-size: 44px; }
+.tv-controls :is(.site-header, .toolbar, .song-workspace, #panel-player, dialog) :is(button, summary, select) {
+    min-block-size: 44px;
+}
+.tv-controls :is(button, summary, input, select, textarea, a):focus-visible {
+    outline: 3px solid var(--ct-focus, var(--accent));
+    outline-offset: -3px;
+}
 .song-library { margin: .4rem .75rem; }
 .song-library summary { cursor: pointer; display: list-item; padding: .35rem; }
 .song-library input, .song-library select { color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: .35rem; max-inline-size: 100%; }

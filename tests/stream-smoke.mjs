@@ -216,7 +216,8 @@ browserSuite: try {
               else if (location.search === '?configuration-test') localStorage.setItem(${storageKey}, ${JSON.stringify(configurationExample)});
               else if (location.search === '?mastering-test') localStorage.setItem(${storageKey}, 'song.beatsPerMinute = 120; C4@2 2; E4@2 2;');
               else if (location.search === '?isolated-effects-test') localStorage.setItem(${storageKey}, ${JSON.stringify(isolatedExample)});
-              else if (location.search === '?sample-new' || location.search === '?player-workspace') localStorage.removeItem(${storageKey});
+              else if (location.search === '?sample-new' || location.search === '?player-workspace' ||
+                  new URLSearchParams(location.search).has('tv')) localStorage.removeItem(${storageKey});
               else if (new URLSearchParams(location.search).has('example')) localStorage.setItem(${storageKey}, ${JSON.stringify(source)});
               else if (location.search === '?drag-test') localStorage.setItem(${storageKey}, ${JSON.stringify(denseSong)});
               else if (location.search === '?completion-test') localStorage.setItem(${storageKey}, 'track.no');
@@ -479,19 +480,59 @@ browserSuite: try {
         await click('play-btn');
         await until(playing, 'The open Studio song did not play');
         assert.deepEqual(await queue(), ['Fixture A', 'Fixture B', 'Studio fixture']);
+        await send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
         await send('Page.navigate', { url: address + '/?mode=player&tv=1' });
         await ready();
+        const backState = () => evalJs('Boolean(history.state?.songwalkerTvBack)');
+        const historyBack = () => evalJs('history.back()');
+        const focused = () => evalJs('document.activeElement.id');
+        const workspaceMode = () => evalJs('document.body.dataset.songWorkspaceMode');
+        const paneExpanded = () => evalJs('document.querySelector("#tab-player").getAttribute("aria-expanded")');
+        const modalOpen = () => evalJs('Boolean(document.querySelector("dialog[open]"))');
         await until(() => evalJs('document.activeElement.dataset.ct === "play"'), 'TV Player did not focus Play');
+        assert.equal(await backState(), false, 'Player root should let webOS handle Back');
+        await evalJs(`document.querySelector('ct-music').playTracks([
+            { id: 'qa-tv-tone', url: location.origin + '/test-tone.wav', title: 'TV fixture' }
+        ]);`);
+        await until(playing, 'The TV fixture did not start');
+        await key('Enter', 'Enter', 13);
+        await until(async () => !await playing(), 'TV OK did not pause playback');
+        await key('Enter', 'Enter', 13);
+        await until(playing, 'TV OK did not resume playback');
+        const initialPosition = await position();
         await key('ArrowRight', 'ArrowRight', 39);
         assert.notEqual(await evalJs('document.activeElement.dataset.ct'), 'play');
+
+        await evalJs(`const settings = document.getElementById('song-player-settings'); settings.focus(); settings.click();`);
+        await until(modalOpen, 'TV settings did not open');
+        await until(backState, 'TV settings did not arm Back history');
+        for (const direction of ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft']) {
+            await key(direction, direction, { ArrowDown: 40, ArrowRight: 39, ArrowUp: 38, ArrowLeft: 37 }[direction]);
+            assert.equal(await evalJs('document.activeElement.closest("dialog[open]")?.dataset.ct'), 'settings-dialog');
+        }
+        await historyBack();
+        await until(async () => !await modalOpen(), 'webOS Back did not close Settings');
+        await until(async () => await focused() === 'song-player-settings', 'TV Settings did not restore focus');
+        assert.equal(await workspaceMode(), 'player');
+
         await click('song-workspace-mode');
+        assert.equal(await backState(), true);
         await click('tab-player');
-        await evalJs(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'BrowserBack', bubbles: true, cancelable: true }))`);
-        assert.equal(await evalJs('document.querySelector("#tab-player").getAttribute("aria-expanded")'), 'false');
-        await evalJs(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'BrowserBack', bubbles: true, cancelable: true }))`);
-        assert.equal(await evalJs('document.body.dataset.songWorkspaceMode'), 'player');
+        assert.equal(await paneExpanded(), 'true');
+        await captureLayout('webos-studio-library');
+        await historyBack();
+        await until(async () => await paneExpanded() === 'false', 'webOS Back did not close Queue and Library');
+        assert.equal(await focused(), 'tab-player');
+        assert.equal(await workspaceMode(), 'studio');
+        assert.ok(await playing(), 'TV workspace navigation interrupted playback');
+        assert.ok(await position() >= initialPosition);
+        await captureLayout('webos-studio');
+
+        await evalJs(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Unidentified', keyCode: 461, bubbles: true, cancelable: true }))`);
+        await until(async () => await workspaceMode() === 'player' && !await backState(), 'Remote Back did not return to Player');
+        assert.equal(await focused(), 'song-workspace-mode');
         assert.deepEqual(pageErrors, []);
-        console.log('Chrome verified viewport fill, shared appearance and playback, wide and narrow Studio panes, and draft save and focus guards.');
+        console.log('Chrome verified viewport fill, shared appearance and playback, wide and narrow Studio panes, draft save guards, and TV remote focus and Back.');
         break browserSuite;
     }
     if (process.env.SONGWALKER_FIRST_CALL_ONLY === '1') {
