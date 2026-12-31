@@ -4,6 +4,7 @@ type Host = {
     showTab: (id: string, focus?: boolean) => void;
     showView: (id: string, focus?: boolean) => void;
     showCode: () => void;
+    browseSongProjects: (playlist: string) => void;
     codeOutline: () => Pick<Command, 'label' | 'run'>[];
 };
 
@@ -61,7 +62,7 @@ export function mountSongCommands(host: Host) {
         return { label, group: 'MIDI and settings', run: () => { host.showTab('settings'); act(); } };
     }
     function library(label: string, id: string, act = click(id)): Command {
-        return { label, group: 'Songs', run: () => { host.showTab('player'); act(); }, enabled: () => !host.recording() };
+        return { label, group: 'Songs', run: () => { host.showTab('library'); act(); }, enabled: () => !host.recording() };
     }
 
     const commands: Command[] = [
@@ -157,10 +158,14 @@ export function mountSongCommands(host: Host) {
         library('Browse presets', 'preset-btn'),
         library('New song', 'new-btn'),
         library('Open song file', 'open-btn'),
-        library('Choose an example song', 'song-select', focus('song-select')),
+        document.body.dataset.siteWorkspace === 'player'
+            ? { label: 'Browse SongWalker Examples', group: 'Songs', run: () => host.browseSongProjects('SongWalker Examples') }
+            : library('Choose an example song', 'song-select', focus('song-select')),
         library('Save to My Songs', 'song-project-save'),
-        library('Choose a saved song', 'song-projects', focus('song-projects')),
-        library('Play selected saved song', 'song-project-open'),
+        ...(document.body.dataset.siteWorkspace === 'player'
+            ? [{ label: 'Browse My Songs', group: 'Songs', run: () => host.browseSongProjects('My Songs') }]
+            : [library('Choose a saved song', 'song-projects', focus('song-projects')),
+                library('Play selected saved song', 'song-project-open')]),
         library('Export song or archive', 'save-btn'),
         library('Export WAV', 'export-btn'),
     ];
