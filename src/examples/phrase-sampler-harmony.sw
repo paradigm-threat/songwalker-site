@@ -1,6 +1,6 @@
 // Phrase Sampler Harmony
 // Speech: Linda Johnson (LibriVox), LJ001-0009, LJSpeech 1.1, public domain in the US.
-// First hear the reassembled recording at its own pitch, then hear two calls and a harmony.
+// First hear the untouched speech waveform, then hear the same sample triggered as notes and harmony.
 library("PhraseDemo", "./songwalker-phrase/v1/index.json", "@PHRASE_INDEX_SHA256@");
 const speech = loadPreset("PhraseDemo/Original Speech");
 const lead = loadPreset("PhraseDemo/Speech Lead");

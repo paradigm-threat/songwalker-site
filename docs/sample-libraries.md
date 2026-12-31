@@ -140,6 +140,9 @@ time range appears in **Bends to review**, with a button that plays that part of
 the original. These ranges are also saved with the sampler. Instrument imports
 retain source timing. Single-note and chord detection still offer quantization.
 
-The Phrase Sampler Harmony example opens with Linda Johnson's public-domain
-spoken passage on printing, followed by independently timed calls and a harmony.
+**Phrase Sampler Harmony** starts with Linda Johnson's original spoken waveform.
+**Phrase Sampler Instrument** starts with an original instrumental waveform
+that already contains notes, bends, and rests. In each example the first section
+plays the sample at its original speed and pitch. After a short pause, the
+same source plays as new notes and overlapping harmony using Phrase mode.
 [Recording and transcript](../src/examples/audio/README.md)

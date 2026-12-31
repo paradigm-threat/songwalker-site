@@ -426,32 +426,64 @@ browserSuite: try {
         await click('note-phrase-save');
         await until(() => evalJs('!document.querySelector("#note-detection-dialog").open'), 'Instrument Phrase sampler did not save');
         assert.equal(await evalJs('document.querySelector("#save-btn").textContent'), 'Download .swa');
-        await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?example=phrase-sampler-harmony' });
-        await until(() => evalJs('document.querySelector("[data-example-ready]") !== null'), 'Phrase sampler example did not open');
-        assert.ok(archiveRequests.some(path => /phrase-sampler-harmony.*[.]swa$/.test(path)), 'Example should load as an archive');
-        await evalJs(`
-            const createExampleUrl = URL.createObjectURL;
-            URL.createObjectURL = function (blob) {
-                if (blob.type === 'audio/wav') window.harmonyWav = blob;
-                return createExampleUrl.call(this, blob);
-            };
-            document.querySelector('#tab-player').click();
-            document.querySelector('.song-file-tools').open = true;
-            document.querySelector('#export-btn').click();
-        `);
-        await until(() => evalJs('window.harmonyWav?.size > 10000'), 'Harmony example did not export WAV');
-        assert.equal(await evalJs(`(async () => {
-            const ctx = new AudioContext();
-            try {
-                const wav = await ctx.decodeAudioData(await window.harmonyWav.arrayBuffer());
-                const pcm = wav.getChannelData(0);
-                const audible = (start, stop) => pcm.slice(start * wav.sampleRate, stop * wav.sampleRate)
-                    .some(sample => Math.abs(sample) > 0.005);
-                return wav.duration > 10 && audible(0, 1) && audible(8, 8.6) && audible(9, 10);
-            } finally { await ctx.close(); }
-        })()`), true, 'Example WAV must contain audible solo and overlapping harmony sections');
+        for (const example of [
+            { slug: 'phrase-sampler-harmony', source: 'speech.wav', next: 8, harmony: 9 },
+            { slug: 'phrase-sampler-instrument', source: 'instrument.wav', next: 3.6, harmony: 4.4 },
+        ]) {
+            await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?example=' + example.slug });
+            await until(() => evalJs('document.querySelector("[data-example-ready]") !== null'), example.slug + ' did not open');
+            assert.ok(archiveRequests.some(path => path.includes(example.slug) && path.endsWith('.swa')), 'Example should load as an archive');
+            await evalJs(`
+                const createExampleUrl = URL.createObjectURL;
+                URL.createObjectURL = function (blob) {
+                    if (blob.type === 'audio/wav') window.exampleWav = blob;
+                    return createExampleUrl.call(this, blob);
+                };
+                document.querySelector('#tab-player').click();
+                document.querySelector('.song-file-tools').open = true;
+                document.querySelector('#export-btn').click();
+            `);
+            await until(() => evalJs('window.exampleWav?.size > 10000'), example.slug + ' did not export WAV');
+            const result = await evalJs(`(async () => {
+                const demo = ${JSON.stringify(example)};
+                const ctx = new AudioContext({ sampleRate: 22050 });
+                try {
+                    const response = await fetch('/songwalker-phrase/v1/' + demo.source);
+                    const original = await ctx.decodeAudioData(await response.arrayBuffer());
+                    const rendered = await ctx.decodeAudioData(await window.exampleWav.arrayBuffer());
+                    const source = original.getChannelData(0);
+                    const pcm = rendered.getChannelData(0);
+                    const rate = rendered.sampleRate;
+                    const peak = (start, stop) => pcm.slice(start * rate, stop * rate)
+                        .reduce((largest, sample) => Math.max(largest, Math.abs(sample)), 0);
+                    const correlation = (start, stop) => {
+                        let best = 0;
+                        for (let delay = -100; delay <= 100; delay++) {
+                            let xy = 0, xx = 0, yy = 0;
+                            for (let frame = Math.ceil(start * rate); frame < stop * rate; frame++) {
+                                const x = source[frame], y = pcm[frame + delay];
+                                xy += x * y; xx += x * x; yy += y * y;
+                            }
+                            if (xx && yy) best = Math.max(best, xy / Math.sqrt(xx * yy));
+                        }
+                        return best;
+                    };
+                    return {
+                        opening: correlation(0.16, 0.75),
+                        ending: correlation(original.duration - 0.8, original.duration - 0.24),
+                        gap: peak(original.duration + 0.08, demo.next - 0.08),
+                        pitched: peak(demo.next, demo.next + 0.62),
+                        harmony: peak(demo.harmony, demo.harmony + 0.6),
+                    };
+                } finally { await ctx.close(); }
+            })()`);
+            assert.ok(result.opening > 0.9 && result.ending > 0.9,
+                example.slug + ' original waveform should match at both ends: ' + JSON.stringify(result));
+            assert.ok(result.gap < 0.004 && result.pitched > 0.01 && result.harmony > 0.01,
+                example.slug + ' should pause between the source and pitched passages: ' + JSON.stringify(result));
+        }
         assert.deepEqual(pageErrors, []);
-        console.log('PASS solo and chord detection, cancel, Phrase audition, live Sampler export and settings, rendered audio, undo, and focus return');
+        console.log('PASS Phrase regressions, both original waveforms, and separate pitched and harmony playback');
         break browserSuite;
     }
     if (process.env.SONGWALKER_PIANO_PLAYBACK_ONLY === '1') {
