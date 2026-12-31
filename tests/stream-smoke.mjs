@@ -210,6 +210,51 @@ browserSuite: try {
           };`,
     });
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+    if (process.env.SONGWALKER_PIANO_PLAYBACK_ONLY === '1') {
+        const address = 'http://127.0.0.1:' + server.address().port + '/';
+        await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+            if (location.search === '?piano-playback') {
+                localStorage.setItem(${storageKey}, 'const tone = Oscillator({type: "sine"}); song.beatsPerMinute = 60; test(); track test() { track.instrument = tone; C4@2 E4@2 2 G4@2 2 }');
+                const midi = { id: 'piano-fixture', name: 'Fixture', state: 'connected', type: 'input' };
+                navigator.requestMIDIAccess = async () => ({ inputs: new Map([[midi.id, midi]]), outputs: new Map() });
+                window.emitPianoMidi = data => midi.onmidimessage?.({ data: Uint8Array.from(data), timeStamp: performance.now() });
+            }`
+        });
+        await send('Page.navigate', { url: address + '?sample-new' });
+        await until(() => evalJs('window.musicPlayAttached && document.querySelector("#save-btn").textContent === "Download .swa"'),
+            'Fresh browser did not open the example archive');
+        const view = () => evalJs('document.querySelector("#song-view").value');
+        assert.equal(await view(), 'piano');
+        await evalJs(`const view = document.querySelector('#song-view'); view.value = 'tracker'; view.dispatchEvent(new Event('change'));`);
+        await send('Page.navigate', { url: address + '?workspace-persistence' });
+        await until(() => evalJs('window.musicPlayAttached'), 'Saved view did not initialize');
+        assert.equal(await view(), 'tracker');
+
+        await send('Page.navigate', { url: address + '?piano-playback' });
+        await until(() => evalJs('window.musicPlayAttached'), 'Piano playback fixture did not initialize');
+        await click('tab-settings');
+        await click('song-midi-connect');
+        await until(() => evalJs('document.querySelector("#song-midi-input").value === "piano-fixture"'), 'MIDI did not connect');
+        await click('tab-editor');
+        const active = attr => evalJs(`[...document.querySelectorAll('[data-piano-pitch][${attr}]')].map(key => Number(key.dataset.pianoPitch))`);
+        await click('play-btn');
+        await until(async () => (await active('data-song-note')).includes(60), 'Song playback did not highlight C4');
+        assert.deepEqual((await active('data-song-note')).sort(), [60, 64]);
+        await evalJs('window.emitPianoMidi([0x90, 60, 90])');
+        await until(async () => (await active('data-midi-note')).includes(60), 'Held MIDI note did not highlight');
+        await evalJs('window.emitPianoMidi([0x90, 60, 0])');
+        assert.deepEqual(await active('data-midi-note'), []);
+        assert.ok((await active('data-song-note')).includes(60), 'MIDI release must preserve the song highlight');
+        await click('play-btn');
+        assert.deepEqual(await active('data-song-note'), [], 'Pause did not clear song highlights');
+        await click('play-btn');
+        await until(async () => (await active('data-song-note')).includes(60), 'Resume did not restore song highlights');
+        await click('stop-btn');
+        assert.deepEqual(await active('data-song-note'), [], 'Stop did not clear song highlights');
+        assert.deepEqual(pageErrors, []);
+        console.log('Chrome verified fresh Piano Roll, remembered view, and independent song and MIDI key highlights.');
+        break browserSuite;
+    }
     if (process.env.SONGWALKER_LIBRARY_ONLY === '1') {
         const address = 'http://127.0.0.1:' + server.address().port + '/';
         await send('Page.navigate', { url: address });
@@ -4038,7 +4083,9 @@ browserSuite: try {
     await send('Emulation.setTouchEmulationEnabled', { enabled: false });
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?arrange-test' });
-    await until(() => evalJs('window.musicPlayAttached && document.querySelector("#song-view").value === "arrange" && document.querySelectorAll(".arrange-clip").length === 8'), 'Homepage did not open the nested arrangement');
+    await until(() => evalJs('window.musicPlayAttached && document.querySelector("#song-view").value === "piano"'), 'Homepage did not open Piano Roll');
+    await evalJs(`const view = document.querySelector('#song-view'); view.value = 'arrange'; view.dispatchEvent(new Event('change'));`);
+    await until(() => evalJs('document.querySelectorAll(".arrange-clip").length === 8'), 'The homepage example did not expose its nested arrangement');
     assert.equal(await evalJs('document.querySelector(".arrange-disclosure").getAttribute("aria-expanded")'), 'true');
     await evalJs('document.querySelector(".arrange-disclosure").click()');
     assert.equal(await evalJs('document.querySelector(".arrange-disclosure").getAttribute("aria-expanded")'), 'false');
@@ -4148,7 +4195,9 @@ browserSuite: try {
     await until(() => evalJs('document.querySelector("#save-btn").textContent === "Download .swa"'),
         'Examples did not reopen the archive');
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?sample-new' });
-    await until(() => evalJs('window.musicPlayAttached && document.querySelector("#save-btn").textContent === "Download .swa" && document.querySelectorAll(".arrange-clip").length === 8'), 'First visit did not load the packaged demo in Arrange');
+    await until(() => evalJs('window.musicPlayAttached && document.querySelector("#save-btn").textContent === "Download .swa" && document.querySelector("#song-view").value === "piano"'), 'First visit did not load the packaged demo in Piano Roll');
+    await evalJs(`const view = document.querySelector('#song-view'); view.value = 'arrange'; view.dispatchEvent(new Event('change'));`);
+    await until(() => evalJs('document.querySelectorAll(".arrange-clip").length === 8'), 'The packaged demo did not expose its arrangement');
     const samplePath = join(root, 'songwalker-drums', 'kick.wav');
     await evalJs(`[...document.querySelectorAll('.arrange-clip')].find(clip => clip.textContent === 'percussion').click();
         document.querySelector('#song-clip-instrument').click();`);

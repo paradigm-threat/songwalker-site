@@ -19,7 +19,7 @@ import { createSongSourceEditor } from './source-editor';
 import * as monaco from 'monaco-editor';
 import { applyEdits, beatText, DEFAULT_SONG, instrumentSource, midiPitch, pitchName, sourceOffsets, type Inspection, type Instrument, type VoiceConfig } from './song-edit';
 import { mountSongWorkspace, type Snapshot } from './song-workspace';
-import { playbackOptions, type PlaybackTarget, type TrackCall } from './track-playback';
+import { pianoPlayback, playbackOptions, type PlaybackTarget, type TrackCall } from './track-playback';
 import { enableRemoteNavigation } from './tv-navigation';
 import { mountLocalLibrary } from './local-library';
 import { mountTabs, mountWorkspaceTabs } from './workspace-tabs';
@@ -312,7 +312,6 @@ async function main() {
         midiSelectionChanged: () => workspaceMidiSelection(),
         playbackChanged: (song, call) => workspacePlayback(song, call),
         revisionChanged: snapshot => workspaceRevision(snapshot),
-        startInArrange: editor.getValue() === EXAMPLE_SONG && !new URLSearchParams(location.search).has('example'),
         choosePreset: () => {
             choosingTrackPreset = true;
             presetBrowser.open();
@@ -740,6 +739,7 @@ async function main() {
     let activeTarget: PlaybackTarget | undefined;
     let activeSnapshot: Snapshot | undefined;
     let activePlaybackSong: Inspection | undefined;
+    let playingPitches: ReturnType<typeof pianoPlayback> | undefined;
     let activeDependencies = '';
     let selectedCall: TrackCall | undefined;
     let latestSong: Inspection | undefined;
@@ -1082,9 +1082,11 @@ async function main() {
     }
 
     function changeMonitorMix() {
-        if (activeTarget && activePlaybackSong && activeTarget.mode !== 'first') {
-            const mix = mixOptions(activePlaybackSong, activeTarget).mix ?? {};
-            void player.setMonitorMix(mix).catch(error => showStatusWarning(String(error)));
+        if (!activeTarget || !activePlaybackSong) return;
+        const options = mixOptions(activePlaybackSong, activeTarget);
+        playingPitches = pianoPlayback(activePlaybackSong, options);
+        if (activeTarget.mode !== 'first') {
+            void player.setMonitorMix(options.mix ?? {}).catch(error => showStatusWarning(String(error)));
         }
     }
 
@@ -2087,6 +2089,8 @@ async function main() {
         activeTarget = undefined;
         activeSnapshot = undefined;
         activePlaybackSong = undefined;
+        playingPitches = undefined;
+        piano.showPlayback([]);
         player.stop();
         arrangeCursor = inArrange ? at : 0;
         seek.value = String(arrangeCursor);
@@ -2492,9 +2496,13 @@ async function main() {
     function refreshPlayhead() {
         playheadFrame = undefined;
         if (!player.isPlaying || !playingSource) return;
+        const beat = player.getCurrentBeat();
+        if (!document.querySelector<HTMLElement>('#song-piano-panel')?.hidden) {
+            piano.showPlayback(playingPitches?.(beat) ?? []);
+        }
         if (!document.getElementById('panel-editor')?.hidden &&
             (workspace.isWritingTake() || editor.getValue() === playingSource)) {
-            workspace.setPlayhead(player.getCurrentBeat());
+            workspace.setPlayhead(beat);
         }
         playheadFrame = requestAnimationFrame(refreshPlayhead);
     }
@@ -2514,6 +2522,7 @@ async function main() {
         } else {
             if (playheadFrame !== undefined) cancelAnimationFrame(playheadFrame);
             playheadFrame = undefined;
+            piano.showPlayback([]);
             workspace.setPlayhead(paused && editor.getValue() === playingSource ? state.currentBeat : -1);
         }
         statusEl.toggleAttribute('data-idle', !state.playing && !paused);

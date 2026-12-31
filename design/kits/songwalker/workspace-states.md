@@ -50,3 +50,7 @@ Visualizer is a dedicated editor view. Playback and Commands can also open a com
 Songwalker and SNESology share one Studio layout. At 1050 CSS pixels and wider, the editor opens beside the Songs library. The Songs button collapses the pane, and the site remembers that choice. On narrow screens the editor starts in view. Songs opens the library in the same workspace and Close or Escape returns to the editor and restores focus.
 
 Search filters the Examples and My Songs lists without opening a project. Choose a row, then use Open example or Open saved song. Keep the current project while browsing or downloading. Ask before replacing unsaved edits, and keep the current project if an example download fails or the draft changes before the download completes. My Songs uses the site's existing local storage. The site continues to supply its own branding and example catalog.
+
+## Piano Roll and keyboard
+
+A fresh workspace starts in Piano Roll. A returning workspace restores its saved notation view. In the piano dock, a dot marks notes under the playback cursor and a bar marks held MIDI input. A key can receive both sources, and clearing one source keeps the other active.

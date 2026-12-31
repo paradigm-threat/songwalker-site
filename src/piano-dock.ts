@@ -70,6 +70,7 @@ export function mountPianoDock(root: HTMLElement, hooks: Hooks) {
     const byKey = new Map<number, HTMLButtonElement>();
     const down = new Map<string, number>();
     const input = new Set<number>();
+    let playback = new Set<number>();
     const pointers = new Map<number, { x: number; y: number }>();
     let drag: { id: number; index: number; start: number; edge?: 'low' | 'high'; delta: number; frame?: number } | undefined;
 
@@ -106,7 +107,11 @@ export function mountPianoDock(root: HTMLElement, hooks: Hooks) {
     }
 
     function paintKey(pitch: number) {
-        byKey.get(pitch)?.toggleAttribute('data-sounding', input.has(pitch) || [...down.values()].includes(pitch));
+        const key = byKey.get(pitch);
+        if (!key) return;
+        key.toggleAttribute('data-midi-note', input.has(pitch));
+        key.toggleAttribute('data-song-note', playback.has(pitch));
+        key.toggleAttribute('data-sounding', input.has(pitch) || playback.has(pitch) || [...down.values()].includes(pitch));
     }
 
     function press(id: string, pitch: number) {
@@ -452,6 +457,13 @@ export function mountPianoDock(root: HTMLElement, hooks: Hooks) {
             else input.delete(pitch);
             if (on && !state.move && !keys.contains(document.activeElement) && !down.size && outside(pitch)) scrollTo(pitch);
             else paintKey(pitch);
+        },
+        showPlayback(pitches: readonly number[]) {
+            if (pitches.length === playback.size && pitches.every(pitch => playback.has(pitch))) return;
+            const previous = playback;
+            playback = new Set(pitches);
+            for (const pitch of previous) if (!playback.has(pitch)) paintKey(pitch);
+            for (const pitch of playback) if (!previous.has(pitch)) paintKey(pitch);
         },
         clear() {
             cancelPointers();

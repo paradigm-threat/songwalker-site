@@ -1023,6 +1023,20 @@ html.songwalker-expanded .site-header h1 a { display: none; }
 .piano-dock-keys .piano-key-black[data-mapped]::before { background: #c8aafa; }
 .piano-dock-keys [data-mapped] { padding-block-end: .4rem; }
 .piano-dock-keys [data-sounding] { color: #211c2a; background: #d4bbff; }
+.piano-dock-keys [data-song-note]:not([data-midi-note]) { background: #a9e1c2; }
+.piano-dock-keys [data-sounding]::after {
+    position: absolute;
+    inset-inline-start: 50%;
+    inset-block-start: .3rem;
+    inline-size: 6px;
+    block-size: 6px;
+    transform: translateX(-50%);
+    background: currentColor;
+    border-radius: 50%;
+    content: '';
+}
+.piano-dock-keys [data-midi-note]::after { inline-size: 12px; border-radius: 2px; }
+
 #song-piano-range, .piano-dock-keys button { transition: none; }
 #song-piano-range:active, .piano-dock-keys button:active { transform: none; }
 .piano-dock-keys button:focus-visible { outline: 2px solid #69418f; outline-offset: -3px; box-shadow: inset 0 0 0 5px #fff; }
