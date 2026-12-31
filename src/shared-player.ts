@@ -27,6 +27,7 @@ type MediaController = {
 };
 type MusicPlayer = HTMLElement & {
     musicReady: Promise<void>;
+    getPlaybackAnalyser(): AnalyserNode | null;
     beforeTrackChange: () => boolean | Promise<boolean>;
     hasUnsavedProject: () => boolean;
     currentTrack(): ProjectTrack | null;
@@ -85,6 +86,7 @@ export async function mountSharedPlayer(host: HTMLElement, engine: ProjectEngine
     hasUnsavedProject: MusicPlayer['hasUnsavedProject'];
     change(state: MediaState): void;
     themeChanged?(theme: HTMLElement): void;
+    editCurrent(): void;
 }) {
     loading ??= loadAssets();
     await loading;
@@ -170,6 +172,7 @@ export async function mountSharedPlayer(host: HTMLElement, engine: ProjectEngine
     root.ClevertreeMediaController = controller;
     const player = document.createElement('ct-music') as MusicPlayer;
     player.setAttribute('layout', 'player');
+    player.setAttribute('data-host-visualizer', '');
     player.setAttribute('open', 'embed');
     player.setAttribute('studio', 'songwalker-media-studio');
     player.beforeTrackChange = options.beforeTrackChange;
@@ -195,14 +198,18 @@ export async function mountSharedPlayer(host: HTMLElement, engine: ProjectEngine
             attributes: true, attributeFilter: ['data-theme', 'data-ct-theme', 'style'],
         });
         syncTheme();
-        const settingsDialog = player.querySelector<HTMLDialogElement>('[data-ct="settings-dialog"]');
-        const studioFade = player.querySelector<HTMLButtonElement>('[data-ct="studio-crossfade"]');
-        if (studioFade) settingsDialog?.querySelector('form')?.before(studioFade);
-        settingsDialog?.addEventListener('close', () => {
-            document.getElementById('song-player-settings')?.focus();
-        });
     }
     await player.musicReady;
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.id = 'song-player-edit';
+    edit.className = 'ct-btn ct-icon';
+    edit.setAttribute('aria-label', 'Edit current song');
+    edit.setAttribute('aria-controls', 'panel-editor');
+    edit.title = 'Edit current song';
+    edit.innerHTML = '<svg aria-hidden="true"><use href="/editor-icons.svg#edit"></use></svg>';
+    edit.onclick = options.editCurrent;
+    player.querySelector('.ct-music-top')?.append(edit);
     return {
         player,
         controls: controller,

@@ -47,9 +47,10 @@ Visualizer is a dedicated editor view. Playback and Commands can also open a com
 
 ## Player and Studio
 
-Player only fills the client area beneath the short site header. **Open Studio** in the Player action row opens the combined workspace with its **Player** tab selected. In that exact position, **Player only** returns to the compact player. **Edit current song** is the direct path to the editing tab. At 720 CSS pixels and wider, Now Playing sits beside the active Player destination. Below that width, Now Playing stacks above it. The Player queue and library share the same scrolling region in both modes.
+The SongWalker web workspace uses one tab bar above Player, Editor, Instruments, Audio QA, Settings, Commands, and Help. Player fills the workspace and puts Edit current song in the upper-right corner of Now Playing. Queue and Library sit beside Now Playing at wide widths and below it on phones. Open the Visualizer dock in Player or Editor. Player uses the same dock for the spectrum of regular media when the audio source provides analyser data.
 
-**Examples** opens the released SongWalker Examples list from the Player action row. A fresh player queues the entire bundled playlist and waits for Play. A restored queue takes precedence, and clearing the queue stays cleared. Studio retains its own transport and its Song files drawer. Switching between Player and Studio preserves the audio session, queue, and editor draft. Player and Studio tabs wrap at narrow widths. Escape from Studio navigation returns to the Player tab, then from that tab to Player only. On webOS, Back dismisses dialogs before following those same steps.
+The Player Library offers SongWalker Examples, and the Editor's Song files also lists them. A fresh queue starts paused with the bundled examples. Switching tabs preserves the audio session, queue, and draft. At 760 CSS pixels or narrower, a single Menu opens the destinations. On webOS, Back closes an open control, returns from the Editor to Player, and hands off to the launcher at Player.
+
 
 The selected Player palette supplies the semantic tokens for both workspaces. The display names are **SongWalker** in Player and **SongWalker Studio** for the combined product. A direct example link enters Studio. SNESology uses its own Editor label.
 

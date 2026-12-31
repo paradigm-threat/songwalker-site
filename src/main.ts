@@ -11,7 +11,6 @@ import { mountAudioVisualizer } from './audio-visualizer';
 import { mountAuditionCalibration, type CalibrationResult } from './audition-calibration';
 import listeningLimiterUrl from './listening-limiter.ts?worker&url';
 import type { PeakFrame } from './monitor-plots';
-import { mountWorkspaceWindow } from './workspace-window';
 import { factoryArchiveAssets, factoryLibrary, mountSoundBank } from './sound-bank';
 import { mountArchiveSampleControls } from './archive-sample-controls';
 import { addSampleInstrument, attachPhraseAnalysis, embeddedAnalysisSample, changePhraseSettings, changeSampleMappings, copySampleInstrument, encodeSample, sampleZones, writeArchive, sourcePins, type SampleArchiveChange, type SampleMapping } from './archive-samples';
@@ -740,11 +739,6 @@ async function main() {
     fallbackSelect.addEventListener('change', () => {
         try { localStorage.setItem(fallbackStorageKey, fallbackSelect.value); } catch { /* Session only. */ }
     });
-
-    mountWorkspaceWindow(
-        document.querySelector<HTMLButtonElement>('#full-window-btn')!,
-        () => editor.layout(),
-    );
 
     /** Clear all status bar errors/warnings and Monaco markers. */
     function clearStatusErrors() {
@@ -1787,11 +1781,12 @@ async function main() {
     }
 
     recordListeningPeak = mountAudioVisualizer({
-        analyser: () => mixAnalyser,
+        analyser: () => player.isPlaying || auditionPlayer.isAuditioning
+            ? mixAnalyser : shared?.player.getPlaybackAnalyser() ?? undefined,
         compressorReduction: () => songMonitor?.boosted ? songMonitor.dynamics.reduction : undefined,
         meterUnavailable: () => Boolean(limiterStatus.textContent),
         ceiling: listeningCeilingDbtp,
-        audioActive: () => player.isPlaying || auditionPlayer.isAuditioning,
+        audioActive: () => player.isPlaying || auditionPlayer.isAuditioning || Boolean(shared?.controls.getState().playing),
     });
 
     function sampleMappings(draft: InstrumentDraft): SampleMapping[] {
@@ -2477,7 +2472,6 @@ async function main() {
         ]);
     }
     localLibrary.picker.addEventListener('saved-songs-change', syncProjectLibrary);
-    document.getElementById('song-player-edit')!.onclick = () => showTab('editor', true);
 
     const linkedExample = new URLSearchParams(location.search).get('example');
     if (linkedExample && examples.some(option => option.value === linkedExample)) {
@@ -2873,6 +2867,7 @@ async function main() {
             ? true : confirmSongChange('another track'),
         hasUnsavedProject: () => lastSavedVersion !== editVersion(),
         themeChanged: applySongSourceTheme,
+        editCurrent: () => showTab('editor', true),
         change(state) {
             const media = Boolean(state.active && state.url && !state.url.startsWith('songwalker:'));
             if (media && mediaPanel.hidden) {

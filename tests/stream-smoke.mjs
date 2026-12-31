@@ -69,7 +69,7 @@ const server = createServer(async (req, res) => {
         const file = await readFile(path);
         if (name === '/embedded.html') {
             return res.writeHead(200, { 'Content-Type': 'text/html' })
-                .end(file.toString().replace(' data-default-workspace="editor"', ''));
+                .end(file);
         }
         res.writeHead(200, { 'Content-Type': types[extname(name === '/' ? '.html' : name)] || (name === '/' ? 'text/html' : 'application/octet-stream') });
         res.end(file);
@@ -199,12 +199,10 @@ browserSuite: try {
           }
           window.workspaceNavigation = Math.random();
           try {
-              if (${process.env.SONGWALKER_LIBRARY_ONLY !== '1'}) {
-                  localStorage.setItem(${storageKey} + '_workspace_mode', 'studio');
-              }
               if (location.search !== '?midi-connection') localStorage.removeItem(${storageKey} + '_midi_input');
-              if (location.search !== '?player-workspace' && location.search !== '?workspace-persistence' && !new URLSearchParams(location.search).has('full-window-test')) {
-                  localStorage.removeItem(${storageKey} + '_workspace_tab');
+              if (location.search !== '?player-workspace' && location.search !== '?workspace-persistence') {
+                  if (${process.env.SONGWALKER_LIBRARY_ONLY === '1'}) localStorage.removeItem(${storageKey} + '_workspace_tab');
+                  else localStorage.setItem(${storageKey} + '_workspace_tab', 'editor');
                   localStorage.removeItem(${storageKey} + '_workspace_studio-tab');
                   localStorage.removeItem(${storageKey} + '_workspace_view');
               }
@@ -691,7 +689,7 @@ browserSuite: try {
     if (process.env.SONGWALKER_LIBRARY_ONLY === '1') {
         const address = 'http://127.0.0.1:' + server.address().port;
         const ready = () => until(() => evalJs(`window.musicPlayAttached &&
-            Boolean(document.querySelector('ct-music [data-role="queue-heading"]'))`), 'The shared Music player did not initialize');
+            Boolean(document.querySelector('ct-music [data-role="queue-heading"]')) && Boolean(document.querySelector("#song-player-edit"))`), 'The shared Music player did not initialize');
         const visible = id => evalJs('document.getElementById(' + JSON.stringify(id) + ').getClientRects().length > 0');
         const playing = () => evalJs('Boolean(ClevertreeMediaController.getState().playing)');
         const queue = () => evalJs(`[...document.querySelectorAll('ct-music [data-role="queue-list"] .ct-music-title')].map(item => item.textContent)`);
@@ -723,7 +721,7 @@ browserSuite: try {
                 const active = player.querySelector('.ct-player-tabs [aria-selected="true"]');
                 const panel = document.getElementById(active.getAttribute('aria-controls'));
                 if (Math.min(now.width, library.width, queue.width) <= 0 || !panel?.getClientRects().length) return false;
-                const shell = document.querySelector('#song-editor').getBoundingClientRect();
+                const shell = document.querySelector('#panel-player').getBoundingClientRect();
                 if (Math.abs(library.bottom - shell.bottom) > 12 ||
                     player.querySelector('.ct-player-head').getClientRects().length ||
                     document.querySelector('.editor-statusbar').getClientRects().length ||
@@ -738,7 +736,16 @@ browserSuite: try {
         await ready();
         assert.ok(await visible('panel-player'));
         assert.equal(await visible('panel-editor'), false);
-        assert.equal(await evalJs('document.querySelector("#song-workspace-mode").textContent'), 'Open Studio');
+        assert.equal(await evalJs('document.querySelector("#tab-player").getAttribute("aria-selected")'), 'true');
+        assert.ok(await evalJs('!document.querySelector(".player-workspace-actions, #song-workspace-mode, #full-window-btn")'));
+        assert.ok(await evalJs(`(() => {
+            const edit = document.querySelector('#song-player-edit');
+            const playing = edit.closest('.ct-music-bar');
+            return playing && edit.getAttribute('aria-label') === 'Edit current song' &&
+                edit.getBoundingClientRect().right > playing.getBoundingClientRect().right - 20;
+        })()`), 'Edit must be an accessible icon at the top right of Now Playing');
+        assert.ok(await visible('song-visualizer-dock-toggle'));
+        assert.equal(await visible('song-piano-panel'), false);
         await expectPlayerLayout(true);
         await captureLayout('player-wide');
         const bundled = await evalJs('[...document.querySelector("#song-select").options].map(option => option.value)');
@@ -749,8 +756,9 @@ browserSuite: try {
         for (const slug of ['phrase-sampler-harmony', 'phrase-sampler-instrument', 'silver-moon-vocal',
             'slow-vocal-melodies', 'feel-the-rhythm-vocal']) assert.ok(bundled.includes(slug), slug);
         assert.equal(await playing(), false, 'The starter queue must wait for Play');
-        assert.ok(await evalJs('document.querySelector("#panel-player").contains(document.querySelector("#song-workspace-mode"))'));
-        await evalJs('document.querySelector("#song-player-examples summary").click()');
+        await click('song-player-edit');
+        assert.equal(await evalJs('document.activeElement.id'), 'tab-editor');
+        await evalJs('document.querySelector("#song-file-drawer").open = true');
         assert.ok(await visible('song-select'));
         await evalJs(`{ const input = document.querySelector('#song-library-search'); input.value = 'two new melodies';
             input.dispatchEvent(new Event('input')); }`);
@@ -763,7 +771,10 @@ browserSuite: try {
             ClevertreeMediaController.getState().playing`), 'The recent vocal demo did not play from Examples');
         assert.deepEqual(await seededQueue(), bundled.map(slug => 'songwalker:example/' + slug));
         await evalJs(`{ const input = document.querySelector('#song-library-search'); input.value = '';
-            input.dispatchEvent(new Event('input')); document.querySelector('#song-player-examples').open = false; }`);
+            input.dispatchEvent(new Event('input')); document.querySelector('#song-file-drawer').open = false; }`);
+        await click('tab-player');
+        await until(() => evalJs('document.querySelector("#song-meter-levels").textContent.includes("Output peak")'),
+            'The SongWalker visualizer must report real output while Player is selected');
         await evalJs(`document.querySelector('ct-music [data-player-tab="library"]').click();
             document.querySelector('ct-music [data-mode="songs"]').click();
             const search = document.querySelector('ct-music [data-role="search"]');
@@ -775,16 +786,10 @@ browserSuite: try {
             'The shared Library did not show a playable SongWalker project');
         assert.equal(await visible('song-select'), false);
         await evalJs(`document.querySelector('ct-music [data-player-tab="queue"]').click()`);
-        await click('song-player-settings');
-        assert.ok(await evalJs('document.querySelector(\'ct-music [data-ct="settings-dialog"]\').open'));
-        await evalJs(`const appearance = document.querySelector('ct-music [data-ct="appearance"]');
-            appearance.value = 'light'; appearance.dispatchEvent(new Event('change'));
-            document.querySelector('ct-music [data-ct="settings-dialog"]').close();`);
-        assert.equal(await evalJs('document.documentElement.dataset.theme'), 'light');
-        await until(() => evalJs('document.activeElement.id === "song-player-settings"'), 'Settings did not restore focus');
-        await click('full-window-btn');
-        await expectPlayerLayout(true);
-        await click('full-window-btn');
+        await click('tab-settings');
+        assert.ok(await visible('panel-settings'));
+        assert.ok(await evalJs('!document.querySelector("dialog[open]")'));
+        await click('tab-player');
         await evalJs(`window.sharedPlayer = document.querySelector('ct-music');
             sharedPlayer.querySelector('[data-player-tab="library"]').click();
             [...sharedPlayer.querySelectorAll('[data-a="play"]')]
@@ -796,37 +801,19 @@ browserSuite: try {
         const initialQueue = ['Slow Echo', 'Fixture second'];
         await until(async () => (await queue()).length === initialQueue.length, 'The two-track navigation fixture did not load');
         assert.deepEqual(await queue(), initialQueue);
-        await click('song-workspace-mode');
-        assert.equal(await evalJs('document.body.dataset.songWorkspaceMode'), 'studio');
-        assert.ok(await visible('panel-player'));
-        assert.equal(await visible('panel-editor'), false);
-        assert.equal(await evalJs('document.activeElement.id'), 'tab-player');
-        assert.equal(await evalJs('document.querySelector("#song-workspace-mode").textContent'), 'Player only');
         await expectPlayerLayout(true);
         await captureLayout('studio-player-wide');
+        await evalJs('document.querySelector("#tab-player").focus()');
         await key('ArrowRight', 'ArrowRight', 39);
         assert.equal(await evalJs('document.activeElement.id'), 'tab-editor');
         assert.ok(await visible('panel-editor'));
         assert.equal(await visible('panel-player'), false);
-        assert.equal(await visible('song-workspace-mode'), false);
-        assert.equal(await visible('song-select'), false);
+        assert.equal(await evalJs('document.querySelector("#song-file-drawer").open'), false);
         await captureLayout('studio-editor-wide');
-        await click('tab-settings');
-        await click('song-studio-player-settings');
-        assert.ok(await evalJs(`document.querySelector('ct-music [data-ct="settings-dialog"]').open`));
-        await evalJs(`document.querySelector('ct-music [data-ct="settings-dialog"]').close()`);
-        await until(() => evalJs('document.activeElement.id === "song-studio-player-settings"'),
-            'Player settings did not restore focus to its Studio opener');
-        await click('tab-editor');
         await evalJs('document.querySelector("#tab-editor").focus()');
         await key('Escape', 'Escape', 27);
         assert.equal(await evalJs('document.activeElement.id'), 'tab-player');
         assert.ok(await visible('panel-player'));
-        await click('song-workspace-mode');
-        assert.equal(await evalJs('document.body.dataset.songWorkspaceMode'), 'player');
-        assert.equal(await evalJs('document.activeElement.id'), 'song-workspace-mode');
-        await expectPlayerLayout(true);
-        await click('song-workspace-mode');
         await click('song-player-edit');
         assert.equal(await evalJs('document.activeElement.id'), 'tab-editor');
         assert.equal(await evalJs('window.sharedPlayer === document.querySelector("ct-music")'), true);
@@ -882,8 +869,9 @@ browserSuite: try {
         assert.ok(await visible('songwalker-media-studio'));
         assert.ok(await playing());
 
+        await click('tab-player');
         await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 780, deviceScaleFactor: 1, mobile: true });
-        await send('Page.navigate', { url: address + '/embedded.html?mode=player' });
+        await send('Page.navigate', { url: address + '/embedded.html?mode=player&full-window=1' });
         await ready();
         assert.ok(await visible('panel-player'));
         assert.ok(await evalJs('document.documentElement.scrollWidth <= innerWidth + 1'));
@@ -893,20 +881,12 @@ browserSuite: try {
         const menuIsOpen = () => evalJs('document.querySelector("#workspace-menu").open');
         const focusedId = () => evalJs('document.activeElement.id');
         assert.ok(await visible('workspace-menu-toggle'));
-        assert.equal(await visible('full-window-btn'), false);
-        assert.equal(await visible('song-workspace-mode'), false);
+        assert.equal(await evalJs('Boolean(document.querySelector("#full-window-btn"))'), false);
         assert.equal(await evalJs(`(() => {
             const image = document.querySelector('.site-wordmark');
             return image.alt === 'SongWalker' && image.naturalWidth > 0 &&
                 Math.abs(image.getBoundingClientRect().height - parseFloat(getComputedStyle(image).fontSize)) < 1;
         })()`), true, 'Render the supplied wordmark at the same size as the title');
-        await click('workspace-menu-toggle');
-        assert.ok(await visible('full-window-btn'));
-        await click('song-workspace-mode');
-        assert.equal(await menuIsOpen(), false);
-        assert.equal(await focusedId(), 'workspace-menu-toggle');
-        assert.equal(await visible('panel-editor'), false);
-        assert.ok(await visible('panel-player'));
         await captureLayout('studio-player-narrow');
         await click('workspace-menu-toggle');
         assert.equal(await evalJs(`(() => {
@@ -929,14 +909,7 @@ browserSuite: try {
         await captureLayout('studio-editor-narrow');
         await key('Enter', 'Enter', 13);
         assert.equal(await menuIsOpen(), true);
-        await click('full-window-btn');
-        assert.equal(await menuIsOpen(), false);
-        assert.equal(await evalJs('document.documentElement.classList.contains("songwalker-expanded")'), true);
-        await click('workspace-menu-toggle');
-        await click('full-window-btn');
-        assert.equal(await evalJs('document.documentElement.classList.contains("songwalker-expanded")'), false);
         await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 420, deviceScaleFactor: 1, mobile: true });
-        await click('workspace-menu-toggle');
         await evalJs('document.querySelector("#song-midi-octave").focus()');
         assert.equal(await evalJs(`(() => {
             const menu = document.querySelector('#workspace-menu-items');
@@ -962,14 +935,13 @@ browserSuite: try {
         await until(playing, 'The open Studio song did not play');
         assert.deepEqual(await queue(), ['Fixture A', 'Fixture B', 'Studio fixture']);
         await send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
+        await click('tab-player');
         await send('Page.navigate', { url: address + '/?mode=player&tv=1' });
         await ready();
         const backState = () => evalJs('Boolean(history.state?.songwalkerTvBack)');
         const historyBack = () => evalJs('history.back()');
         const focused = () => evalJs('document.activeElement.id');
-        const workspaceMode = () => evalJs('document.body.dataset.songWorkspaceMode');
         const activeWorkspace = () => evalJs('document.body.dataset.songActiveWorkspace');
-        const modalOpen = () => evalJs('Boolean(document.querySelector("dialog[open]"))');
         await until(() => evalJs('document.activeElement.dataset.ct === "play"'), 'TV Player did not focus Play');
         assert.equal(await backState(), false, 'Player root should let webOS handle Back');
         await evalJs(`document.querySelector('ct-music').playTracks([
@@ -984,21 +956,15 @@ browserSuite: try {
         await key('ArrowRight', 'ArrowRight', 39);
         assert.notEqual(await evalJs('document.activeElement.dataset.ct'), 'play');
 
-        await evalJs(`const settings = document.getElementById('song-player-settings'); settings.focus(); settings.click();`);
-        await until(modalOpen, 'TV settings did not open');
-        await until(backState, 'TV settings did not arm Back history');
-        for (const direction of ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft']) {
-            await key(direction, direction, { ArrowDown: 40, ArrowRight: 39, ArrowUp: 38, ArrowLeft: 37 }[direction]);
-            assert.equal(await evalJs('document.activeElement.closest("dialog[open]")?.dataset.ct'), 'settings-dialog');
-        }
-        await historyBack();
-        await until(async () => !await modalOpen(), 'webOS Back did not close Settings');
-        await until(async () => await focused() === 'song-player-settings', 'TV Settings did not restore focus');
-        assert.equal(await workspaceMode(), 'player');
-
-        await click('song-workspace-mode');
+        await until(() => evalJs(`(() => {
+            const analyser = document.querySelector('ct-music').getPlaybackAnalyser();
+            if (!analyser) return false;
+            const bins = new Float32Array(analyser.frequencyBinCount);
+            analyser.getFloatFrequencyData(bins);
+            return bins.some(db => db > -60);
+        })()`), 'The in-page visualizer did not receive the TV audio fixture');
+        await click('song-player-edit');
         assert.equal(await backState(), true);
-        await click('tab-editor');
         await until(() => evalJs(`document.querySelector('#songwalker-media-studio details').open &&
             !document.querySelector('#songwalker-media-studio fieldset').disabled &&
             document.querySelector('#songwalker-media-code').value.includes('/test-tone.wav')`),
@@ -1012,14 +978,12 @@ browserSuite: try {
         await historyBack();
         await until(async () => await activeWorkspace() === 'player', 'webOS Back did not return to the Studio Player tab');
         assert.equal(await focused(), 'tab-player');
-        assert.equal(await workspaceMode(), 'studio');
         assert.ok(await playing(), 'TV workspace navigation interrupted playback');
         assert.ok(await position() >= initialPosition);
         await captureLayout('webos-studio-player');
 
-        await evalJs(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Unidentified', keyCode: 461, bubbles: true, cancelable: true }))`);
-        await until(async () => await workspaceMode() === 'player' && !await backState(), 'Remote Back did not return to Player');
-        assert.equal(await focused(), 'song-workspace-mode');
+        await until(async () => !await backState(), 'The Player tab should return Back to the webOS launcher');
+        assert.equal(await focused(), 'tab-player');
         await evalJs(`document.querySelector('ct-music [data-act="clear-queue"]').click();
             [...document.querySelectorAll('dialog[open] button')].find(button => button.textContent === 'Clear').click();`);
         await until(async () => (await seededQueue())?.length === 0, 'The queue could not be cleared');
@@ -1965,79 +1929,6 @@ browserSuite: try {
             assert.ok(limited.reconstructed <= 10 ** (-2 / 20), 'The reconstructed output exceeded the true-peak ceiling');
         }
         console.log('Chrome verified keyboard mastering, saved gain, combined limiting and stereo transient peak history.');
-        break browserSuite;
-    }
-    if (process.env.SONGWALKER_FULL_WINDOW_ONLY === '1') {
-        await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?full-window-test&fixture=other#song-editor' });
-        await until(() => evalJs('window.musicPlayAttached'), 'Full-window fixture did not initialize');
-        const button = 'document.querySelector("#full-window-btn")';
-        const footer = expanded => evalJs(`(() => {
-            const bar = document.querySelector('.editor-statusbar').getBoundingClientRect();
-            const scroll = document.querySelector('.workspace-scroll').getBoundingClientRect();
-            const site = document.querySelector('.footer').getBoundingClientRect();
-            const bottom = ${expanded} ? innerHeight : site.top;
-            return bar.height > 0 && bar.top >= scroll.bottom - 1 && Math.abs(bar.bottom - bottom) <= 2;
-        })()`);
-        assert.equal(await footer(false), true, 'The status bar must sit above the page footer');
-        const measureStatus = () => evalJs(`(() => {
-            const meter = document.querySelector('#song-meter-levels');
-            const target = document.querySelector('#song-midi-target');
-            const activity = document.querySelector('#song-midi-activity');
-            meter.textContent = 'Input peak −∞ dBTP · Output peak −∞ dBTP · Max −28.1 dBTP · Ceiling −2 dBTP';
-            target.hidden = false;
-            target.textContent = 'MIDI audition: pluckedHybrid';
-            activity.textContent = 'SINCO SMK25-Master · Ch 1 · Note off G4 · Velocity 64 · 228 events';
-            if (innerWidth <= 360) activity.textContent += ' ' + 'Controller'.repeat(18);
-            document.querySelector('#song-midi-connection').textContent = 'Listening on SINCO SMK25-Master.';
-            const bar = document.querySelector('.editor-statusbar');
-            const meterLine = meter.getClientRects()[0];
-            const midiLine = document.querySelector('.midi-monitor strong').getBoundingClientRect();
-            return {
-                sameLine: midiLine.top < meterLine.bottom && meterLine.top < midiLine.bottom,
-                wrapped: activity.getClientRects().length > 1,
-                fits: bar.scrollWidth <= bar.clientWidth + 1,
-            };
-        })()`);
-        await send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 900, deviceScaleFactor: 1, mobile: false });
-        assert.deepEqual(await measureStatus(), { sameLine: true, wrapped: false, fits: true });
-        await evalJs(`document.querySelector('#tab-settings').click(); ${button}.focus();`);
-        for (const type of ['rawKeyDown', 'keyUp']) {
-            await send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
-        }
-        await until(() => evalJs(button + '.textContent === "Exit full window"'), 'Full-window mode did not activate');
-        assert.equal(await evalJs('document.fullscreenElement'), null, 'Full-window mode must leave browser chrome alone');
-        assert.equal(await footer(true), true, 'The status bar must reach the full-window viewport bottom');
-        const previous = await evalJs('window.workspaceNavigation');
-        await send('Page.reload', {});
-        await until(() => evalJs(`window.musicPlayAttached && window.workspaceNavigation !== ${previous}
-            && ${button}.textContent === "Exit full window"`), 'Full-window mode did not restore after refresh');
-        assert.equal(await evalJs('document.querySelector("#tab-settings").getAttribute("aria-selected")'), 'true');
-        assert.equal(await evalJs('new URLSearchParams(location.search).get("fixture")'), 'other');
-        assert.equal(await evalJs('location.hash'), '#song-editor');
-        await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 580, deviceScaleFactor: 1, mobile: true });
-        await until(() => evalJs("Boolean(document.querySelector('.workspace-scroll > .toolbar'))"),
-            'Transport must scroll with the workspace when the screen is short and narrow');
-        const scrollTop = await evalJs(`(() => {
-            const scroll = document.querySelector('.workspace-scroll');
-            if (scroll.clientHeight <= 0) return 0;
-            scroll.scrollTop = scroll.scrollHeight;
-            return scroll.scrollTop;
-        })()`);
-        assert.ok(scrollTop > 0, 'The narrow Settings pane must still scroll independently');
-        assert.equal(await footer(true), true, 'The narrow status bar must stay visible while Settings scrolls');
-        const narrowStatus = await measureStatus();
-        assert.equal(narrowStatus.wrapped && narrowStatus.fits, true, 'MIDI and meter text must wrap inside the footer');
-        await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-        await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-        assert.equal(await evalJs('new URLSearchParams(location.search).has("full-window")'), false);
-        assert.equal(await evalJs(button + '.textContent'), 'Full window');
-        assert.equal(await footer(false), true, await evalJs(`JSON.stringify(Object.fromEntries(
-            ['.editor-statusbar', '.workspace-scroll', '.workspace-header', '#song-piano-dock', '.footer'].map(
-                selector => [selector, document.querySelector(selector).getBoundingClientRect().toJSON()]
-            )
-        ))`));
-        assert.deepEqual(pageErrors, []);
-        console.log('Chrome verified full-window reload, query and tab preservation, Escape, and one footer flow that wraps without horizontal overflow.');
         break browserSuite;
     }
     if (process.env.SONGWALKER_MIDI_CONNECT_ONLY === '1') {
@@ -4489,7 +4380,7 @@ browserSuite: try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await until(() => evalJs('document.querySelector("#panel-commands").hidden && document.activeElement.id === "tab-help"'),
         'Escape should return to the previous workspace');
-    for (const id of ['full-window-btn', 'play-btn']) {
+    for (const id of ['play-btn']) {
         await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
         await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
         assert.equal(await evalJs('document.activeElement.id'), id, 'Studio tab order should reach ' + id);

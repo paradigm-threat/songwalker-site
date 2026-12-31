@@ -45,7 +45,7 @@ function backAction() {
         details.open = false;
         details.querySelector('summary')?.focus();
     };
-    if (document.body.dataset.songWorkspaceMode === 'studio') {
+    if (document.body.dataset.songActiveWorkspace && document.body.dataset.songActiveWorkspace !== 'player') {
         return () => document.dispatchEvent(new Event('songwalker-workspace-back'));
     }
 }
