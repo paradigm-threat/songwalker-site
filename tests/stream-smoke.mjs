@@ -329,7 +329,7 @@ browserSuite: try {
         } else {
             await until(() => evalJs(`(() => {
                 const logo = document.querySelector('.site-header h1 a img');
-                if (!logo?.complete || logo.alt !== 'Songwalker' || logo.naturalWidth !== 486) return false;
+                if (!logo?.complete || logo.alt !== 'Songwalker' || logo.naturalWidth !== 503) return false;
                 const header = logo.closest('header');
                 const image = logo.getBoundingClientRect();
                 return image.width > 110 && image.height < 20 && header.getBoundingClientRect().height <= 40;
@@ -412,6 +412,7 @@ browserSuite: try {
         assert.ok(await visible('panel-player'));
         assert.ok(await evalJs('document.documentElement.scrollWidth <= innerWidth + 1'));
         await expectPlayerLayout(false);
+        assert.equal(await evalJs('document.querySelector(".site-header h1 a").getClientRects().length'), 0);
         assert.deepEqual(await queue(), ['Fixture A', 'Fixture B']);
         await send('Emulation.clearDeviceMetricsOverride');
         await click('song-workspace-mode');

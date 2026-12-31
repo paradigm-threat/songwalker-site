@@ -12,8 +12,14 @@
 [hidden] { display: none !important; }
 .site-header h1 { font-weight: 700; font-size: 1.25rem; }
 .site-header h1 a { text-decoration: none; color: var(--text); }
-.site-header h1 a:has(.site-brand-image) { display: flex; align-items: center; min-block-size: 24px; }
-.site-brand-image { display: block; inline-size: 7.625rem; block-size: auto; }
+@media (width > 46rem) {
+    html:not(.songwalker-expanded) .site-header h1 a:has(.site-brand-image) {
+        display: flex;
+        align-items: center;
+        min-block-size: 24px;
+    }
+}
+.site-brand-image { display: block; inline-size: 7.85938rem; block-size: auto; }
 .skip-editor { position: absolute; z-index: 20; top: 0; left: 1rem; transform: translateY(-150%); }
 .skip-editor:focus { transform: none; padding: .5rem; color: var(--text); background: var(--overlay); }
 .site-header :focus-visible, .toolbar :focus-visible, .song-workspace :focus-visible, .output-panel summary:focus-visible {

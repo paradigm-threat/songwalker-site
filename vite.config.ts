@@ -108,7 +108,7 @@ function siteBranding(): Plugin {
     const values = {
         NAME: name,
         BRAND: isSnesology ? name :
-            '<img class="site-brand-image" src="/songwalker-header-wordmark.png" alt="Songwalker" width="486" height="75">',
+            '<img class="site-brand-image" src="/songwalker-header-wordmark.png" alt="Songwalker" width="503" height="75">',
         TITLE: isSnesology ? 'SNESology — Retro Music Composer' : 'Songwalker — Song Editor',
         DESCRIPTION: isSnesology
             ? 'Compose retro music in the browser with Songwalker and the SNESology instrument library.'
