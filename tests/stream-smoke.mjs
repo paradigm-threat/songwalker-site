@@ -563,6 +563,9 @@ browserSuite: try {
                 start: .1, end: 3, exportKey: 'SONGWALKER_VOCAL_EXPORT' },
             { slug: 'feel-the-rhythm-vocal', take: '/songwalker-human-vocal/v1/take.wav', times: [0, 2.5, 5],
                 start: .06, end: 1.75, exportKey: 'SONGWALKER_HUMAN_VOCAL_EXPORT' },
+            { slug: 'slow-vocal-melodies', take: '/songwalker-slow-vocal/v1/take.wav', times: [0, 4.5, 9],
+                start: .15, end: 3.45, exportKey: 'SONGWALKER_SLOW_VOCAL_EXPORT',
+                targets: [[80, 80, 80, 80], [76, 81, 78, 76], [73, 80, 75, 83]] },
         ]) {
             await send('Page.navigate', { url: vocalBase + '/?example=' + demo.slug });
             await until(() => evalJs('document.querySelector("[data-example-ready]") !== null'), demo.slug + ' did not open');
@@ -591,13 +594,39 @@ browserSuite: try {
                     const expected = raw.getChannelData(0).slice(Math.round(demo.start * raw.sampleRate), Math.round(demo.end * raw.sampleRate));
                     const cross = sections[0].reduce((value, sample, index) => value + sample * expected[index], 0);
                     const energy = samples => samples.reduce((value, sample) => value + sample * sample, 0);
-                    return { peaks: sections.map(peak), dryMatch: cross / Math.sqrt(energy(sections[0]) * energy(expected)),
+                    let pitches;
+                    if (demo.targets) {
+                        const detector = await import('/_note-engine/songwalker_note_engine.js');
+                        await detector.default();
+                        pitches = demo.times.map(at => {
+                            const start = Math.round(at * output.sampleRate);
+                            const size = Math.round(3.6 * output.sampleRate);
+                            const { contour } = JSON.parse(detector.detect_instrument(channel.slice(start, start + size)));
+                            return demo.targets[0].map((_, i) => {
+                                const voiced = contour.filter(frame => frame.hz > 0 &&
+                                    frame.at > i * .9 + .26 && frame.at < i * .9 + .68)
+                                    .map(frame => 69 + 12 * Math.log2(frame.hz / 440)).sort((a, b) => a - b);
+                                return voiced.length ? voiced[Math.floor(voiced.length / 2)] : null;
+                            });
+                        });
+                    }
+                    return { pitches, peaks: sections.map(peak), dryMatch: cross / Math.sqrt(energy(sections[0]) * energy(expected)),
                         naturalChange: difference(sections[0], sections[1]), hardChange: difference(sections[1], sections[2]),
                         ...(sections[3] && { robotChange: difference(sections[2], sections[3]) }) };
                 } finally { await context.close(); }
             })()`);
             assert.ok(vocal.peaks.every(peak => peak > 0.015) && vocal.dryMatch > .92 && vocal.naturalChange > .025 &&
                 vocal.hardChange > .025 && (vocal.robotChange === undefined || vocal.robotChange > .025), 'Vocal A/B export did not preserve dry audio or distinguish treatments: ' + JSON.stringify(vocal));
+            if (demo.targets) {
+                for (const [pass, expected] of demo.targets.entries()) {
+                    for (const [index, note] of expected.entries()) {
+                        const measured = vocal.pitches[pass][index];
+                        const tolerance = pass === 2 ? .3 : .55;
+                        assert.ok(Number.isFinite(measured) && Math.abs(measured - note) < tolerance,
+                            `Pass ${pass + 1}, note ${index + 1}: expected MIDI ${note}, measured ${measured}`);
+                    }
+                }
+            }
             const exportPath = process.env[demo.exportKey];
             if (exportPath) {
                 const encoded = await evalJs(`new Promise((resolve, reject) => {

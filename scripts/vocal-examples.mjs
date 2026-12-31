@@ -24,14 +24,14 @@ function renderSilverMoon(sdk) {
     return wave;
 }
 
-function addComparison(assets, sdk, detector, { wave, dir, slug, title, rootNote, sourceMetadata }) {
+function addComparison(assets, sdk, detector, { wave, dir, slug, title, rootNote, sourceMetadata, minimumNotes = 3, naturalSettings }) {
     // Analyze the exact PCM that is shipped, including vowel and consonant timing.
     if (wave.toString('ascii', 36, 40) !== 'data' || wave.readUInt32LE(24) !== rate || wave.readUInt16LE(22) !== 1) {
         throw Error(`${title} needs canonical mono 22.05 kHz PCM.`);
     }
     const pcm = Float32Array.from({ length: (wave.length - 44) / 2 }, (_, i) => wave.readInt16LE(44 + 2 * i) / 32768);
     const analysis = JSON.parse(detector.detect_instrument(pcm));
-    if (analysis.confidence < sdk.NOTE_CONFIDENCE_THRESHOLD || analysis.notes.length < 3) {
+    if (analysis.confidence < sdk.NOTE_CONFIDENCE_THRESHOLD || analysis.notes.length < minimumNotes) {
         throw Error(`${title} needs reliable note analysis (confidence ${analysis.confidence}%).`);
     }
     const waveHash = digest(wave);
@@ -57,7 +57,7 @@ function addComparison(assets, sdk, detector, { wave, dir, slug, title, rootNote
 
     const presets = [
         ['Dry Vocal', 'dry.json', makePreset('Dry Vocal')],
-        ['Natural Vocal', 'natural.json', makePreset('Natural Vocal', { retuneMs: 65, correction: 0.85, expression: 0.75 })],
+        ['Natural Vocal', 'natural.json', makePreset('Natural Vocal', { retuneMs: 65, correction: 0.85, expression: 0.75, ...naturalSettings })],
         ['Hard Tune Vocal', 'hard.json', makePreset('Hard Tune Vocal', { retuneMs: 3, correction: 1, expression: 0, slideMs: 0 })],
     ];
     const files = [['take.wav', wave], ['analysis.json', analyzed], ...presets.map(([, name, data]) => [name, data])];
@@ -90,6 +90,16 @@ export async function addVocalExamples(assets, sdk, publicDir) {
             source: 'Producer Space · Soulful House Vocals · Can You Feel The Rhythm',
             license: 'CC0-1.0',
             licenseUrl: 'https://producerspace.com/license',
+        },
+    });
+    addComparison(assets, sdk, detector, {
+        wave: readFileSync(new URL('../src/examples/audio/maurolupo-aaahh-excerpt.wav', import.meta.url)),
+        dir: 'songwalker-slow-vocal/v1', slug: 'slow-vocal-melodies', title: 'One Voice, Two New Melodies',
+        rootNote: 80, minimumNotes: 1, naturalSettings: { correction: 0.96 },
+        sourceMetadata: {
+            source: 'Aaahh by maurolupo · Freesound 211628',
+            license: 'CC0-1.0',
+            licenseUrl: 'https://freesound.org/people/maurolupo/sounds/211628/',
         },
     });
 }
