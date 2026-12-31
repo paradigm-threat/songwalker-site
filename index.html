@@ -351,6 +351,7 @@
                 <button type="button" role="tab" id="tab-commands" aria-controls="panel-commands" aria-selected="false" tabindex="-1">Commands</button>
                 <button type="button" role="tab" id="tab-help" aria-controls="panel-help" aria-selected="false" tabindex="-1">Help</button>
             </div>
+            <button id="song-workspace-mode" type="button" aria-controls="song-editor">Player only</button>
             <button id="full-window-btn" type="button" aria-controls="song-editor">Full window</button>
         </nav>
     </header>
@@ -588,13 +589,9 @@
         </div>
     </section>
     <section class="workspace-panel studio-player" id="panel-player" role="tabpanel" aria-labelledby="tab-player" hidden>
-        <div class="studio-player-heading">
-            <div>
-                <h2>Now playing</h2>
-                <p id="song-player-title" aria-live="polite">Current song</p>
-            </div>
-            <button id="song-player-edit" type="button">Edit current song</button>
-        </div>
+        <div id="song-shared-player" aria-label="Music player"></div>
+        <span id="song-player-title" hidden>Current song</span>
+        <button id="song-player-edit" type="button">Edit current song</button>
         <div id="panel-library" class="studio-player-browser">
         <label class="song-library-search">Search songs <input id="song-library-search" type="search"></label>
         <div class="roll-tools song-file-actions">
@@ -638,18 +635,9 @@
             </div>
         </details>
         </div>
-        <section class="studio-player-queue" aria-labelledby="song-queue-title">
-            <div class="studio-player-heading">
-                <h3 id="song-queue-title">Up next</h3>
-                <button id="song-queue-next" type="button" disabled>Next song</button>
-                <button id="song-queue-clear" type="button" disabled>Clear queue</button>
-            </div>
-            <p id="song-queue-empty">The queue is empty.</p>
-            <ol id="song-queue-list"></ol>
-            <p id="song-queue-status" role="status"></p>
-        </section>
     </section>
     <div class="editor-wrapper" id="panel-editor" role="tabpanel" aria-labelledby="tab-editor">
+        <section id="songwalker-media-studio" aria-label="Media timeline" hidden></section>
         <div id="song-workspace" class="song-workspace">
             <section id="song-visual" aria-labelledby="song-visual-title">
                 <div class="workspace-heading">

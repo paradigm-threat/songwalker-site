@@ -100,7 +100,11 @@ export function mountLocalLibrary(readContent: () => { content: SongContent; per
         const token = ++readToken;
         try {
             const saved = await readSongs();
-            if (!busy && token === readToken) { songs = saved; render(); }
+            if (!busy && token === readToken) {
+                songs = saved;
+                render();
+                picker.dispatchEvent(new Event('saved-songs-change'));
+            }
         } catch {
             if (!busy && token === readToken) status.textContent = 'Saved songs could not be read.';
         }
@@ -137,5 +141,5 @@ export function mountLocalLibrary(readContent: () => { content: SongContent; per
             updateButtons();
         }
     });
-    return { picker, play, queue, refresh, name: (id: string) => songs.find(song => song.id === id)?.name };
+    return { picker, play, queue, refresh, tracks: () => songs, name: (id: string) => songs.find(song => song.id === id)?.name };
 }

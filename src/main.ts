@@ -22,7 +22,7 @@ import { mountSongWorkspace, type Snapshot } from './song-workspace';
 import { pianoPlayback, playbackOptions, type PlaybackTarget, type TrackCall } from './track-playback';
 import { enableRemoteNavigation } from './tv-navigation';
 import { localSongId, mountLocalLibrary, readLocalSong, saveLocalDraft } from './local-library';
-import { mountSongQueue, type QueueSong } from './song-queue';
+import { mountSharedPlayer, projectTrack } from './shared-player';
 import { mountTabs, mountWorkspaceTabs } from './workspace-tabs';
 import { mountMidiRecorder } from './midi-recorder';
 import { mountInstrumentEditor, type InstrumentEditorTarget, type InstrumentDraft } from './instrument-editor';
@@ -664,9 +664,13 @@ async function main() {
         else updateAuditionGain();
         return attachAudioOutput(context);
     }
-    volume.oninput = () => {
+    function applyListeningVolume() {
         configureOutput();
         configureOutput(auditionPlayer);
+    }
+    volume.oninput = () => {
+        applyListeningVolume();
+        shared?.player.setListeningVolume(volume.valueAsNumber / 100);
     };
     volume.onchange = () => {
         try { localStorage.setItem(volumePreference, volume.value); } catch { /* Session only. */ }
@@ -684,6 +688,8 @@ async function main() {
     const seek = document.getElementById('song-seek') as HTMLInputElement;
     let bpmForSeek = 120;
     let advancingOnEnd = false;
+    let shared: Awaited<ReturnType<typeof mountSharedPlayer>> | undefined;
+    let sharedReady: Promise<void> | undefined;
     const seekWheel = transportRange.bind(seek, {
         amount: () => transportRange.SEEK_SECONDS * (paused || player.isPlaying ? bpmForSeek : sourceTempo()) / 60,
         delay: transportRange.SEEK_DELAY_MS,
@@ -1178,6 +1184,7 @@ async function main() {
 
     async function compileAndPlay(target: PlaybackTarget = { mode: 'song' }, startBeat?: number) {
         if (exampleLoad) return;
+        if (shared?.controls.getState().active && !shared.projectActive()) shared.controls.stop();
         advancingOnEnd = false;
         seekWheel.cancel();
         const request = beginPreparation();
@@ -2069,7 +2076,7 @@ async function main() {
         statusEl.textContent = 'Ready';
     }
 
-    async function loadExampleSong(slug: string, initial = false) {
+    async function loadExampleSong(slug: string, initial = false, stillCurrent = () => true) {
         exampleLoad?.abort();
         if (examplePreparation && !examplePreparation.ready) cancelExamplePreparation();
         const request = new AbortController();
@@ -2091,7 +2098,7 @@ async function main() {
             const resp = await fetch(url, { signal: request.signal });
             if (!resp.ok) throw Error(`Could not load ${title} (HTTP ${resp.status}).`);
             const bytes = await resp.arrayBuffer();
-            if (request.signal.aborted) return false;
+            if (request.signal.aborted || !stillCurrent()) return false;
             if (editor.getModel()?.getVersionId() !== initialRevision || workspace.recordingLocked()) {
                 if (!initial) exampleStatus.textContent = 'The project changed during download. Open the example again when ready.';
                 return false;
@@ -2320,57 +2327,70 @@ async function main() {
         const saving = project;
         return { content: readProjectContent(), persisted: () => { markCurrentDraftSaved(saving, version); } };
     }, trackSave);
-    const queue = mountSongQueue(async song => {
-        if (!await confirmSongChange(song.name)) return false;
+    let loadedProject: { url: string; project: typeof project } | undefined;
+    async function playProject(url: string, stillCurrent: () => boolean) {
+        const [kind, key] = url.slice('songwalker:'.length).split('/');
+        const id = decodeURIComponent(key ?? '');
         const leaving = project;
         const revision = editor.getModel()!.getVersionId();
         try {
-            if (song.kind === 'example') {
-                if (!await loadExampleSong(song.id)) return false;
-            } else {
-                const saved = await readLocalSong(song.id);
-                if (!saved) throw Error('This song is no longer in My Songs.');
-                if (project !== leaving || revision !== editor.getModel()!.getVersionId() || workspace.recordingLocked()) {
-                    throw Error('The song changed while opening My Songs. Try again when ready.');
-                }
-                const id = saved.autosaved ? saved.id : undefined;
-                if ('archive' in saved) openArchive(saved.archive, saved.name, false, id);
-                else openSource(saved.source, saved.name, id);
-            }
-            void compileAndPlay();
-            return true;
+            const alreadyOpen = loadedProject?.url === url && loadedProject.project === project;
+            if (kind === 'example' && !alreadyOpen) {
+                if (!await loadExampleSong(id, false, stillCurrent)) return false;
+            } else if ((kind === 'saved' || (kind === 'current' && id !== project.id)) && !alreadyOpen) {
+                const saved = await readLocalSong(id);
+                if (!saved) throw Error('This project is unavailable. Open its source or a saved copy in Studio.');
+                if (!stillCurrent() || project !== leaving || revision !== editor.getModel()!.getVersionId() ||
+                    workspace.recordingLocked()) return false;
+                const recoverId = saved.autosaved ? saved.id : undefined;
+                if ('archive' in saved) openArchive(saved.archive, saved.name, false, recoverId);
+                else openSource(saved.source, saved.name, recoverId);
+            } else if (!alreadyOpen && kind !== 'current') return false;
+            if (!stillCurrent()) return false;
+            loadedProject = { url, project };
+            await compileAndPlay();
+            return player.isPlaying;
         } finally {
             if (project === leaving) scheduleProjectSave();
         }
-    });
-    function listQueueSongs(picker: HTMLSelectElement, kind: QueueSong['kind']) {
-        return Array.from(picker.options, ({ value: id, text }) => ({
-            kind, id, name: kind === 'saved' ? localLibrary.name(id) ?? text : text,
-        }));
     }
-    function bindQueue(picker: HTMLSelectElement, play: HTMLButtonElement, add: HTMLButtonElement, kind: QueueSong['kind']) {
-        play.onclick = () => {
+    function listQueueSongs(picker: HTMLSelectElement, kind: 'example' | 'saved') {
+        return Array.from(picker.options, ({ value: id, text }) =>
+            projectTrack(kind, id, kind === 'saved' ? localLibrary.name(id) ?? text : text));
+    }
+    function bindQueue(picker: HTMLSelectElement, play: HTMLButtonElement, add: HTMLButtonElement, kind: 'example' | 'saved') {
+        play.onclick = async () => {
             const list = listQueueSongs(picker, kind);
             const index = picker.selectedIndex;
             if (index < 0) return;
-            // Unlock audio in the click gesture, before an archive or IndexedDB read.
             void player.unlock().catch(error => showStatusError(String(error)));
-            void queue.play(list[index], list.slice(index + 1));
+            await sharedReady;
+            if (shared) void shared.player.playTracks(list.slice(index));
+            else showStatusError('The shared Music player is unavailable.');
         };
-        add.onclick = () => {
+        add.onclick = async () => {
             const selected = listQueueSongs(picker, kind)[picker.selectedIndex];
-            if (selected) queue.add(selected);
+            await sharedReady;
+            if (selected && shared) shared.player.addTracks([selected]);
         };
     }
     bindQueue(songSelect, exampleOpen, exampleQueue, 'example');
     bindQueue(localLibrary.picker, localLibrary.play, localLibrary.queue, 'saved');
+    function syncProjectLibrary() {
+        if (!shared) return;
+        shared.player.setProjectTracks([
+            ...examples.map(option => projectTrack('example', option.value, option.text)),
+            ...localLibrary.tracks().map(song => projectTrack('saved', song.id, song.name)),
+        ]);
+    }
+    localLibrary.picker.addEventListener('saved-songs-change', syncProjectLibrary);
     document.getElementById('song-player-edit')!.onclick = () => showTab('editor', true);
 
     const linkedExample = new URLSearchParams(location.search).get('example');
     if (linkedExample && examples.some(option => option.value === linkedExample)) {
         const name = examples.find(option => option.value === linkedExample)!.text;
         void confirmSongChange(name).then(allowed => {
-            if (allowed) void loadExampleSong(linkedExample);
+            if (allowed) void loadExampleSong(linkedExample).then(opened => { if (opened) showTab('editor'); });
         });
     } else if (draft === null) {
         void loadExampleSong('first-groove', true);
@@ -2383,6 +2403,17 @@ async function main() {
 
     playBtn.addEventListener('click', () => {
         if (exampleLoad) return;
+        if (shared && !shared.projectActive() && shared.controls.getState().active) {
+            shared.player.togglePlayback();
+            return;
+        }
+        if (shared && !player.isPlaying && !paused && !workspace.isArranging()) {
+            void player.unlock().catch(error => showStatusError(String(error)));
+            const currentTrack = shared.player.currentTrack();
+            if (currentTrack && loadedProject?.project === project) shared.player.togglePlayback();
+            else void shared.player.playTrack(projectTrack('current', project.id, project.name), { sameDocument: true });
+            return;
+        }
         if (player.isPlaying) {
             paused = true;
             player.pause();
@@ -2441,10 +2472,14 @@ async function main() {
     loopBtn.addEventListener('click', () => playCall('loop'));
     document.getElementById('new-btn')!.addEventListener('click', async () => {
         if (!await confirmSongChange('a new song')) return;
+        shared?.controls.stop();
         replaceSource(DEFAULT_SONG, { name: 'Untitled song' });
         showTab('editor', true);
     });
-    stopBtn.addEventListener('click', () => stop());
+    stopBtn.addEventListener('click', () => {
+        if (shared?.controls.getState().active) shared.controls.stop();
+        else stop();
+    });
 
     const exportMidiBtn = document.querySelector<HTMLButtonElement>('#export-midi-btn')!;
     const midiFileStatus = document.querySelector<HTMLElement>('#midi-file-status')!;
@@ -2478,12 +2513,14 @@ async function main() {
                     throw new Error('The workspace changed during MIDI import. Open the file again when ready.');
                 }
                 if (!await confirmSongChange(name)) return;
+                shared?.controls.stop();
                 openSource(result.source, name);
                 showTab('editor', true);
                 midiFileStatus.textContent = 'Imported ' + result.notes + ' MIDI notes. ' + result.warnings.join(' ');
             } else {
                 const contents = await readSongFile(file);
                 if (project !== leaving || version !== editVersion() || !await confirmSongChange(name)) return;
+                shared?.controls.stop();
                 if (typeof contents === 'string') openSource(contents, name);
                 else openArchive(contents, name);
                 showTab('editor', true);
@@ -2586,6 +2623,10 @@ async function main() {
         }
     };
     seek.addEventListener('change', () => {
+        if (shared && !shared.projectActive() && shared.controls.getState().active) {
+            shared.controls.seek(seek.valueAsNumber * 1000);
+            return;
+        }
         if (workspace.isArranging()) setTimelinePosition(seek.valueAsNumber);
         else {
             advancingOnEnd = false;
@@ -2647,9 +2688,49 @@ async function main() {
                 : 'Ready';
             highlighter.stop();
         }
-        if (ended) queue.advance();
+        shared?.update({
+            playing: state.playing,
+            position: state.currentBeat * 60 / state.bpm,
+            duration: state.totalBeats * 60 / state.bpm,
+        }, ended);
     });
     restoreWorkspaceTab();
+    const mediaPanel = document.getElementById('songwalker-media-studio')!;
+    const songPanel = document.getElementById('song-workspace')!;
+    sharedReady = mountSharedPlayer(document.getElementById('song-shared-player')!, {
+        play: playProject,
+        pause() { paused = true; player.pause(); },
+        async resume() { paused = false; await player.resume(); },
+        stop,
+        seek(seconds) { advancingOnEnd = false; return player.seekToSeconds(seconds); },
+        volume(gain) {
+            volume.value = String(gain * 100);
+            applyListeningVolume();
+        },
+    }, {
+        beforeTrackChange: () => !workspace.recordingLocked() && !saves.size && lastSavedVersion === editVersion()
+            ? true : confirmSongChange('another track'),
+        hasUnsavedProject: () => lastSavedVersion !== editVersion(),
+        change(state) {
+            const media = Boolean(state.active && state.url && !state.url.startsWith('songwalker:'));
+            mediaPanel.hidden = !media;
+            songPanel.hidden = media;
+            if (media) {
+                updatePlayControl(Boolean(state.playing));
+                const element = shared?.controls.getElement();
+                const duration = element?.duration;
+                seek.disabled = !duration || !Number.isFinite(duration);
+                if (element && !seek.disabled) {
+                    seek.max = String(duration);
+                    if (!seekWheel.pending && document.activeElement !== seek) seek.value = String(element.currentTime);
+                }
+            }
+        },
+    }).then(session => {
+        shared = session;
+        session.player.setListeningVolume(volume.valueAsNumber / 100);
+        syncProjectLibrary();
+    }).catch(error => { showStatusError(String(error)); });
 }
 
 main().catch(console.error);

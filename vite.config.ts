@@ -158,6 +158,17 @@ function verifySiteInstrumentRuntime(): Plugin {
         name: 'verify-site-instrument-runtime',
         apply: 'build',
         async writeBundle({ dir }) {
+            const pinnedMusicRevision = readFileSync(resolve(rootDirectory, 'scripts/music-ui.rev'), 'utf8').trim();
+            const sharedMusicDirectory = resolve(dir!, 'shared-music');
+            try {
+                const stagedMusicRevision = readFileSync(resolve(sharedMusicDirectory, 'source-revision.txt'), 'utf8').trim();
+                if (stagedMusicRevision !== pinnedMusicRevision) throw Error('The staged Music player revision does not match.');
+                for (const file of ['ct-music.js', 'media-controller.js', 'music-studio.js', 'wasm/ct_music_core_bg.wasm']) {
+                    readFileSync(resolve(sharedMusicDirectory, file));
+                }
+            } catch (error) {
+                throw new Error('Stage the pinned shared Music player with scripts/stage-shared-player.sh before building the site.', { cause: error });
+            }
             const runtimeDirectory = resolve(dir!, '_songwalker-relay');
             try {
                 const loader = pathToFileURL(resolve(runtimeDirectory, 'relay_runtime.js'));
