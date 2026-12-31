@@ -307,11 +307,27 @@ browserSuite: try {
             for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode });
         };
 
+        async function expectPlayerLayout(desktop) {
+            await until(() => evalJs(`(() => {
+                const player = document.querySelector('#song-shared-player ct-music[layout="player"]');
+                const now = player.querySelector('.ct-music-bar').getBoundingClientRect();
+                const library = player.querySelector('.ct-music-embed').getBoundingClientRect();
+                const queue = player.querySelector('[data-role="queue-heading"]').getBoundingClientRect();
+                const active = player.querySelector('.ct-player-tabs [aria-selected="true"]');
+                const panel = document.getElementById(active.getAttribute('aria-controls'));
+                if (Math.min(now.width, library.width, queue.width) <= 0 || !panel?.getClientRects().length) return false;
+                return ${desktop} ? now.right <= library.left && Math.abs(now.top - library.top) < 3
+                    : now.bottom <= library.top && Math.abs(now.left - library.left) < 3;
+            })()`), desktop ? 'Expected Now Playing to the left of the queue' : 'Expected the queue below Now Playing');
+        }
+
+        await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
         await send('Page.navigate', { url: address + '/?player-workspace' });
         await ready();
         assert.ok(await visible('panel-editor'));
         await click('tab-player');
         assert.ok(await visible('panel-player'));
+        await expectPlayerLayout(true);
         await evalJs(`window.sharedPlayer = document.querySelector('ct-music');
             const example = document.querySelector('#song-select');
             example.value = 'slow-echo'; example.dispatchEvent(new Event('change'));
@@ -322,6 +338,7 @@ browserSuite: try {
         assert.ok(initialQueue.length > 1);
         await click('song-workspace-mode');
         assert.equal(await evalJs('document.body.dataset.songWorkspaceMode'), 'player');
+        await expectPlayerLayout(true);
         await click('song-workspace-mode');
         await click('tab-editor');
         await until(async () => await position() > 150, 'Opening Studio interrupted the playhead');
@@ -383,6 +400,7 @@ browserSuite: try {
         await ready();
         assert.ok(await visible('panel-player'));
         assert.ok(await evalJs('document.documentElement.scrollWidth <= innerWidth + 1'));
+        await expectPlayerLayout(false);
         assert.deepEqual(await queue(), ['Fixture A', 'Fixture B']);
         await send('Emulation.clearDeviceMetricsOverride');
         await click('song-workspace-mode');
