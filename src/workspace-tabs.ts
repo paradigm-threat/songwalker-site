@@ -29,8 +29,9 @@ export function mountTabs(tablist: HTMLElement, prefix: string, changed?: (id: s
             panel.hidden = !active;
             if (opening) panel.dispatchEvent(new Event('workspaceactivate'));
             if (active && focus) {
-                tab.focus({ preventScroll: true });
-                tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                const summary = tab.closest('details:not([open])')?.querySelector('summary');
+                (summary ?? tab).focus({ preventScroll: true });
+                if (!summary) tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
             }
         }
         changed?.(id);
@@ -39,10 +40,11 @@ export function mountTabs(tablist: HTMLElement, prefix: string, changed?: (id: s
     tabs.forEach((tab, index) => {
         tab.onclick = () => activate(tab.id.slice(prefix.length));
         tab.onkeydown = event => {
+            const vertical = tablist.getAttribute('aria-orientation') === 'vertical';
             let next: number;
             switch (event.key) {
-                case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
-                case 'ArrowRight': next = (index + 1) % tabs.length; break;
+                case vertical ? 'ArrowUp' : 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
+                case vertical ? 'ArrowDown' : 'ArrowRight': next = (index + 1) % tabs.length; break;
                 case 'Home': next = 0; break;
                 case 'End': next = tabs.length - 1; break;
                 default: return;
@@ -73,6 +75,65 @@ export function mountWorkspaceTabs() {
     const workspace = document.querySelector<HTMLElement>('#song-editor')!;
     const tablist = document.querySelector<HTMLElement>('.workspace-navigation > .workspace-tabs')!;
     const modeButton = document.querySelector<HTMLButtonElement>('#song-workspace-mode')!;
+    const navigation = tablist.parentElement!;
+    const menu = document.querySelector<HTMLDetailsElement>('#workspace-menu')!;
+    const menuToggle = menu.querySelector('summary')!;
+    const menuItems = menu.querySelector<HTMLElement>('.workspace-menu-items')!;
+    const transportOptions = document.querySelector<HTMLElement>('#workspace-transport-options')!;
+    const transportActions = transportOptions.parentElement!;
+    const fullWindow = document.querySelector<HTMLButtonElement>('#full-window-btn')!;
+    const playerActions = modeButton.parentElement!;
+    const phone = matchMedia('(max-width: 760px)');
+
+    function placeNavigation() {
+        const focused = document.activeElement as HTMLElement | null;
+        const wasMenuFocused = menu.contains(focused);
+        const wasControlFocused = tablist.contains(focused) || transportOptions.contains(focused) ||
+            focused === modeButton || focused === fullWindow;
+        if (phone.matches) {
+            menu.hidden = false;
+            menuItems.append(tablist, modeButton, fullWindow, transportOptions);
+            tablist.setAttribute('aria-orientation', 'vertical');
+            if (wasControlFocused) menuToggle.focus({ preventScroll: true });
+        } else {
+            navigation.insertBefore(tablist, menu);
+            navigation.insertBefore(fullWindow, menu);
+            playerActions.prepend(modeButton);
+            transportActions.append(transportOptions);
+            tablist.removeAttribute('aria-orientation');
+            menu.open = false;
+            menu.hidden = true;
+            if (wasControlFocused) focused?.focus({ preventScroll: true });
+            else if (wasMenuFocused) {
+                const selectedTab = tablist.hidden ? null : tablist.querySelector<HTMLElement>('[aria-selected="true"]');
+                (selectedTab ?? fullWindow).focus();
+            }
+        }
+    }
+    placeNavigation();
+    phone.addEventListener('change', placeNavigation);
+
+    function closeMenu(restoreFocus: boolean) {
+        if (!menu.open) return;
+        menu.open = false;
+        if (restoreFocus) menuToggle.focus({ preventScroll: true });
+    }
+    menuItems.addEventListener('click', event => {
+        const button = (event.target as Element).closest('button');
+        if (button && (tablist.contains(button) || button === modeButton || button === fullWindow)) closeMenu(true);
+    });
+    menu.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || !menu.open || event.defaultPrevented) return;
+        event.preventDefault();
+        closeMenu(true);
+    });
+    document.addEventListener('pointerdown', event => {
+        if (!event.composedPath().includes(menu)) closeMenu(menuItems.contains(document.activeElement));
+    });
+    document.addEventListener('focusin', event => {
+        if (!event.composedPath().includes(menu)) closeMenu(false);
+    });
+
     const playerTab = document.querySelector<HTMLButtonElement>('#tab-player')!;
     const settingsButton = document.querySelector<HTMLButtonElement>('#song-player-settings')!;
     const studioSettings = document.querySelector<HTMLButtonElement>('#song-studio-player-settings')!;
@@ -87,6 +148,7 @@ export function mountWorkspaceTabs() {
         document.body.dataset.songActiveWorkspace = mode === 'player' ? 'player' : currentTab;
         modeButton.textContent = mode === 'player' ? 'Open Studio' : 'Player only';
         tablist.hidden = mode === 'player';
+        transportOptions.hidden = mode === 'player' || currentTab === 'player';
         if (mode === 'player') {
             for (const tab of tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]')) {
                 document.getElementById(tab.getAttribute('aria-controls')!)!.hidden = tab !== playerTab;
@@ -123,7 +185,7 @@ export function mountWorkspaceTabs() {
         saveWorkspacePreference('mode', mode);
         renderWorkspace();
         pane.dispatchEvent(new Event('workspaceactivate'));
-        modeButton.focus();
+        (phone.matches ? menuToggle : modeButton).focus();
     }
 
     modeButton.onclick = () => {
@@ -151,7 +213,7 @@ export function mountWorkspaceTabs() {
     }
     document.addEventListener('songwalker-workspace-back', back);
     tablist.addEventListener('keydown', event => {
-        if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
+        if (event.key !== 'Escape' || event.defaultPrevented || menu.open || document.querySelector('dialog[open]')) return;
         event.preventDefault();
         back();
     });

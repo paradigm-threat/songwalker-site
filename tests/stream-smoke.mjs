@@ -699,7 +699,11 @@ browserSuite: try {
         const nextTrack = () => evalJs(`document.querySelector('ct-music [data-ct="next"]').click()`);
         const dirtyDialog = () => until(() => evalJs('document.querySelector("#song-switch-dialog").open'), 'No unsaved-edits dialog');
         const key = async (key, code, windowsVirtualKeyCode) => {
-            for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode });
+            await send('Input.dispatchKeyEvent', {
+                type: key === 'Enter' ? 'keyDown' : 'rawKeyDown', key, code, windowsVirtualKeyCode,
+                ...(key === 'Enter' ? { text: '\r' } : {}),
+            });
+            await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode });
         };
 
         const screenshots = process.env.SONGWALKER_LAYOUT_SCREENSHOTS;
@@ -886,13 +890,63 @@ browserSuite: try {
         await expectPlayerLayout(false);
         await captureLayout('player-narrow');
         assert.deepEqual(await queue(), ['Fixture A', 'Fixture B']);
+        const menuIsOpen = () => evalJs('document.querySelector("#workspace-menu").open');
+        const focusedId = () => evalJs('document.activeElement.id');
+        assert.ok(await visible('workspace-menu-toggle'));
+        assert.equal(await visible('full-window-btn'), false);
+        assert.equal(await visible('song-workspace-mode'), false);
+        assert.equal(await evalJs(`(() => {
+            const image = document.querySelector('.site-wordmark');
+            return image.alt === 'SongWalker' && image.naturalWidth > 0 &&
+                Math.abs(image.getBoundingClientRect().height - parseFloat(getComputedStyle(image).fontSize)) < 1;
+        })()`), true, 'Render the supplied wordmark at the same size as the title');
+        await click('workspace-menu-toggle');
+        assert.ok(await visible('full-window-btn'));
         await click('song-workspace-mode');
+        assert.equal(await menuIsOpen(), false);
+        assert.equal(await focusedId(), 'workspace-menu-toggle');
         assert.equal(await visible('panel-editor'), false);
         assert.ok(await visible('panel-player'));
         await captureLayout('studio-player-narrow');
-        await click('tab-editor');
+        await click('workspace-menu-toggle');
+        assert.equal(await evalJs(`(() => {
+            const menu = document.querySelector('#workspace-menu-items').getBoundingClientRect();
+            const tabs = document.querySelectorAll('#workspace-menu-items [role="tab"]');
+            return tabs.length === 7 && menu.left >= 0 && menu.right <= innerWidth &&
+                [...tabs].every(tab => tab.getBoundingClientRect().height >= 44);
+        })()`), true);
+        await captureLayout('studio-menu-narrow');
+        await evalJs('document.querySelector("#tab-player").focus()');
+        await key('ArrowDown', 'ArrowDown', 40);
+        assert.equal(await focusedId(), 'tab-editor');
         assert.ok(await visible('panel-editor'));
+        assert.ok(await visible('song-midi-quick-connect'));
+        await key('Escape', 'Escape', 27);
+        assert.equal(await visible('song-midi-quick-connect'), false);
+        assert.equal(await menuIsOpen(), false);
+        assert.equal(await focusedId(), 'workspace-menu-toggle');
         assert.equal(await visible('panel-player'), false);
+        await captureLayout('studio-editor-narrow');
+        await key('Enter', 'Enter', 13);
+        assert.equal(await menuIsOpen(), true);
+        await click('full-window-btn');
+        assert.equal(await menuIsOpen(), false);
+        assert.equal(await evalJs('document.documentElement.classList.contains("songwalker-expanded")'), true);
+        await click('workspace-menu-toggle');
+        await click('full-window-btn');
+        assert.equal(await evalJs('document.documentElement.classList.contains("songwalker-expanded")'), false);
+        await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 420, deviceScaleFactor: 1, mobile: true });
+        await click('workspace-menu-toggle');
+        await evalJs('document.querySelector("#song-midi-octave").focus()');
+        assert.equal(await evalJs(`(() => {
+            const menu = document.querySelector('#workspace-menu-items');
+            const bounds = menu.getBoundingClientRect();
+            const octave = document.querySelector('#song-midi-octave').getBoundingClientRect();
+            return bounds.right <= innerWidth && bounds.bottom <= innerHeight + 1 &&
+                menu.scrollHeight > menu.clientHeight && menu.scrollTop > 0 && octave.bottom <= bounds.bottom;
+        })()`), true, 'The short 320 px menu scrolls to the last controls without leaving the viewport');
+        await key('Escape', 'Escape', 27);
+        assert.equal(await focusedId(), 'workspace-menu-toggle');
         await send('Emulation.clearDeviceMetricsOverride');
         await evalJs('document.querySelector("#song-file-drawer").open = true');
         await evalJs(`window.showOpenFilePicker = async () => [{ async getFile() {
@@ -2118,7 +2172,7 @@ browserSuite: try {
         };
         const check = async (tab, view) => {
             const state = await evalJs(`(() => {
-                const tabs = [...document.querySelectorAll('.site-header .workspace-navigation > [role="tablist"] [role="tab"]')];
+                const tabs = [...document.querySelectorAll('.site-header .workspace-navigation [role="tablist"] [role="tab"]')];
                 return {
                     selected: tabs.filter(item => item.getAttribute('aria-selected') === 'true').map(item => item.id),
                     tabStops: tabs.filter(item => item.tabIndex === 0).map(item => item.id),
@@ -2211,11 +2265,11 @@ browserSuite: try {
         await check('editor', 'piano');
         await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
         assert.equal(await evalJs(`(() => {
-            const tabs = [...document.querySelectorAll('.workspace-tabs button')];
-            const actions = [...document.querySelectorAll('.workspace-navigation > button:not([hidden])')];
-            return tabs.length === 6 && new Set(tabs.map(tab => tab.offsetTop)).size === 1 &&
-                actions.every(button => button.getBoundingClientRect().right <= innerWidth);
-        })()`), true, 'Studio tabs scroll in one row and workspace actions fit at a narrow width');
+            const header = document.querySelector('.site-header').getBoundingClientRect();
+            const menu = document.querySelector('#workspace-menu-toggle').getBoundingClientRect();
+            return menu.height >= 44 && header.height <= 48 && menu.right <= innerWidth &&
+                document.querySelector('#tab-editor').getClientRects().length === 0;
+        })()`), true, 'Studio navigation collapses to one menu in the phone header');
         await evalJs('document.querySelector("#tab-help").click(); document.querySelector("#help-tracker summary").click()');
         assert.match(await evalJs('document.querySelector("#tracker-shortcuts").textContent'), /ModPlug \/ OpenMPT shortcuts/);
         assert.equal(await evalJs(`document.querySelector('#panel-help').scrollWidth <=
@@ -4216,7 +4270,7 @@ browserSuite: try {
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?completion-test' });
     const codeInput = JSON.stringify('.monaco-editor :is(.native-edit-context, .inputarea)');
     const tabsAboveTransport = () => evalJs(`(() => {
-        const tabs = document.querySelector('.workspace-tabs').getBoundingClientRect();
+        const tabs = document.querySelector('.workspace-menu:not([hidden]) > summary, .workspace-navigation > .workspace-tabs').getBoundingClientRect();
         const transport = document.querySelector('.toolbar').getBoundingClientRect();
         return tabs.height > 0 && tabs.bottom <= transport.top;
     })()`);
@@ -4562,7 +4616,8 @@ browserSuite: try {
     await evalJs('document.querySelector("#stop-btn").click()');
     await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/' });
     await until(() => evalJs('window.musicPlayAttached && document.querySelector(".monaco-editor")'), 'Songwalker editor did not load');
-    assert.equal(await evalJs('document.querySelector("h1").textContent.trim()'), isSnesology ? 'SNESology' : 'SongWalker');
+    assert.equal(await evalJs(`document.querySelector("h1 img")?.alt ?? document.querySelector("h1").textContent.trim()`),
+        isSnesology ? 'SNESology' : 'SongWalker');
     assert.equal(await evalJs('document.querySelector("link[rel=canonical]").href'),
         isSnesology ? 'https://snesology.org/' : 'https://songwalker.net/');
     console.log('Cold editor timing:', await evalJs(`JSON.stringify({
@@ -4636,22 +4691,22 @@ browserSuite: try {
     await evalJs('document.querySelector("#tab-editor").click()');
     await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
     await until(() => evalJs('document.querySelector("#song-code").hidden'), 'Narrow mode did not hide Code');
-    assert.equal(await tabsAboveTransport(), true, 'Workspace tabs must appear above playback on narrow screens');
+    assert.equal(await evalJs(`document.querySelector('#workspace-menu-toggle').getBoundingClientRect().bottom <=
+        document.querySelector('.toolbar').getBoundingClientRect().top`), true, 'The workspace menu belongs above playback');
+    await click('workspace-menu-toggle');
     await evalJs('document.querySelector("#tab-editor").focus()');
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'End', code: 'End', windowsVirtualKeyCode: 35 });
     assert.equal(await evalJs('document.activeElement.id'), 'tab-help');
     const tabFocus = await evalJs(`(() => {
-        const tabs = document.querySelector('.workspace-tabs');
-        const bounds = tabs.getBoundingClientRect();
+        const bounds = document.querySelector('.workspace-menu-items').getBoundingClientRect();
         const focused = document.activeElement.getBoundingClientRect();
-        return { left: focused.left - bounds.left, right: bounds.right - focused.right,
-            scrollLeft: tabs.scrollLeft, width: tabs.clientWidth, scrollWidth: tabs.scrollWidth };
+        return focused.left >= bounds.left && focused.right <= bounds.right &&
+            focused.top >= bounds.top && focused.bottom <= bounds.bottom;
     })()`);
-    assert.ok(tabFocus.left >= -1 && tabFocus.right >= -1,
-        'Keyboard focus must reveal the last tab on narrow screens: ' + JSON.stringify(tabFocus));
+    assert.equal(tabFocus, true, 'Keyboard focus must reveal the last tab inside the narrow menu');
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
     assert.equal(await evalJs('document.activeElement.id'), 'tab-player');
-    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
     assert.equal(await evalJs('document.activeElement.id'), 'tab-editor');
     await click('tab-editor');
     assert.equal(await evalJs('document.querySelector("#song-panel-divider").hidden'), true);
@@ -4693,7 +4748,8 @@ browserSuite: try {
         await evalJs('document.querySelector("#play-btn").focus()');
         await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 });
         await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 });
-        assert.equal(await evalJs('document.activeElement.id'), 'tab-editor', `Up from Play must reach the workspace tabs at ${width}px`);
+        assert.equal(await evalJs('document.activeElement.id'), width === 360 ? 'workspace-menu-toggle' : 'tab-editor',
+            `Up from Play must reach workspace navigation at ${width}px`);
         await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
         await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
         assert.equal(await evalJs('document.activeElement.id'), 'play-btn', `Down from Editor must return to Play at ${width}px`);

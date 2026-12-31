@@ -19,6 +19,13 @@ The Player tab and Player-only mode mount a single ClevOS Home Music component. 
 shared queue owns listening playback. Studio uses the SongWalker engine to play song
 projects and keeps its live instrument audition separate.
 
+At widths up to 760 CSS pixels, the header keeps the wordmark and one
+**Menu** button. The menu contains the Studio destinations, **Open Studio**
+or **Player only**, and **Full window**. Open it with Enter or Space, use
+Up and Down in the Studio destinations, and close it with Escape. In Editor, the
+menu also contains audio output, quantization, and MIDI controls. Keep Play, Stop,
+Record, position, volume, and Show Code in easy reach.
+
 For a site build, check out ClevOS Home at the revision in `scripts/music-ui.rev`.
 Run `bash scripts/stage-shared-player.sh /path/to/clevos-home`, then
 `npm run build:instrument-hooks` and `npm run build:site`. The site build checks

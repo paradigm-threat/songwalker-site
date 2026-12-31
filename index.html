@@ -340,11 +340,11 @@
 <body data-site-workspace="%SITE_WORKSPACE_MODE%">
     <a class="skip-editor" href="#song-editor">Skip to workspace</a>
     <header class="site-header">
-        <h1 aria-label="%SITE_NAME%"><a href="/">%SITE_NAME%</a></h1>
+        <h1><a href="/"><!-- site-wordmark --></a></h1>
         <nav class="workspace-navigation" aria-label="Workspace navigation">
             <div class="workspace-tabs" role="tablist" aria-label="Workspace">
                 <button type="button" role="tab" id="tab-player" aria-controls="panel-player" aria-selected="false" tabindex="-1">Player</button>
-                <button type="button" role="tab" id="tab-editor" aria-controls="panel-editor" aria-selected="true">%SITE_WORKSPACE%</button>
+                <button type="button" role="tab" id="tab-editor" aria-controls="panel-editor" aria-selected="true">Editor</button>
                 <button type="button" role="tab" id="tab-instruments" aria-controls="panel-instruments" aria-selected="false" tabindex="-1">Instruments</button>
                 <button type="button" role="tab" id="tab-quality" aria-controls="panel-quality" aria-selected="false" tabindex="-1">Audio QA<span id="qa-tab-count" hidden></span></button>
                 <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
@@ -352,6 +352,12 @@
                 <button type="button" role="tab" id="tab-help" aria-controls="panel-help" aria-selected="false" tabindex="-1">Help</button>
             </div>
             <button id="full-window-btn" type="button" aria-controls="song-editor">Full window</button>
+            <details id="workspace-menu" class="workspace-menu" hidden>
+                <summary id="workspace-menu-toggle" aria-controls="workspace-menu-items">
+                    Menu <svg aria-hidden="true"><use href="/editor-icons.svg#chevron-down"></use></svg>
+                </summary>
+                <div id="workspace-menu-items" class="workspace-menu-items"></div>
+            </details>
         </nav>
     </header>
 
@@ -379,41 +385,41 @@
                 </details>
             </div>
             <button id="stop-btn" type="button"><svg aria-hidden="true"><use href="/editor-icons.svg#stop"></use></svg>Stop</button>
-            <div class="transport-record-output">
-                <button id="song-record" type="button"><svg aria-hidden="true"><use href="/editor-icons.svg#record"></use></svg><span id="song-record-label">Record</span></button>
+            <button id="song-record" type="button"><svg aria-hidden="true"><use href="/editor-icons.svg#record"></use></svg><span id="song-record-label">Record</span></button>
+            <div id="workspace-transport-options">
                 <label class="transport-output-label">Output
                     <select id="song-audio-output" aria-describedby="song-audio-output-help"><option value="">System default</option></select>
                 </label>
+                <button id="song-audio-output-choose" type="button" aria-describedby="song-audio-output-help" hidden></button>
+                <button id="song-record-quantize" type="button" aria-pressed="false"
+                    aria-label="Quantize recorded note starts" title="Snap recorded note starts to the nearest sixteenth note">
+                    Quantize <span data-quantize-state aria-hidden="true">Off</span>
+                </button>
+                <button id="song-midi-quick-connect" class="primary" type="button" aria-describedby="song-midi-connection">Connect MIDI</button>
+                <button id="song-midi-edit" type="button" aria-pressed="false" aria-describedby="song-midi-target">MIDI Edit</button>
+                <label class="transport-midi-octave">MIDI octave
+                    <select id="song-midi-octave">
+                        <option value="-4">−4</option>
+                        <option value="-3">−3</option>
+                        <option value="-2">−2</option>
+                        <option value="-1">−1</option>
+                        <option value="0" selected>0</option>
+                        <option value="1">+1</option>
+                        <option value="2">+2</option>
+                        <option value="3">+3</option>
+                        <option value="4">+4</option>
+                    </select>
+                </label>
+                <label id="song-midi-length-control" hidden>Quantize Length
+                    <select id="song-midi-length">
+                        <option value="0">Off</option>
+                        <option value="0.125">1/32</option>
+                        <option value="0.25">1/16</option>
+                        <option value="0.5">1/8</option>
+                        <option value="1">1/4</option>
+                    </select>
+                </label>
             </div>
-            <button id="song-audio-output-choose" type="button" aria-describedby="song-audio-output-help" hidden></button>
-            <button id="song-record-quantize" type="button" aria-pressed="false"
-                aria-label="Quantize recorded note starts" title="Snap recorded note starts to the nearest sixteenth note">
-                Quantize <span data-quantize-state aria-hidden="true">Off</span>
-            </button>
-            <button id="song-midi-quick-connect" class="primary" type="button" aria-describedby="song-midi-connection">Connect MIDI</button>
-            <button id="song-midi-edit" type="button" aria-pressed="false" aria-describedby="song-midi-target">MIDI Edit</button>
-            <label class="transport-midi-octave">MIDI octave
-                <select id="song-midi-octave">
-                    <option value="-4">−4</option>
-                    <option value="-3">−3</option>
-                    <option value="-2">−2</option>
-                    <option value="-1">−1</option>
-                    <option value="0" selected>0</option>
-                    <option value="1">+1</option>
-                    <option value="2">+2</option>
-                    <option value="3">+3</option>
-                    <option value="4">+4</option>
-                </select>
-            </label>
-            <label id="song-midi-length-control" hidden>Quantize Length
-                <select id="song-midi-length">
-                    <option value="0">Off</option>
-                    <option value="0.125">1/32</option>
-                    <option value="0.25">1/16</option>
-                    <option value="0.5">1/8</option>
-                    <option value="1">1/4</option>
-                </select>
-            </label>
         </div>
         <div class="transport-sliders">
             <label class="song-seek-label">Position <input id="song-seek" type="range" min="0" max="1" value="0" step="0.25" disabled></label>

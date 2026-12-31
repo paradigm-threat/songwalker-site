@@ -10,7 +10,7 @@ const focusable = [
 ].join(', ');
 const backState = 'songwalkerTvBack';
 const player = '#song-shared-player';
-const workspaceTabs = '.workspace-navigation > [role="tablist"]';
+const workspaceTabs = '.workspace-navigation [role="tablist"]';
 
 function visible(element: HTMLElement | null): element is HTMLElement {
     return Boolean(element && !element.closest('[hidden], [inert], [aria-hidden="true"]') &&
@@ -132,7 +132,8 @@ export function enableRemoteNavigation() {
         if (!arrow) return;
 
         const dialog = openDialog();
-        const scope = dialog ?? openPlaybackMenu() ?? document;
+        const navigationMenu = document.querySelector<HTMLElement>('#workspace-menu[open]');
+        const scope = dialog ?? openPlaybackMenu() ?? navigationMenu ?? document;
         const controls = Array.from(scope.querySelectorAll<HTMLElement>(focusable))
             .filter(element => visible(element) && element.tabIndex >= 0);
         if (!controls.length) return;
@@ -149,8 +150,9 @@ export function enableRemoteNavigation() {
 
         const bridge = scope !== document ? null :
             key === 'ArrowUp' && active.id === 'play-btn'
-                ? document.querySelector<HTMLElement>(workspaceTabs + ' > [aria-selected="true"]')
-                : key === 'ArrowDown' && active.closest(workspaceTabs)
+                ? document.querySelector<HTMLElement>('#workspace-menu:not([hidden]) > summary') ??
+                    document.querySelector<HTMLElement>(workspaceTabs + ' > [aria-selected="true"]')
+                : key === 'ArrowDown' && (active.closest(workspaceTabs) || active.id === 'workspace-menu-toggle')
                     ? firstControl() : null;
         if (visible(bridge)) {
             event.preventDefault();

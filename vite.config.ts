@@ -109,6 +109,8 @@ function siteBranding(): Plugin {
                 if (context.path !== '/index.html' && context.path !== '/') return html;
                 return html.replace(/%SITE_(NAME|TITLE|DESCRIPTION|URL|ICON|WORKSPACE|WORKSPACE_MODE)%/g,
                     (_, field: keyof typeof values) => values[field])
+                    .replace('<!-- site-wordmark -->', isSnesology ? values.NAME :
+                        `<img class="site-wordmark" src="/songwalker-wordmark.png" width="503" height="75" alt="${values.NAME}">`)
                     .replace('<!-- bundled-examples -->', exampleList.map(([slug, name]) =>
                         `<option value="${slug}">${name}</option>`).join(''))
                     .replace('<!-- site-app-links -->', isSnesology ? '' :
