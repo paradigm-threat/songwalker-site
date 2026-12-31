@@ -24,7 +24,7 @@ function renderSilverMoon(sdk) {
     return wave;
 }
 
-function addComparison(assets, sdk, detector, { wave, dir, slug, title, rootNote, sourceMetadata, minimumNotes = 3, naturalSettings }) {
+function analyzeVocal(sdk, detector, wave, title, minimumNotes = 1) {
     // Analyze the exact PCM that is shipped, including vowel and consonant timing.
     if (wave.toString('ascii', 36, 40) !== 'data' || wave.readUInt32LE(24) !== rate || wave.readUInt16LE(22) !== 1) {
         throw Error(`${title} needs canonical mono 22.05 kHz PCM.`);
@@ -39,28 +39,50 @@ function addComparison(assets, sdk, detector, { wave, dir, slug, title, rootNote
     const simplified = json(sdk.packPhraseAnalysis(analysis, waveHash, pcm.length, true));
     const analyzed = gzipSync(simplified).length < gzipSync(full).length ? simplified : full;
     const analysisHash = digest(analyzed);
-    const makePreset = (name, tuning) => json({
+    return { waveHash, analyzed, analysisHash, frames: pcm.length };
+}
+
+function vocalPreset(name, sample, tuning) {
+    const { rootNote, sourceMetadata, waveHash, analysisHash, wavePath, analysisPath } = sample;
+    return json({
         format: 'songwalker-preset', version: 1, category: 'sampler', tags: ['voice', 'phrase'], name,
         ...(sourceMetadata && { metadata: sourceMetadata }),
         node: { type: 'sampler', config: {
             oneShot: !tuning,
             ...(tuning && { playbackMode: 'phrase', phrase: {
-                version: 1, contour: [], analysis: { path: 'analysis.json', sha256: analysisHash },
+                version: 1, contour: [], analysis: { path: analysisPath, sha256: analysisHash },
                 config: { polyphony: 1, slideMs: 25, restartOnNote: false, loopSource: false,
                     autoTune: 'halfStep', tuning: 440, unvoicedGain: 1, speed: 1, attackMs: 4,
                     releaseMs: 12, velocityResponse: 0, overlapSlide: true, followSourceClock: true, ...tuning },
             } }),
             zones: [{ pitch: { rootNote, fineTuneCents: 0, fixedPitch: !tuning }, sampleRate: rate,
-                audio: { type: 'external', path: 'take.wav', sha256: waveHash, codec: 'wav' } }],
+                audio: { type: 'external', path: wavePath, sha256: waveHash, codec: 'wav' } }],
         } },
     });
+}
+
+function addComparison(assets, sdk, detector, { wave, dir, slug, title, rootNote, sourceMetadata, minimumNotes = 3, naturalSettings, ensemble = [] }) {
+    const model = analyzeVocal(sdk, detector, wave, title, minimumNotes);
+    const lead = { ...model, rootNote, sourceMetadata, wavePath: 'take.wav', analysisPath: 'analysis.json' };
+    const makePreset = (name, tuning) => vocalPreset(name, lead, tuning);
 
     const presets = [
         ['Dry Vocal', 'dry.json', makePreset('Dry Vocal')],
         ['Natural Vocal', 'natural.json', makePreset('Natural Vocal', { retuneMs: 65, correction: 0.85, expression: 0.75, ...naturalSettings })],
         ['Hard Tune Vocal', 'hard.json', makePreset('Hard Tune Vocal', { retuneMs: 3, correction: 1, expression: 0, slideMs: 0 })],
     ];
-    const files = [['take.wav', wave], ['analysis.json', analyzed], ...presets.map(([, name, data]) => [name, data])];
+    const files = [['take.wav', wave], ['analysis.json', model.analyzed]];
+    for (const { name, stem, rootNote, sourceId } of ensemble) {
+        const sampleWave = readFileSync(new URL(`../src/examples/audio/maurolupo-${stem}-excerpt.wav`, import.meta.url));
+        const analyzed = analyzeVocal(sdk, detector, sampleWave, name);
+        const sample = { ...analyzed, rootNote, wavePath: `${stem}.wav`, analysisPath: `${stem}-analysis.json`,
+            sourceMetadata: { source: `${name} by maurolupo · Freesound ${sourceId}`, license: 'CC0-1.0',
+                licenseUrl: `https://freesound.org/people/maurolupo/sounds/${sourceId}/` } };
+        files.push([sample.wavePath, sampleWave], [sample.analysisPath, analyzed.analyzed]);
+        presets.push([name, `${stem}.json`, vocalPreset(name, sample,
+            { retuneMs: 75, correction: 0.97, expression: 0.65, slideMs: 70, releaseMs: 65 })]);
+    }
+    files.push(...presets.map(([, name, data]) => [name, data]));
     const index = json({ format: 'songwalker-index', version: 1, name: title,
         entries: presets.map(([name, path]) => ({ type: 'preset', name, path, category: 'sampler', tags: ['voice'] })),
         integrity: Object.fromEntries(files.map(([name, data]) => [name, digest(data)])),
@@ -70,8 +92,9 @@ function addComparison(assets, sdk, detector, { wave, dir, slug, title, rootNote
     }
     const demo = readFileSync(new URL(`../src/examples/${slug}.sw`, import.meta.url), 'utf8')
         .replace('@VOCAL_INDEX_SHA256@', digest(index))
-        .replace('@TAKE_SECONDS@', String(pcm.length / rate))
-        .replace('@TAIL_SECONDS@', String(pcm.length / rate - 1.25));
+        .replace('@DRUM_INDEX_SHA256@', digest(assets.get('songwalker-drums/index.json')[1]))
+        .replace('@TAKE_SECONDS@', String(model.frames / rate))
+        .replace('@TAIL_SECONDS@', String(model.frames / rate - 1.25));
     assets.set(`songs/${slug}.sw`, ['text/plain; charset=utf-8', Buffer.from(demo)]);
 }
 
@@ -96,6 +119,8 @@ export async function addVocalExamples(assets, sdk, publicDir) {
         wave: readFileSync(new URL('../src/examples/audio/maurolupo-aaahh-excerpt.wav', import.meta.url)),
         dir: 'songwalker-slow-vocal/v1', slug: 'slow-vocal-melodies', title: 'One Voice, Two New Melodies',
         rootNote: 80, minimumNotes: 1, naturalSettings: { correction: 0.96 },
+        ensemble: [{ name: 'Uuuhh Harmony', stem: 'uuuhh', rootNote: 66, sourceId: 211629 },
+            { name: 'Looo Answer', stem: 'looo', rootNote: 69, sourceId: 213258 }],
         sourceMetadata: {
             source: 'Aaahh by maurolupo · Freesound 211628',
             license: 'CC0-1.0',

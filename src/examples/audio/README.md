@@ -40,3 +40,15 @@ The dry pass otherwise keeps the original pitch and timing.
 - [Public preview](https://cdn.freesound.org/previews/211/211628_3931578-hq.mp3)
 - Public preview SHA-256 `1638aa7d9a940bad14a872eccad7cf1b11d949e8f162717aec1b514d7ed5e8f2`
 - Bundled mono WAV SHA-256 `5216465e5f72f99e6f3fc4d53840d63812c1df36aa31a917283c1c68a07f5b63`
+
+## Ensemble voices
+
+The accompanied section of **One Voice, Two New Melodies** adds two other
+CC0 recordings uploaded by maurolupo. Both fixtures use the openly published
+high-quality previews with a short fade at each trim boundary. Each has its
+own embedded pitch analysis.
+
+- [Uuuhh, higher harmony voice](https://freesound.org/people/maurolupo/sounds/211629/). Starts 0.35 seconds into the preview, lasts 3.8 seconds.
+- [Man Sings “Looo”, lower answering voice](https://freesound.org/people/maurolupo/sounds/213258/). Starts 0.42 seconds into the preview, lasts 2.5 seconds.
+- Uuuhh mono WAV SHA-256 `0d94ac192a5077ef756a4bc63dd94544a7f83859847558bd645ec39822845f6a`
+- Looo mono WAV SHA-256 `9cb10e3fb1186f15a282473876bcebe7fa3370e004a25957d7a11b45e99e1f0a`
