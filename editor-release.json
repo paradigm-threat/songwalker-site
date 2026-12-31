@@ -1,5 +1,5 @@
 {
-  "editor": "de3db0b6fe533f0491de52c79126e50de380c188",
+  "editor": "65af73df0f9d19817a96f215e68f3a0847a251e5",
   "sdk": "ae2662f0edcbe9cd46ee3ddf761c386daf3c34f4",
   "site": "songwalker-web",
   "archiveFormat": 1,
@@ -71,7 +71,7 @@
   },
   "pitchedTrackCalls": true,
   "trackEffects": true,
-  "editorBundle": "assets/main-hLf3UZ-H.js",
+  "editorBundle": "assets/main-BRnMojOt.js",
   "coreWasm": "assets/songwalker_core_bg-DtG9vzAi.wasm",
   "sampleWorkspace": true,
   "pitchAnalysis": true,
@@ -343,5 +343,13 @@
     "wasm": "_songwalker-relay/relay_runtime_bg.wasm",
     "loaderSha256": "197d094e32cec2f62673e69ba22654cb6d8e92879e57af0d0d33f4d5c5bae5b5",
     "wasmSha256": "d7e30f1a68dff4868df38562784bd7c5119efee3276c7efa7269c2504ffaf3ca"
+  },
+  "sharedMusicPlayer": {
+    "revision": "8f98e851f52b8a1fc6762e5518d85bd6023b237a",
+    "layout": "now-playing-and-queue",
+    "controller": "shared-music/ct-music.js",
+    "theme": "shared-music/music-theme.css",
+    "controllerSha256": "1a092f4f54b1c1d42899ed8549c7c0b3f13126e8a5dd5b10584f4157d880a685",
+    "themeSha256": "1b46754523e61719ad2a8e3727486e8fbed9bb5dca2c193d92f039e79653bb93"
   }
 }
