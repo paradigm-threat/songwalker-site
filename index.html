@@ -334,7 +334,7 @@
             }
         }
     </style>
-  <script type="module" crossorigin src="/assets/main-okoPsntG.js"></script>
+  <script type="module" crossorigin src="/assets/main-DSeXQNcx.js"></script>
   <link rel="modulepreload" crossorigin href="/assets/monaco-editor-cmCfzw9_.js">
   <link rel="stylesheet" crossorigin href="/assets/monaco-editor-lE0XZrts.css">
   <link rel="stylesheet" crossorigin href="/assets/main-pnb2yEbG.css">
@@ -1016,7 +1016,7 @@
             <section class="legacy-project-browser" aria-labelledby="song-examples-heading">
                 <h3 id="song-examples-heading">Examples</h3>
                 <select id="song-select" size="6" aria-labelledby="song-examples-heading">
-                    <option value="first-groove">First Groove</option><option value="sleep-choir">Evening Choir</option><option value="talking-choir">Frère Jacques (Talking Choir)</option><option value="phrase-sampler-harmony">Phrase Sampler Harmony</option><option value="phrase-sampler-instrument">Phrase Sampler Instrument</option><option value="synth-waves">Synth Waves</option><option value="slow-echo">Slow Echo</option><option value="synth-audition">Synth Audition Bank</option><option value="resonant-air-soft">Resonant Air (Soft Sweep)</option><option value="resonant-air-brighter">Resonant Air (Brighter Sweep)</option><option value="voice-greeting">Voice Greeting</option><option value="chiptune-march">Chiptune March</option><option value="piano-ballad">Piano Ballad</option><option value="rock-beat">Rock Beat</option><option value="jazz-cafe">Jazz Café</option><option value="funk-slap">Funk Slap</option><option value="latin-groove">Latin Groove</option><option value="orchestral-sketch">Orchestral Sketch</option><option value="harp-and-strings">Harp &amp; Strings</option><option value="ambient-drift">Ambient Drift</option><option value="432hz-meditation">432 Hz Meditation</option><option value="composite-demo">Composite Demo</option><option value="modern-groove">Modern Groove</option><option value="additive-keys">Additive Keys</option><option value="tidal-sleep">Tidal Sleep · 432 Hz</option>
+                    <option value="first-groove">First Groove</option><option value="sleep-choir">Evening Choir</option><option value="talking-choir">Frère Jacques (Talking Choir)</option><option value="phrase-sampler-harmony">Phrase Sampler Harmony</option><option value="phrase-sampler-instrument">Phrase Sampler Instrument</option><option value="silver-moon-vocal">Silver Moon (Vocal Tuning)</option><option value="synth-waves">Synth Waves</option><option value="slow-echo">Slow Echo</option><option value="synth-audition">Synth Audition Bank</option><option value="resonant-air-soft">Resonant Air (Soft Sweep)</option><option value="resonant-air-brighter">Resonant Air (Brighter Sweep)</option><option value="voice-greeting">Voice Greeting</option><option value="chiptune-march">Chiptune March</option><option value="piano-ballad">Piano Ballad</option><option value="rock-beat">Rock Beat</option><option value="jazz-cafe">Jazz Café</option><option value="funk-slap">Funk Slap</option><option value="latin-groove">Latin Groove</option><option value="orchestral-sketch">Orchestral Sketch</option><option value="harp-and-strings">Harp &amp; Strings</option><option value="ambient-drift">Ambient Drift</option><option value="432hz-meditation">432 Hz Meditation</option><option value="composite-demo">Composite Demo</option><option value="modern-groove">Modern Groove</option><option value="additive-keys">Additive Keys</option><option value="tidal-sleep">Tidal Sleep · 432 Hz</option>
                 </select>
                 <p id="song-examples-empty" hidden>No matching examples.</p>
                 <div class="roll-tools">
@@ -1151,7 +1151,7 @@
         <div class="note-detection-layout">
             <h2 id="note-detection-title">Detect Notes</h2>
             <div id="note-detection-source">
-            <label>Local audio file <input id="note-detection-file" type="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a"></label>
+            <label id="note-detection-file-label">Local audio file <input id="note-detection-file" type="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a"></label>
             <div class="note-detection-row">
                 <label>Start (seconds) <input id="note-detection-start" type="number" step="any" value="0" min="0" required></label>
                 <label>End (seconds) <input id="note-detection-end" type="number" step="any" min="0" required></label>
@@ -1171,6 +1171,7 @@
                 <button type="button" id="note-detection-phrase" disabled>Configure Phrase mode</button>
             </div>
             </div>
+            <label id="note-analysis-auto-option"><input type="checkbox" id="note-analysis-auto"> Analyze newly embedded samples automatically</label>
             <section id="note-phrase-controls" aria-labelledby="note-phrase-title" hidden>
                 <h3 id="note-phrase-title">Sampler · Phrase</h3>
                 <div id="note-phrase-settings"></div>
@@ -1181,7 +1182,9 @@
                     <button type="button" id="note-phrase-preview">Preview sequence</button>
                     <button type="button" id="note-phrase-embed">Render to Audio</button>
                 </div>
+                <label>Fallback trigger <input id="note-phrase-root" type="number" min="0" max="127" step="1" value="60"> MIDI note</label>
                 <button type="button" id="note-phrase-save" disabled>Add Phrase Sampler</button>
+                <button type="button" id="note-analysis-insert" hidden>Insert notes</button>
                 <p id="note-phrase-save-status" role="status"></p>
                 <ul id="note-phrase-bend-review" aria-label="Bends to review" hidden></ul>
                 <div class="note-detection-row" id="note-phrase-keys" role="group" aria-label="Phrase Instrument audition notes" hidden></div>

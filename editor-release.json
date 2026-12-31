@@ -1,12 +1,12 @@
 {
-  "editor": "051a1b22d4941ace8cc047716c053dc799adf307",
-  "sdk": "b68f8106d82d5b34243488cb9b8e803f0ac001f1",
+  "editor": "2d1f4a799a09ddd44f67fb8538d95bb1e9711531",
+  "sdk": "07376a17c5551f2b8a62e96b8a7b648da82770cc",
   "site": "songwalker-web",
   "archiveFormat": 1,
   "sampleEditor": 1,
   "restMigration": false,
   "legacyRestPlayback": false,
-  "coreWasmSha256": "1d03fb79a54a45670ed730994993a4f62ce298bc0ea8c99684bc6c61c277ee64",
+  "coreWasmSha256": "3d5ae95b7d79cb711f348fe9e639646226f39152ca892c79cbfdfb60b83f95cb",
   "codeCursor": 1,
   "firstGrooveSha256": "b7efb4e56685ff254aca50a07176a3a906b46fcdaea99fd6564bf3c922743da6",
   "tvAdjacentFocus": 1,
@@ -14,11 +14,11 @@
   "sleepChoirSha256": "bfc2dd6c5fb2d07abf54db5e1f7fcdc7913114cbf86e69421222ef295ed11a37",
   "continuousTracker": true,
   "editorDensityControls": true,
-  "core": "543163ef7b9ea8860b040452912bdf3ae788797a",
+  "core": "6e8fd87e2dddd99f243f9d9f03e1498f996f8fb4",
   "modernCatalog": "2196b3ace302abe5c429ac555b5251fc10ae6e7e",
   "modernEssentials": true,
   "pitchAndFilterModulation": true,
-  "offlineExampleCount": 25,
+  "offlineExampleCount": 26,
   "exampleArchives": {
     "432hz-meditation": "cf625ed333d18b6429c7da2e274729a2c0c0d9bea64ae170421f92bae6f0dbd4",
     "additive-keys": "a2a66b5f8130f65eb5983cb5c9457ec01ea57a9e3dfa25ce98c7fb514673161e",
@@ -32,19 +32,20 @@
     "latin-groove": "01fd1580410c8317da06f4f11ea4a822b6514abaa7556f4726270cb4dcdf15ad",
     "modern-groove": "5448f1a547dc41513edcaf94d629f8453caa4b6bc85b8dfdd29283723927ad92",
     "orchestral-sketch": "6557704ae812d899969dd36c603576a7bed5f57ab9f021472ece20e154bf606b",
-    "phrase-sampler-harmony": "dd31381bff03667d8cb1fb86dfb111f29e53c65f2cd3ab91ec9c941df8029464",
+    "phrase-sampler-harmony": "cea9b5ea5c917115a608536116262b49a58a1c8be7d0cb5689654d85b0177aae",
+    "phrase-sampler-instrument": "d69582465732adcd73ba6909e2c47defbb6fd4facded01973073ca8a4eb0bb59",
     "piano-ballad": "db23a30a52ed754d53839fccb50b9c2195ce0eb7770ed580deaa87487d18e32d",
     "resonant-air-brighter": "f07468d118e56aabd548b31640e23bf0868600aebdbb669263d18c627bb33a58",
     "resonant-air-soft": "02ab0ad508430a6debae9e4d4e88a331b10adac1840d44e38e919cb9357c0ab9",
     "rock-beat": "98901153f2f7f6dc4b80b0b1e348653ebe67f61346599ea903e868e839f05a3b",
+    "silver-moon-vocal": "cc35a20a5d275854023a7615caf18f30894174b37cec88fbb49580221b6b2176",
     "sleep-choir": "bfc2dd6c5fb2d07abf54db5e1f7fcdc7913114cbf86e69421222ef295ed11a37",
     "slow-echo": "b08f76e84da5d9650a1dc378193b5f385eced6a6da1b4397e967295499251423",
     "synth-audition": "cd950ea0ee919070f49ad3646f0d4ab2e3e4a7c3a8a7e54e9876b3da103b55a1",
     "synth-waves": "5024e03bff0a130b0fc4f5fe7313343ad5d55cf104eed9735c8dc2152de201e5",
     "talking-choir": "8bb17ae96a4b972eadf9d3a5b691d0a0a845b32adf98e0deacea75c4bff72b76",
     "tidal-sleep": "5bda4599a800097c479670312c76d8ff326b88b6184ed30b8558740027ac18f5",
-    "voice-greeting": "2044474093c2845d2b82ada4b313f9675ab3cd0d0dbdb6ed322434137ab6b2dc",
-    "phrase-sampler-instrument": "eae002661f55856c088bf4f6af8705615f34321ca7c48caddd49afeecfd9d6a3"
+    "voice-greeting": "2044474093c2845d2b82ada4b313f9675ab3cd0d0dbdb6ed322434137ab6b2dc"
   },
   "versionedExampleArchives": {
     "432hz-meditation": "songs/432hz-meditation-cf625ed333d18b64.swa",
@@ -59,31 +60,32 @@
     "latin-groove": "songs/latin-groove-01fd1580410c8317.swa",
     "modern-groove": "songs/modern-groove-5448f1a547dc4151.swa",
     "orchestral-sketch": "songs/orchestral-sketch-6557704ae812d899.swa",
-    "phrase-sampler-harmony": "songs/phrase-sampler-harmony-dd31381bff03667d.swa",
+    "phrase-sampler-harmony": "songs/phrase-sampler-harmony-cea9b5ea5c917115.swa",
+    "phrase-sampler-instrument": "songs/phrase-sampler-instrument-d69582465732adcd.swa",
     "piano-ballad": "songs/piano-ballad-db23a30a52ed754d.swa",
     "resonant-air-brighter": "songs/resonant-air-brighter-f07468d118e56aab.swa",
     "resonant-air-soft": "songs/resonant-air-soft-02ab0ad508430a6d.swa",
     "rock-beat": "songs/rock-beat-98901153f2f7f6dc.swa",
+    "silver-moon-vocal": "songs/silver-moon-vocal-cc35a20a5d275854.swa",
     "sleep-choir": "songs/sleep-choir-bfc2dd6c5fb2d07a.swa",
     "slow-echo": "songs/slow-echo-b08f76e84da5d965.swa",
     "synth-audition": "songs/synth-audition-cd950ea0ee919070.swa",
     "synth-waves": "songs/synth-waves-5024e03bff0a130b.swa",
     "talking-choir": "songs/talking-choir-8bb17ae96a4b972e.swa",
     "tidal-sleep": "songs/tidal-sleep-5bda4599a800097c.swa",
-    "voice-greeting": "songs/voice-greeting-2044474093c2845d.swa",
-    "phrase-sampler-instrument": "songs/phrase-sampler-instrument-eae002661f55856c.swa"
+    "voice-greeting": "songs/voice-greeting-2044474093c2845d.swa"
   },
   "pitchedTrackCalls": true,
   "trackEffects": true,
-  "editorBundle": "assets/main-okoPsntG.js",
-  "coreWasm": "assets/songwalker_core_bg-CvLLXQjw.wasm",
+  "editorBundle": "assets/main-DSeXQNcx.js",
+  "coreWasm": "assets/songwalker_core_bg-CU1NRggS.wasm",
   "sampleWorkspace": true,
   "pitchAnalysis": true,
   "sampleRanges": true,
   "singleTimingModel": true,
   "isolatedTrackState": true,
   "retroDrumKit": "snesology-retro/v1",
-  "sdkPin": "b68f8106d82d5b34243488cb9b8e803f0ac001f1",
+  "sdkPin": "07376a17c5551f2b8a62e96b8a7b648da82770cc",
   "catalog": "68253d4543995fcf8353000419153694cc21a80c",
   "samplePreviewTrackTuning": true,
   "silentUnmappedKeys": true,
@@ -318,6 +320,13 @@
         "dbtp": -5.6
       },
       "targetLufs": -16
+    },
+    "silver-moon-vocal": {
+      "48000": {
+        "lufs": -16.6,
+        "dbtp": -8.2
+      },
+      "targetLufs": -16
     }
   },
   "choirVowels": true,
@@ -359,5 +368,7 @@
   "instrumentBends": true,
   "phraseDemoSpeech": "LJ001-0009",
   "phraseWaveformIntros": true,
-  "studioWorkspaceRedesign": true
+  "studioWorkspaceRedesign": true,
+  "vocalAnalysisSidecar": 1,
+  "vocalComparison": "silver-moon-vocal"
 }
