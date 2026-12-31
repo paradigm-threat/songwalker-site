@@ -1,4 +1,5 @@
 type Host = {
+    samplerAnalysis: (review: boolean) => void;
     arranging: () => boolean;
     recording: () => boolean;
     showTab: (id: string, focus?: boolean) => void;
@@ -110,6 +111,8 @@ export function mountSongCommands(host: Host) {
         { label: 'Focus Code', group: 'Views', key: 'C', run: host.showCode },
         { label: 'Show Instruments', group: 'Views', key: 'I', run: () => host.showTab('instruments', true) },
         { label: 'Show Player', group: 'Views', run: () => host.showTab('player', true) },
+        { label: 'Analyze sampler waveform', group: 'Recording', run: () => host.samplerAnalysis(false), enabled: () => !host.recording() },
+        { label: 'Insert notes from analysis', group: 'Recording', run: () => host.samplerAnalysis(true), enabled: () => !host.recording() },
         { label: 'Detect Notes', group: 'Recording', run: () => { host.showTab('editor'); click('song-detect-notes')(); }, enabled: () => !host.recording() },
         { label: 'Show Settings', group: 'Views', run: () => host.showTab('settings', true) },
         { label: 'Show Help', group: 'Views', run: () => host.showTab('help', true) },

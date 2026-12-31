@@ -1,4 +1,5 @@
-import type { PhrasePlayback, PhraseSettings } from 'songwalker-js';
+import { gzipSync } from 'fflate';
+import { packPhraseAnalysis, unpackPhraseAnalysis, type PhraseAnalysis, type PhrasePlayback, type PhraseSettings } from 'songwalker-js';
 import { openSongArchive, SongArchiveBuilder, type OpenSongArchive, type SampleLibrary, type SongPresetPreparation } from 'songwalker-js';
 
 const projectAlias = 'ProjectSamples';
@@ -19,6 +20,7 @@ type Zone = {
     velocityRange?: { low: number; high: number };
     pitch: { rootNote: number; fineTuneCents: number; fixedPitch?: boolean };
     sampleRate: number;
+    analysis?: PhrasePlayback['analysis'];
     audio: { type: string; path?: string; url?: string; codec?: string; sha256?: string };
 };
 type Graph = { type: 'sampler'; config: { zones: Zone[]; oneShot?: boolean; isDrumKit?: boolean; playbackMode?: "classic" | "phrase"; phrase?: PhrasePlayback } };
@@ -177,6 +179,50 @@ export function phraseSettings(archive: OpenSongArchive | undefined, libraries: 
     return config?.playbackMode === 'phrase' ? config.phrase?.config : undefined;
 }
 
+export function embeddedAnalysisSample(archive: OpenSongArchive | undefined, libraries: SampleLibrary[], reference: string) {
+    const target = embeddedSampler(archive, libraries, reference);
+    if (!target || !archive || target.graph.config.zones.length !== 1) return;
+    const zone = target.graph.config.zones[0];
+    const wave = assetAt(archive, zone.audio.path ?? zone.audio.url, target.presetAsset.url);
+    const link = target.graph.config.phrase?.analysis ?? zone.analysis;
+    let analysis: PhraseAnalysis | undefined;
+    if (link) {
+        try {
+            const file = assetAt(archive, link.path, target.presetAsset.url);
+            if (file.sha256 !== link.sha256 || file.bytes.length > 512 * 1024) throw Error('Invalid analysis.');
+            const stored = readJson<Parameters<typeof unpackPhraseAnalysis>[0]>(file);
+            analysis = unpackPhraseAnalysis(stored, wave.sha256, stored.frames);
+        } catch {
+            // Keep the original recording available if its analysis is stale.
+        }
+    }
+    return { wave, analysis, settings: target.graph.config.phrase?.config, root: zone.pitch.rootNote };
+}
+
+async function analysisAsset(dir: string, analysis: PhraseAnalysis, digest: string, frames: number) {
+    const full = text.encode(JSON.stringify(packPhraseAnalysis(analysis, digest, frames, false)));
+    const simplified = text.encode(JSON.stringify(packPhraseAnalysis(analysis, digest, frames, true)));
+    const bytes = gzipSync(simplified).length < gzipSync(full).length ? simplified : full;
+    const sha256 = await hash(bytes);
+    const path = 'analysis-' + sha256 + '.json';
+    return { link: { path, sha256 }, file: asset(dir + '/' + path, bytes), digest: sha256, filename: path };
+}
+
+export async function attachPhraseAnalysis(source: string, archive: OpenSongArchive, libraries: SampleLibrary[],
+    reference: string, analysis: PhraseAnalysis, frames: number, config: PhraseSettings): Promise<SampleArchiveChange> {
+    const target = embeddedSampler(archive, libraries, reference);
+    if (!target || target.graph.config.zones.length !== 1) throw Error('Select a sampler that has one embedded waveform.');
+    const zone = target.graph.config.zones[0];
+    zone.sampleRate = 22050;
+    const wave = assetAt(archive, zone.audio.path ?? zone.audio.url, target.presetAsset.url);
+    const dir = target.presetAsset.path.split('/').slice(0, -1).join('/');
+    const packed = await analysisAsset(dir, analysis, wave.sha256, frames);
+    target.graph.config.playbackMode = 'phrase';
+    target.graph.config.phrase = { version: 1, analysis: packed.link, contour: [], config };
+    target.index.integrity[packed.filename] = packed.digest;
+    return saveSampler(source, archive, target, [packed.file]);
+}
+
 export async function changePhraseSettings(source: string, archive: OpenSongArchive, libraries: SampleLibrary[],
     reference: string, config: PhraseSettings): Promise<SampleArchiveChange> {
     const target = embeddedSampler(archive, libraries, reference);
@@ -277,22 +323,25 @@ function asset(path: string, value: string | Uint8Array): Asset {
 }
 
 export async function addSampleInstrument(source: string, archive: OpenSongArchive | undefined, libraries: SampleLibrary[], sample: ImportedSample,
-    mapping: SampleMapping = {low: 0, high: 127, root: 60, cents: 0, fixedPitch: false}, phrase?: PhrasePlayback): Promise<SampleArchiveChange> {
+    mapping: SampleMapping = {low: 0, high: 127, root: 60, cents: 0, fixedPitch: false}, phrase?: PhrasePlayback, analysis?: PhraseAnalysis, analysisFrames = (sample.bytes.length - 44) / 2): Promise<SampleArchiveChange> {
     const error = mappingError([mapping]);
     if (error) throw Error(error);
     return addProjectPreset(source, archive, libraries, sample.label, async (dir, id, name) => {
         const wave = asset(`${dir}/${id}.wav`, sample.bytes);
         const digest = await hash(wave.bytes);
+        const packed = analysis && await analysisAsset(dir, analysis, digest, analysisFrames);
+        const playback = phrase && packed ? { ...phrase, analysis: packed.link, contour: [] } : phrase;
         return {
             preset: {
                 format:'songwalker-preset', version:1, name, category:'sampler', tags:[],
-                node: { type:'sampler', config:{ oneShot: !phrase, ...(phrase && { playbackMode: 'phrase' as const, phrase }), zones:[{
+                node: { type:'sampler', config:{ oneShot: !phrase, ...(playback && { playbackMode: 'phrase' as const, phrase: playback }), zones:[{
+                    ...(packed && { analysis: packed.link }),
                     keyRange: { low:mapping.low, high:mapping.high },
                     pitch: { rootNote:mapping.root, fineTuneCents:mapping.cents, ...(mapping.fixedPitch ? { fixedPitch:true } : {}) },
                     sampleRate:sample.rate, audio:{ type:'external', path:`${id}.wav`, codec:'wav', sha256:digest },
                 }] } },
             },
-            waves: [{ file:wave, digest, filename:`${id}.wav` }],
+            waves: [{ file:wave, digest, filename:`${id}.wav` }, ...(packed ? [packed] : [])],
         };
     });
 }
@@ -354,7 +403,8 @@ async function addProjectPreset(source: string, archive: OpenSongArchive | undef
 }
 
 export async function appendKitSample(source: string, archive: OpenSongArchive, kit: Kit, sample: ImportedSample,
-    mapping: SampleMapping = { low: kit.note, high: kit.note, root: kit.note, cents: 0, fixedPitch: true }): Promise<SampleArchiveChange> {
+    mapping: SampleMapping = { low: kit.note, high: kit.note, root: kit.note, cents: 0, fixedPitch: true },
+    analysis?: { analysis: PhraseAnalysis; frames: number }): Promise<SampleArchiveChange> {
     const error = mappingError([...kit.graph.config.zones.map(mappingOf), mapping]);
     if (error) throw Error(error);
     const file = `sample-${crypto.randomUUID()}.wav`;
@@ -364,14 +414,17 @@ export async function appendKitSample(source: string, archive: OpenSongArchive, 
     const base = kit.presetAsset.path.split('/').slice(0, -1).join('/');
     const wave = { ...asset(base ? `${base}/${file}` : file, sample.bytes), reference: sampleUrl.href.startsWith(stageBase) ? './' + sampleUrl.href.slice(stageBase.length) : sampleUrl.href };
     const waveHash = await hash(wave.bytes);
+    const packed = analysis && await analysisAsset(kit.presetAsset.path.split('/').slice(0, -1).join('/'), analysis.analysis, waveHash, analysis.frames);
     const zone: Zone = {
         pitch: {rootNote: mapping.root, fineTuneCents: mapping.cents},
-        sampleRate: sample.rate, audio: { type: 'external', path: file, codec: 'wav', sha256: waveHash },
+        sampleRate: sample.rate,
+        ...(packed && { analysis: packed.link }), audio: { type: 'external', path: file, codec: 'wav', sha256: waveHash },
     };
     setMapping(zone, mapping);
     kit.graph.config.zones.push(zone);
     kit.index.integrity[sampleUrl.href.slice(dirUrl.length)] = waveHash;
-    return saveSampler(source, archive, kit, [wave]);
+    if (packed) kit.index.integrity[packed.filename] = packed.digest;
+    return saveSampler(source, archive, kit, [wave, ...(packed ? [packed.file] : [])]);
 }
 
 export function sourcePins(source: string) {

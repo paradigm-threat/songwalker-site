@@ -1,4 +1,4 @@
-import { beatText, midiPitch, pitchName, plottedNotes, tracksOf, type Edit, type Inspection, type Placement } from './song-edit.ts';
+import { beatText, insertPhrase, midiPitch, pitchName, plottedNotes, tracksOf, type Edit, type Inspection, type Placement } from './song-edit.ts';
 
 export type TimedNote = { beat: number; pitch: number; velocity: number; length: number; alias?: string };
 export type RecordingTarget = { track: string; placement: number; instrument?: string; voice?: number };
@@ -154,4 +154,32 @@ export function validateOverdub(before: Inspection, after: Inspection, target: R
         else added.set(extra, remaining - 1);
     });
     if (original.size || added.size) throw Error('The notes do not fit within the track call at these positions.');
+}
+
+export function detectedPhrase(source: string, score: Inspection,
+    hits: ReadonlyArray<{ start: number; end: number; pitch: number; strength: number }>,
+    bpm: number, quantize: boolean, preset?: string): Edit {
+    const names = new Set(tracksOf(score).map(track => track.name));
+    let index = 1;
+    while (names.has('detectedNotes' + index)) index++;
+    const track = insertPhrase(source, score, 'detectedNotes' + index);
+    const notes = hits.map(hit => {
+        const rawBeat = hit.start * bpm / 60;
+        const rawEnd = hit.end * bpm / 60;
+        const beat = quantize ? Math.round(rawBeat * 4) / 4 : rawBeat;
+        const length = quantize ? Math.max(0.25, Math.round(rawEnd * 4) / 4 - beat) : rawEnd - rawBeat;
+        return { beat, length, pitch: hit.pitch, velocity: Math.max(12, Math.round(Math.min(1, hit.strength) * 127)) };
+    }).sort((left, right) => left.beat - right.beat || left.pitch - right.pitch);
+    let previous = 0;
+    const lines: string[] = [];
+    for (const note of notes) {
+        const elapsed = beatText(note.beat - previous);
+        if (Number(elapsed) > 0) lines.push('    ' + elapsed);
+        lines.push('    ' + noteToken(note));
+        previous = note.beat;
+    }
+    const instrument = preset ? 'loadPreset(' + JSON.stringify(preset) + ')' : 'Oscillator()';
+    track.text = track.text.replace('    track.instrument = Oscillator();\n',
+        '    track.instrument = ' + instrument + ';\n' + lines.join('\n') + '\n');
+    return track;
 }

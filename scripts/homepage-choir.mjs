@@ -399,7 +399,7 @@ function phraseExampleAssets() {
         path: 'instrument.wav',
         metadata: { license: 'MIT', source: 'Original Songwalker instrument phrase generated at build time' },
     };
-    const makePreset = (name, input, polyphony) => json({
+    const makePreset = (name, input, polyphony, quarterStep) => json({
         format: 'songwalker-preset', version: 1, name, category: 'sampler', tags: ['phrase'],
         metadata: input.metadata,
         node: { type: 'sampler', config: {
@@ -407,7 +407,10 @@ function phraseExampleAssets() {
             ...(polyphony ? {
                 playbackMode: 'phrase',
                 phrase: { version: 1, contour: input.contour, config: {
-                    polyphony, slideMs: 25, restartOnNote: false, loopSource: false, correction: 0.75,
+                    polyphony, slideMs: 25, restartOnNote: false, loopSource: false,
+                    autoTune: quarterStep ? 'quarterStep' : 'halfStep',
+                    ...(quarterStep ? { pitchOffsetCents: 50 } : {}),
+                    correction: 1,
                     expression: 1, tuning: 440, unvoicedGain: 1, speed: 1, attackMs: 5, releaseMs: 12,
                     velocityResponse: 0.6, overlapSlide: false,
                 } },
@@ -422,10 +425,12 @@ function phraseExampleAssets() {
         ['Original Speech', 'speech.json', speech, 0],
         ['Speech Lead', 'lead.json', speech, 1],
         ['Speech Harmony', 'harmony.json', speech, 3],
+        ['Speech Quarter Step', 'speech-quarter.json', speech, 1, true],
         ['Original Instrument', 'instrument-original.json', instrument, 0],
         ['Instrument Phrase', 'instrument-phrase.json', instrument, 3],
+        ['Instrument Quarter Step', 'instrument-quarter.json', instrument, 1, true],
     ];
-    const presets = definitions.map(([name, path, input, polyphony]) => [path, makePreset(name, input, polyphony)]);
+    const presets = definitions.map(([name, path, input, polyphony, quarterStep]) => [path, makePreset(name, input, polyphony, quarterStep)]);
     const index = json({
         format: 'songwalker-index', version: 1, name: 'Phrase Sampler Demos',
         entries: definitions.map(([name, path]) => ({ type: 'preset', name, path, category: 'sampler', tags: [] })),
@@ -507,6 +512,14 @@ function packExampleAssets(builder, song, assets) {
         const preset = JSON.parse(embedded(presetPath, index.integrity[entry.path]));
         const node = preset.node ?? preset.graph;
         needsSource ||= node?.type === 'sampler' && node.config?.playbackMode === 'phrase';
+        const sidecar = node?.type === 'sampler' && node.config?.phrase?.analysis;
+        if (sidecar) {
+            const path = assetPath(sidecar.path, new URL(presetPath, archiveOrigin));
+            if (!path.startsWith(root) || index.integrity[path.slice(root.length)] !== sidecar.sha256) {
+                throw Error('Analysis is missing from the pinned index: ' + path);
+            }
+            embedded(path, sidecar.sha256);
+        }
         for (const sample of externalAudio(node)) {
             const path = assetPath(sample.path ?? sample.url, new URL(presetPath, archiveOrigin));
             if (!path.startsWith(root) || index.integrity[path.slice(root.length)] !== sample.sha256) {

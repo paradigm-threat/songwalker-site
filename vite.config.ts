@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homepageExamples, homepageExamplesPlugin } from './scripts/homepage-choir.mjs';
+import { addVocalExamples } from './scripts/vocal-examples.mjs';
 import { addModernEssentials, modernExamples } from './scripts/modern-essentials.mjs';
 import { addReleaseSampleCatalog } from './scripts/release-sample-catalog.mjs';
 import { editorTemplates, readInstrumentEditor } from './src/instrument-hook-contract';
@@ -67,6 +68,7 @@ const exampleList = [
     ['talking-choir', 'Frère Jacques (Talking Choir)'],
     ['phrase-sampler-harmony', 'Phrase Sampler Harmony'],
     ['phrase-sampler-instrument', 'Phrase Sampler Instrument'],
+    ['silver-moon-vocal', 'Silver Moon (Vocal Tuning)'],
     ['synth-waves', 'Synth Waves'],
     ['slow-echo', 'Slow Echo'],
     ['synth-audition', 'Synth Audition Bank'],
@@ -92,6 +94,7 @@ async function examplePlugin(build: boolean) {
     examples.assets.set('licenses/CMUDICT-LICENSE.txt', [
         'text/plain; charset=utf-8', readFileSync(resolve(sdkDirectory, 'wasm/CMUDICT-LICENSE')),
     ]);
+    await addVocalExamples(examples.assets, rackSdk, resolve(rootDirectory, 'public'));
     if (sampleCatalog) await addReleaseSampleCatalog(examples, sampleCatalog, exampleDirectory, sdkDirectory);
     for (const slug of slugs) {
         const key = `songs/${slug}.sw`;

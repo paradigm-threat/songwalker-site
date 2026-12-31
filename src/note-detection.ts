@@ -1,17 +1,26 @@
-import type { PhrasePlayback, PhraseSettings } from 'songwalker-js';
+import { NOTE_CONFIDENCE_THRESHOLD, type DetectedNote, type PhraseAnalysis, type PhrasePlayback, type PhraseSettings } from 'songwalker-js';
+export type { DetectedNote } from 'songwalker-js';
 
 const RATE = 22_050;
 const MAX_SECONDS = 30;
 const MAX_FILE_BYTES = 64 * 1024 * 1024;
 const CONFIG_KEY = 'songwalker.phrase.settings.v1';
 
-export type DetectedNote = { start: number; end: number; pitch: number; strength: number; bend_start?: number };
-type Analysis = { notes: DetectedNote[]; contour: PhrasePlayback['contour']; review: NonNullable<PhraseSettings['reviewBends']> };
+type Analysis = PhraseAnalysis;
+const AUTO_ANALYZE_KEY = 'songwalker.analyze-embedded-samples';
+type LinkedSample = {
+    bytes: Uint8Array;
+    analysis?: Analysis;
+    settings?: PhraseSettings;
+    root: number;
+    attach: (analysis: Analysis, frames: number, settings: PhraseSettings) => Promise<void>;
+    insert: (notes: readonly DetectedNote[], frames: number, settings: PhraseSettings) => Promise<void>;
+};
 type Host = {
     append: (notes: readonly DetectedNote[], quantize: boolean) => boolean;
     selectedNotes: () => readonly DetectedNote[];
     embed: (samples: Float32Array, rate: number) => Promise<void>;
-    save: (samples: Float32Array, rate: number, phrase: PhrasePlayback, pitch: number, notes?: readonly DetectedNote[]) => Promise<void>;
+    save: (samples: Float32Array, rate: number, phrase: PhrasePlayback, pitch: number, analysis: Analysis) => Promise<void>;
     recording: () => boolean;
 };
 
@@ -66,6 +75,27 @@ function detect(samples: Float32Array, mode: string, signal: AbortSignal): Promi
     });
 }
 
+export function autoAnalyzeNewSamples() {
+    try { return localStorage.getItem(AUTO_ANALYZE_KEY) === 'true'; } catch { return false; }
+}
+
+export async function analyzeEmbeddedSample(bytes: Uint8Array): Promise<{ analysis: Analysis; frames: number } | undefined> {
+    const context = new OfflineAudioContext(1, 1, RATE);
+    const decoded = await context.decodeAudioData(bytes.slice().buffer);
+    if (decoded.duration > MAX_SECONDS) return;
+    const analysis = await detect(mono(decoded), 'instrument', new AbortController().signal);
+    return { analysis, frames: decoded.length };
+}
+
+function mono(audio: AudioBuffer, low = 0, high = audio.length) {
+    const result = new Float32Array(high - low);
+    for (let channel = 0; channel < audio.numberOfChannels; channel++) {
+        const samples = audio.getChannelData(channel);
+        for (let frame = low; frame < high; frame++) result[frame - low] += samples[frame] / audio.numberOfChannels;
+    }
+    return result;
+}
+
 function waveform(canvas: HTMLCanvasElement, samples?: Float32Array, notes: readonly DetectedNote[] = []) {
     const context = canvas.getContext('2d');
     if (!context) return;
@@ -98,7 +128,7 @@ export function mountNoteDetection(host: Host) {
     const opener = get<HTMLButtonElement>('song-detect-notes');
     const sampler = get<HTMLDetailsElement>('song-new-sampler');
     const phraseOpener = get<HTMLButtonElement>('song-open-phrase');
-    let returnFocus = opener;
+    let returnFocus: HTMLElement = opener;
     let openPhraseOnDetection = false;
     const dialog = get<HTMLDialogElement>('note-detection-dialog');
     const file = get<HTMLInputElement>('note-detection-file');
@@ -119,9 +149,51 @@ export function mountNoteDetection(host: Host) {
     const keys = get('note-phrase-keys');
     const reset = get<HTMLButtonElement>('note-phrase-reset');
     const save = get<HTMLButtonElement>('note-phrase-save');
+    const insert = get<HTMLButtonElement>('note-analysis-insert');
+    const root = get<HTMLInputElement>('note-phrase-root');
+    const autoAnalysis = get<HTMLInputElement>('note-analysis-auto');
+    autoAnalysis.checked = autoAnalyzeNewSamples();
+    autoAnalysis.onchange = () => {
+        try { localStorage.setItem(AUTO_ANALYZE_KEY, String(autoAnalysis.checked)); } catch { /* private mode */ }
+    };
     const close = get<HTMLButtonElement>('note-detection-close');
     const quantize = get<HTMLInputElement>('note-detection-quantize');
     const saved = readSettings();
+    const tuningControls = get('note-phrase-settings');
+    function addSelect(labelText: string, options: Array<[string, string]>) {
+        const label = document.createElement('label');
+        const select = document.createElement('select');
+        select.append(...options.map(([value, text]) => new Option(text, value)));
+        label.append(labelText, select);
+        tuningControls.append(label);
+        return select;
+    }
+    const autoTune = addSelect('Auto-tune', [
+        ['halfStep', 'Half steps (100 cents)'],
+        ['quarterStep', 'Quarter steps (50 cents)'],
+        ['off', 'Off (original pitch)'],
+        ['legacy', 'Existing correction'],
+    ]);
+    const pitchOffset = addSelect('Quarter-step offset', [
+        ['0', 'On the played note'], ['50', '50 cents higher'], ['-50', '50 cents lower'],
+    ]);
+    const vocalPreset = addSelect('Vocal correction preset', [['natural', 'Natural'], ['hard', 'Hard Tune'], ['custom', 'Custom']]);
+    const retuneLabel = document.createElement('label');
+    const retune = document.createElement('input');
+    Object.assign(retune, { type: 'number', min: '0', max: '300', step: '1', value: '65' });
+    retuneLabel.append('Retune speed (ms)', retune);
+    tuningControls.append(retuneLabel);
+    const legacy = autoTune.options[3];
+    legacy.hidden = true;
+    type TuningMode = NonNullable<PhraseSettings['autoTune']> | 'legacy';
+    const modes: Record<TuningMode, number> = { legacy: 0, off: 1, halfStep: 2, quarterStep: 3 };
+
+    function runtimeSettings(values: number[]) {
+        const mode = autoTune.value as TuningMode;
+        return Float32Array.from([...values.slice(0, -1), modes[mode], Number(pitchOffset.value), retune.valueAsNumber,
+            (lowConfidence() && mode === 'off') ? root.valueAsNumber : -1]);
+    }
+
     const config = settings.map((setting, index) => {
         const label = document.createElement('label');
         const field = document.createElement('input');
@@ -141,6 +213,29 @@ export function mountNoteDetection(host: Host) {
         return field;
     });
 
+    function updateTuningFields() {
+        const off = autoTune.value === 'off';
+        config[4].disabled = config[5].disabled = off;
+        retune.disabled = vocalPreset.disabled = off || autoTune.value === 'legacy';
+        pitchOffset.disabled = autoTune.value !== 'quarterStep';
+    }
+    autoTune.onchange = updateTuningFields;
+    function useVocalPreset() {
+        if (vocalPreset.value === 'custom') return;
+        const hard = vocalPreset.value === 'hard';
+        retune.value = hard ? '3' : '65';
+        config[4].value = hard ? '1' : '0.85';
+        config[5].value = hard ? '0' : '0.75';
+    }
+    vocalPreset.onchange = useVocalPreset;
+    for (const field of [retune, config[4], config[5]]) field.addEventListener('input', () => { vocalPreset.value = 'custom'; });
+    useVocalPreset();
+    updateTuningFields();
+
+    let previousTuning: { mode: string; offset: string; retune: string; preset: string } | undefined;
+    let linked: LinkedSample | undefined;
+    let insertOnly = false;
+    const lowConfidence = () => Boolean(analysis && analysis.confidence < NOTE_CONFIDENCE_THRESHOLD);
     let saving = false;
     let updateSaved: ((settings: PhraseSettings) => Promise<void>) | undefined;
     let previousValues: Array<number | boolean> | undefined;
@@ -211,15 +306,17 @@ export function mountNoteDetection(host: Host) {
     }
 
     function state() {
-        scan.disabled = !decoded || Boolean(job);
+        scan.disabled = insertOnly || !decoded || Boolean(job);
         cancel.disabled = !job && !renderJob;
         original.disabled = !passage;
-        detected.disabled = !analysis?.notes.length;
-        apply.disabled = !analysis?.notes.length;
+        detected.disabled = !analysis?.notes.length || (mode.value !== 'chords' && lowConfidence());
+        apply.disabled = Boolean(linked) || !analysis?.notes.length || (mode.value !== 'chords' && lowConfidence());
         quantize.disabled = instrumentAnalysis;
         apply.textContent = instrumentAnalysis ? 'Open Phrase settings' : 'Add notes after song';
-        phrase.disabled = pendingPhrase || !analysis?.contour.some(point => point.hz > 0);
+        phrase.disabled = pendingPhrase || !analysis || mode.value === 'chords';
         save.disabled = saving || (!updateSaved && phrase.disabled) || host.recording();
+        insert.hidden = !insertOnly;
+        insert.disabled = !analysis || saving || host.recording();
     }
 
     function clearResult() {
@@ -247,7 +344,13 @@ export function mountNoteDetection(host: Host) {
         if (host.recording() || dialog.open || saving) return;
         returnFocus = trigger;
         openPhraseOnDetection = instrument;
-        if (instrument) mode.value = 'solo';
+        if (instrument) {
+            mode.value = 'instrument';
+            autoTune.value = 'halfStep';
+            vocalPreset.value = 'natural';
+            useVocalPreset();
+            updateTuningFields();
+        }
         dialog.showModal();
         file.focus();
     }
@@ -267,6 +370,14 @@ export function mountNoteDetection(host: Host) {
         returnFocus = trigger;
         updateSaved = onSave;
         savedSettings = existing;
+        previousTuning = { mode: autoTune.value, offset: pitchOffset.value, retune: retune.value, preset: vocalPreset.value };
+        retune.value = String(existing.retuneMs ?? 0);
+        vocalPreset.value = 'custom';
+        legacy.hidden = existing.autoTune !== undefined;
+        autoTune.value = existing.autoTune ?? 'legacy';
+        const offset = existing.pitchOffsetCents ?? 0;
+        pitchOffset.value = offset === 50 || offset === -50 ? String(offset) : '0';
+        updateTuningFields();
         showReview(existing.reviewBends);
         previousValues = config.map(field => field.type === 'checkbox' ? field.checked : field.valueAsNumber);
         config.forEach((field, index) => {
@@ -292,7 +403,22 @@ export function mountNoteDetection(host: Host) {
             else field.value = String(value);
         });
         previousValues = undefined;
+        if (previousTuning) {
+            autoTune.value = previousTuning.mode;
+            pitchOffset.value = previousTuning.offset;
+            retune.value = previousTuning.retune;
+            vocalPreset.value = previousTuning.preset;
+            previousTuning = undefined;
+            legacy.hidden = true;
+            updateTuningFields();
+        }
         updateSaved = undefined;
+        linked = undefined;
+        insertOnly = false;
+        save.hidden = false;
+        get('note-detection-file-label').hidden = false;
+        for (const field of [start, end, mode]) field.disabled = false;
+        get('note-analysis-auto-option').hidden = false;
         savedSettings = undefined;
         sourcePanel.hidden = previewControls.hidden = false;
         get('note-detection-title').textContent = 'Detect Notes';
@@ -356,11 +482,7 @@ export function mountNoteDetection(host: Host) {
             return;
         }
         clearResult();
-        passage = new Float32Array(high - low);
-        for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
-            const channel = decoded.getChannelData(ch);
-            for (let frame = 0; frame < passage.length; frame++) passage[frame] += channel[frame + low] / decoded.numberOfChannels;
-        }
+        passage = mono(decoded, low, high);
         waveform(canvas, passage);
         const controller = new AbortController();
         job = controller;
@@ -372,28 +494,7 @@ export function mountNoteDetection(host: Host) {
             const result = await detect(passage.slice(), selectedMode, controller.signal);
             if (job !== controller || !dialog.open) return;
             instrumentAnalysis = selectedMode === 'instrument';
-            analysis = { ...result, notes: result.notes.slice(0, 2048) };
-            waveform(canvas, passage, analysis.notes);
-            if (instrumentAnalysis) {
-                config[0].value = '1';
-                config[2].checked = false;
-                config[3].checked = false;
-                config[4].value = '1';
-                config[5].value = '1';
-                config[12].checked = true;
-                showReview(analysis.review, true);
-            }
-            if ((openPhraseOnDetection || instrumentAnalysis) && analysis.contour.some(frame => frame.hz > 0)) phrasePanel.hidden = false;
-            const rows = analysis.notes.slice(0, 30).map(note => {
-                const row = document.createElement('li');
-                row.textContent = `MIDI ${note.pitch}, ${note.start.toFixed(2)} to ${note.end.toFixed(2)} seconds${note.bend_start === undefined ? '' : ', slide in'}`;
-                return row;
-            });
-            listing.replaceChildren(...rows);
-            status.textContent = analysis.notes.length
-                ? `${analysis.notes.length} notes detected.${analysis.notes.length > rows.length ? ' Showing the first 30 below.' : ''}`
-                : 'No notes detected. Try a clearer or longer passage.';
-            if (analysis.review.length) status.textContent += ` ${analysis.review.length} bend passages to review.`;
+            presentAnalysis(result, selectedMode === 'chords');
         } catch (error) {
             if (job === controller) status.textContent = error instanceof Error ? error.message : String(error);
         } finally {
@@ -402,6 +503,108 @@ export function mountNoteDetection(host: Host) {
                 state();
                 if (document.activeElement === cancel) scan.focus();
             }
+        }
+    };
+
+    function presentAnalysis(result: Analysis, chords = false) {
+        analysis = { ...result, notes: result.notes.slice(0, 2048) };
+        if (lowConfidence() && !chords && !insertOnly) {
+            autoTune.value = 'off';
+            updateTuningFields();
+        }
+        if ((openPhraseOnDetection || instrumentAnalysis || linked) && !chords) phrasePanel.hidden = false;
+        showReview(analysis.review, true);
+        const visibleNotes = !chords && lowConfidence() ? [] : analysis.notes;
+        waveform(canvas, passage, visibleNotes);
+        listing.replaceChildren(...visibleNotes.slice(0, 30).map(note => {
+            const row = document.createElement('li');
+            row.textContent = `MIDI ${note.pitch}, ${note.start.toFixed(2)} to ${note.end.toFixed(2)} seconds${note.bend_start === undefined ? '' : ', slide in'}`;
+            if (insertOnly && !lowConfidence()) {
+                const label = document.createElement('label');
+                const field = document.createElement('input');
+                Object.assign(field, {type: 'number', min: '0', max: '127', step: '1', value: String(note.pitch)});
+                label.append('Corrected MIDI note', field);
+                field.oninput = () => { if (field.validity.valid) note.pitch = field.valueAsNumber; };
+                row.append(' ', label);
+            }
+            return row;
+        }));
+        status.textContent = chords ? `${analysis.notes.length} chord notes detected.`
+            : `Note detection confidence: ${analysis.confidence}%. ${lowConfidence()
+                ? 'One full-length sample trigger is recommended.'
+                : `${analysis.notes.length} notes detected.`}`;
+        if (analysis.review.length) status.textContent += ` ${analysis.review.length} bend passages to review.`;
+        state();
+    }
+
+    async function openLinked(trigger: HTMLElement, sample: LinkedSample, review: boolean) {
+        if (host.recording() || dialog.open || saving || review && !sample.analysis) return;
+        returnFocus = trigger;
+        linked = sample;
+        insertOnly = review;
+        instrumentAnalysis = true;
+        mode.value = 'instrument';
+        root.value = String(sample.root);
+        get('note-detection-file-label').hidden = true;
+        for (const field of [start, end, mode]) field.disabled = true;
+        get('note-analysis-auto-option').hidden = true;
+        get('note-detection-title').textContent = review ? 'Insert notes from analysis' : 'Analyze sampler waveform';
+        save.textContent = 'Attach analysis to sampler';
+        save.hidden = review;
+        savedSettings = sample.settings;
+        if (sample.settings) {
+            autoTune.value = sample.settings.autoTune ?? 'halfStep';
+            pitchOffset.value = String(sample.settings.pitchOffsetCents ?? 0);
+            retune.value = String(sample.settings.retuneMs ?? 65);
+            vocalPreset.value = 'custom';
+            config[4].value = String(sample.settings.correction);
+            config[5].value = String(sample.settings.expression);
+            updateTuningFields();
+        } else {
+            autoTune.value = 'halfStep';
+            vocalPreset.value = 'natural';
+            useVocalPreset();
+            updateTuningFields();
+        }
+        dialog.showModal();
+        close.focus();
+        const generation = ++fileGeneration;
+        try {
+            const buffer = await context().decodeAudioData(sample.bytes.slice().buffer);
+            if (generation !== fileGeneration || !dialog.open) return;
+            if (buffer.duration > MAX_SECONDS) throw Error('Choose a sampler waveform no longer than 30 seconds.');
+            decoded = buffer;
+            start.value = '0';
+            end.value = start.max = end.max = String(buffer.duration);
+            status.textContent = 'Run Detect to analyze this embedded waveform.';
+            if (sample.analysis) {
+                passage = mono(buffer);
+                presentAnalysis(structuredClone(sample.analysis));
+            }
+        } catch (error) {
+            if (generation === fileGeneration) status.textContent = String(error);
+        }
+        state();
+    }
+
+    function phraseNotes() {
+        if (!analysis || !passage) return [];
+        return lowConfidence() ? [{ start: 0, end: passage.length / RATE, pitch: root.valueAsNumber, strength: 1 }] : analysis.notes;
+    }
+
+    insert.onclick = async () => {
+        const values = phraseSettings(false);
+        if (!linked || !analysis || !passage || !values || saving) return;
+        saving = true;
+        state();
+        try {
+            await linked.insert(phraseNotes(), passage.length, currentSettings(values));
+            closeDialog();
+        } catch (error) {
+            saveStatus.textContent = String(error);
+        } finally {
+            saving = false;
+            state();
         }
     };
 
@@ -475,7 +678,7 @@ export function mountNoteDetection(host: Host) {
     };
 
     function phraseSettings(remember = true) {
-        if (config.some(field => !field.reportValidity())) return;
+        if (config.some(field => !field.reportValidity()) || !retune.reportValidity() || !root.reportValidity()) return;
         const values = config.map(field => field.type === 'checkbox' ? Number(field.checked) : field.valueAsNumber);
         try { if (remember) localStorage.setItem(CONFIG_KEY, JSON.stringify(values.map((value, index) =>
             typeof settings[index].value === 'boolean' ? Boolean(value) : value))); } catch { /* private mode */ }
@@ -483,7 +686,7 @@ export function mountNoteDetection(host: Host) {
     }
 
     async function loadPhrase() {
-        if (!passage || !analysis?.contour.some(frame => frame.hz > 0)) return;
+        if (!passage || !analysis?.contour.length) return;
         const values = phraseSettings();
         if (!values) return;
         const source = passage;
@@ -538,7 +741,7 @@ export function mountNoteDetection(host: Host) {
             const gain = ctx.createGain();
             gain.gain.value = 0.65;
             node.connect(gain).connect(ctx.destination);
-            node.port.postMessage({ kind: 'load', module, samples: source, contour, settings: Float32Array.from(values.slice(0, -1)) });
+            node.port.postMessage({ kind: 'load', module, samples: source, contour, settings: runtimeSettings(values) });
         } catch (error) {
             if (generation !== phrasePreparation) return;
             pendingPhrase = false;
@@ -549,14 +752,14 @@ export function mountNoteDetection(host: Host) {
 
     function renderArrangement(embed: boolean) {
         const values = phraseSettings();
-        if (!values || !passage || !analysis?.contour.some(frame => frame.hz > 0)) return;
+        if (!values || !passage || !analysis?.contour.length) return;
         if (renderJob) {
             renderJob.terminate();
             renderJob = undefined;
         }
         const useArrangement = get<HTMLSelectElement>('note-phrase-sequence').value === 'arrangement';
         const followSourceClock = instrumentAnalysis && !useArrangement;
-        const notes = useArrangement ? host.selectedNotes() : analysis.notes.map(note => ({
+        const notes = useArrangement ? host.selectedNotes() : phraseNotes().map(note => ({
             ...note, start: note.start / values[8], end: note.end / values[8],
         }));
         if (!notes.length) {
@@ -611,34 +814,48 @@ export function mountNoteDetection(host: Host) {
         const contour = Float32Array.from(analysis.contour.flatMap(({ at, hz, referenceHz }) => [at, hz, referenceHz ?? 0]));
         worker.postMessage({
             url: engineAsset('_phrase-engine/songwalker_phrase_engine.js'), samples, contour, notes,
-            settings: Float32Array.from(values.slice(0, -1)), overlapSlide: Boolean(values.at(-1)), followSourceClock,
+            settings: runtimeSettings(values), overlapSlide: Boolean(values.at(-1)), followSourceClock,
         }, [samples.buffer, contour.buffer]);
     }
 
-    save.onclick = async () => {
-        if (saving || host.recording()) return;
-        const values = phraseSettings(!updateSaved);
-        if (!values) return;
+    function currentSettings(values: number[]): PhraseSettings {
         const [polyphony, slideMs, restart, loop, correction, expression, tuning, unvoicedGain,
             speed, attackMs, releaseMs, velocityResponse, overlapSlide] = values;
-        const settings: PhraseSettings = {
+        const tuningMode = autoTune.value as TuningMode;
+        return {
+            ...(tuningMode === 'legacy' ? {} : { autoTune: tuningMode }),
+            ...(tuningMode === 'quarterStep' ? { pitchOffsetCents: Number(pitchOffset.value) } : {}),
+            ...(!savedSettings || savedSettings.retuneMs !== undefined || retune.valueAsNumber !== 0
+                ? { retuneMs: retune.valueAsNumber } : {}),
+            ...(lowConfidence() && tuningMode === 'off' ? { unpitchedRoot: root.valueAsNumber }
+                : savedSettings?.unpitchedRoot !== undefined ? { unpitchedRoot: savedSettings.unpitchedRoot } : {}),
             polyphony, slideMs, restartOnNote: Boolean(restart), loopSource: Boolean(loop), correction,
             expression, tuning, unvoicedGain, speed, attackMs, releaseMs, velocityResponse,
             overlapSlide: Boolean(overlapSlide),
             ...(savedSettings?.followSourceClock || instrumentAnalysis ? { followSourceClock: true } : {}),
             ...(savedSettings?.reviewBends || analysis?.review.length ? { reviewBends: savedSettings?.reviewBends ?? analysis?.review } : {}),
         };
-        const first = analysis?.contour.find(point => point.hz > 0);
-        if (!updateSaved && (!first || !passage || !analysis)) return;
+    }
+
+    save.onclick = async () => {
+        if (saving || host.recording()) return;
+        const values = phraseSettings(!updateSaved);
+        if (!values) return;
+        const settings = currentSettings(values);
+        if (!updateSaved && (!passage || !analysis)) return;
         saving = true;
         saveStatus.textContent = '';
         state();
         try {
             if (updateSaved) await updateSaved(settings);
-            else if (first && passage && analysis) {
-                const pitch = Math.min(127, Math.max(0, Math.round(69 + 12 * Math.log2(first.hz / tuning))));
-                await host.save(passage, RATE, { version: 1, contour: analysis.contour, config: settings }, pitch,
-                    instrumentAnalysis ? analysis.notes : undefined);
+            else if (passage && analysis) {
+                if (linked) {
+                    if (passage.length !== decoded?.length) throw Error('Analyze the full embedded waveform to attach it.');
+                    await linked.attach(analysis, passage.length, settings);
+                } else {
+                    await host.save(passage, RATE, { version: 1, contour: analysis.contour, config: settings },
+                        root.valueAsNumber, analysis);
+                }
             }
             closeDialog();
         } catch (error) {
@@ -694,5 +911,5 @@ export function mountNoteDetection(host: Host) {
         keys.append(button);
     }
     window.addEventListener('blur', () => player?.port.postMessage({ kind: 'reset' }));
-    return { midi, openSaved, open: () => dialog.open };
+    return { midi, openLinked, openSaved, open: () => dialog.open };
 }

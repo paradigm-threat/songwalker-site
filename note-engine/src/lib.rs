@@ -30,6 +30,7 @@ struct PitchFrame {
 #[cfg(feature = "transcription")]
 #[derive(Serialize)]
 struct Analysis {
+    confidence: u8,
     notes: Vec<Note>,
     contour: Vec<PitchFrame>,
     review: Vec<BendReview>,
@@ -75,6 +76,7 @@ fn detect(samples: &[f32], chords: bool) -> Result<Analysis, String> {
         })
         .collect();
     Ok(Analysis {
+        confidence: 0,
         notes,
         contour: Vec::new(),
         review: Vec::new(),
@@ -112,10 +114,21 @@ impl Phrase {
     fn from_frames(samples: Vec<f32>, contour: Vec<f32>, settings: Vec<f32>, stride: usize) -> Option<Phrase> {
         check_audio(&samples).ok()?;
         if contour.len() % stride != 0 { return None; }
-        let [polyphony, slide_ms, restart, looping, correction, expression, tuning, unvoiced_gain, speed, attack_ms, release_ms, velocity_response] =
+        let [polyphony, slide_ms, restart, looping, correction, expression, tuning, unvoiced_gain, speed, attack_ms, release_ms, velocity_response, extra @ ..] =
             settings.as_slice()
         else {
             return None;
+        };
+        let (tuning_fields, retune_ms, unpitched_root) = match extra {
+            [_, _, retune, root] => (&extra[..2], Some(*retune), (*root >= 0.0).then_some(*root as u8)),
+            fields => (fields, None, None),
+        };
+        let (auto_tune, pitch_offset_cents) = match tuning_fields {
+            [] | [0.0, _] => (phrase::AutoTune::Legacy, 0.0),
+            [1.0, _] => (phrase::AutoTune::Off, 0.0),
+            [2.0, offset] => (phrase::AutoTune::HalfStep, *offset),
+            [3.0, offset] => (phrase::AutoTune::QuarterStep, *offset),
+            _ => return None,
         };
         let contour = contour
             .chunks_exact(stride)
@@ -130,6 +143,10 @@ impl Phrase {
             slide_ms: *slide_ms,
             restart_on_note: *restart != 0.0,
             loop_source: *looping != 0.0,
+            auto_tune,
+            pitch_offset_cents,
+            retune_ms,
+            unpitched_root,
             correction: *correction,
             expression: *expression,
             tuning: *tuning,

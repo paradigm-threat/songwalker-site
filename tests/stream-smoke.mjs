@@ -82,7 +82,7 @@ const chrome = spawn(process.env.CHROME_BIN || '/Applications/Google Chrome.app/
     '--headless', '--mute-audio',
     ...(process.env.SONGWALKER_INSTRUMENTS_ONLY === '1' ? [] : ['--autoplay-policy=no-user-gesture-required']),
     '--no-first-run', '--disable-background-networking', '--remote-debugging-port=0',
-    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+    ...(process.env.SONGWALKER_LIVE_URL ? [] : ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']),
     '--user-data-dir=' + profile, 'about:blank',
 ], { stdio: 'ignore' });
 
@@ -340,6 +340,33 @@ browserSuite: try {
         await click('note-phrase-save');
         await until(() => evalJs('!document.querySelector("#note-detection-dialog").open'), 'Phrase Sampler did not save');
         assert.equal(await evalJs('document.querySelector("#save-btn").textContent'), 'Download .swa');
+        await evalJs(`window.showSaveFilePicker = async () => ({ createWritable: async () => ({
+            async write(data) { window.phraseArchive = new Uint8Array(data); },
+            async close() {},
+        }) })`);
+        await click('save-btn');
+        await until(() => evalJs('window.phraseArchive?.length > 1000'), 'Phrase archive did not save');
+        const entries = await evalJs(`(() => {
+            const bytes = window.phraseArchive;
+            const length = new DataView(bytes.buffer).getUint32(4, true);
+            return JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + length))).files.map(file => file.path);
+        })()`);
+        assert.equal(entries.filter(path => /analysis-[a-f0-9]{64}\.json$/.test(path)).length, 1);
+        await click('tab-editor');
+        await click('tab-instruments');
+        await click('sound-tab-samples');
+        await evalJs(`
+            const sampler = document.querySelector('#song-sample-instruments');
+            sampler.value = [...sampler.options].find(option => option.textContent === 'Phrase Sampler').value;
+            sampler.dispatchEvent(new Event('change', { bubbles: true }));
+        `);
+        assert.equal(await evalJs('document.querySelector("#song-sample-edit").textContent'), 'Edit Phrase settings');
+        await chooseCommand('Insert notes from analysis');
+        await until(() => evalJs('!document.querySelector("#note-analysis-insert").disabled && document.querySelector("#note-detection-dialog").open'),
+            'Saved analysis could not be reopened from Commands');
+        assert.match(await status(), /Note detection confidence: \d+%/);
+        await click('note-analysis-insert');
+        await until(() => evalJs('!document.querySelector("#note-detection-dialog").open'), 'Generated notes were not inserted');
         await evalJs(`
             window.phraseWav = undefined;
             document.querySelector('#tab-player').click();
@@ -355,15 +382,21 @@ browserSuite: try {
                     .some(sample => Math.abs(sample) > 0.02);
             } finally { await ctx.close(); }
         })()`), true, 'The saved Phrase sampler must be audible in the exported WAV');
-        await click('tab-editor');
+        await click('tab-instruments');
+        await click('song-undo');
         await click('tab-instruments');
         await click('sound-tab-samples');
-        await evalJs(`
+        await until(() => evalJs('[...document.querySelector("#song-sample-instruments").options].some(option => option.textContent === "Phrase Sampler")'),
+            'Undo did not restore the sampler picker. ' + await evalJs(`JSON.stringify({
+                download: document.querySelector('#save-btn').textContent,
+                names: [...document.querySelector('#song-sample-instruments').options].map(option => option.text),
+                messages: document.querySelector('#status-errors').textContent,
+            })`));
+        await evalJs(`{
             const sampler = document.querySelector('#song-sample-instruments');
             sampler.value = [...sampler.options].find(option => option.textContent === 'Phrase Sampler').value;
             sampler.dispatchEvent(new Event('change', { bubbles: true }));
-        `);
-        assert.equal(await evalJs('document.querySelector("#song-sample-edit").textContent'), 'Edit Phrase settings');
+        }`);
         await click('song-sample-edit');
         assert.equal(await evalJs('document.querySelector("#note-detection-source").hidden'), true);
         assert.equal(await evalJs('document.activeElement.value'), '1');
@@ -391,7 +424,7 @@ browserSuite: try {
         await evalJs('document.querySelector("#song-new-sampler summary").click()');
         assert.equal(await evalJs('document.querySelector("#song-new-sampler").open'), true);
         await click('song-open-phrase');
-        assert.equal(await evalJs('document.querySelector("#note-detection-mode").value'), 'solo');
+        assert.equal(await evalJs('document.querySelector("#note-detection-mode").value'), 'instrument');
         await click('note-detection-close');
         await until(() => evalJs('document.activeElement.id === "song-open-phrase"'), 'Focus did not return to the Instrument rack');
         assert.equal(await evalJs(`(() => {
@@ -428,9 +461,46 @@ browserSuite: try {
         await until(() => evalJs('!document.querySelector("#note-phrase-save").disabled'), 'Instrument analysis did not complete');
         assert.match(await evalJs('document.querySelector("#note-detection-results").textContent'), /MIDI 69.*MIDI 74.*slide in/);
         assert.match(await evalJs('document.querySelector("#note-phrase-bend-review").textContent'), /Review bend/);
+        assert.deepEqual(await evalJs(`[...document.querySelectorAll('#note-phrase-settings select')]
+            .map(field => [field.labels[0].firstChild.textContent, field.value, field.disabled])`),
+            [['Auto-tune', 'halfStep', false], ['Quarter-step offset', '0', true], ['Vocal correction preset', 'natural', false]]);
+        await evalJs(`(() => {
+            const [mode, offset] = document.querySelectorAll('#note-phrase-settings select');
+            mode.value = 'quarterStep';
+            mode.dispatchEvent(new Event('change', { bubbles: true }));
+            if (offset.disabled) throw Error('Quarter-step offset is disabled');
+            offset.value = '50';
+        })()`);
+
         await click('note-phrase-save');
         await until(() => evalJs('!document.querySelector("#note-detection-dialog").open'), 'Instrument Phrase sampler did not save');
         assert.equal(await evalJs('document.querySelector("#save-btn").textContent'), 'Download .swa');
+        await click('tab-editor');
+        await click('song-detect-notes');
+        await evalJs(`(async () => {
+            const source = await fetch('/songwalker-phrase/v1/speech.wav');
+            const files = new DataTransfer();
+            files.items.add(new File([await source.arrayBuffer()], 'speech.wav', { type: 'audio/wav' }));
+            const input = document.querySelector('#note-detection-file');
+            input.files = files.files;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        await until(() => evalJs('!document.querySelector("#note-detection-scan").disabled'), 'Speech sample did not decode');
+        await click('note-detection-scan');
+        await until(async () => /One full-length sample trigger/.test(await status()), 'Speech should use the raw fallback');
+        assert.equal(await evalJs('document.querySelector("#note-detection-results").children.length'), 0);
+        await click('note-detection-close');
+        const settings = await evalJs(`(async () => {
+            const read = async file => {
+                const result = await fetch('/songwalker-phrase/v1/' + file);
+                return (await result.json()).node.config.phrase.config;
+            };
+            const lead = await read('lead.json');
+            const speech = await read('speech-quarter.json');
+            const instrument = await read('instrument-quarter.json');
+            return [lead.autoTune, speech.autoTune, speech.pitchOffsetCents, instrument.autoTune, instrument.pitchOffsetCents];
+        })()`);
+        assert.deepEqual(settings, ['halfStep', 'quarterStep', 50, 'quarterStep', 50]);
         for (const example of [
             { slug: 'phrase-sampler-harmony', source: 'speech.wav', next: 8, harmony: 9 },
             { slug: 'phrase-sampler-instrument', source: 'instrument.wav', next: 3.6, harmony: 4.4 },
@@ -487,6 +557,50 @@ browserSuite: try {
             assert.ok(result.gap < 0.004 && result.pitched > 0.01 && result.harmony > 0.01,
                 example.slug + ' should pause between the source and pitched passages: ' + JSON.stringify(result));
         }
+        const vocalBase = process.env.SONGWALKER_LIVE_URL || 'http://127.0.0.1:' + server.address().port;
+        await send('Page.navigate', { url: vocalBase + '/?example=silver-moon-vocal' });
+        await until(() => evalJs('document.querySelector("[data-example-ready]") !== null'), 'Silver Moon did not open');
+        await evalJs(`
+            const makeUrl = URL.createObjectURL;
+            URL.createObjectURL = function (blob) {
+                if (blob.type === 'audio/wav') window.vocalWav = blob;
+                return makeUrl.call(this, blob);
+            };
+            document.querySelector('#tab-player').click();
+            document.querySelector('.song-file-tools').open = true;
+            document.querySelector('#export-btn').click();
+        `);
+        await until(() => evalJs('window.vocalWav?.size > 10000'), 'Silver Moon did not export');
+        const vocal = await evalJs(`(async () => {
+            const context = new AudioContext({ sampleRate: 22050 });
+            try {
+                const output = await context.decodeAudioData(await window.vocalWav.arrayBuffer());
+                const raw = await context.decodeAudioData(await (await fetch('/songwalker-vocal/v1/take.wav')).arrayBuffer());
+                const channel = output.getChannelData(0);
+                const sections = [0, 5, 10, 15].map(at =>
+                    channel.slice(Math.round((at + 0.1) * output.sampleRate), Math.round((at + 3) * output.sampleRate)));
+                const peak = samples => samples.reduce((value, sample) => Math.max(value, Math.abs(sample)), 0);
+                const difference = (a, b) => peak(a.map((value, index) => value - b[index]));
+                const expected = raw.getChannelData(0).slice(.1 * raw.sampleRate, 3 * raw.sampleRate);
+                const cross = sections[0].reduce((value, sample, index) => value + sample * expected[index], 0);
+                const energy = samples => samples.reduce((value, sample) => value + sample * sample, 0);
+                return { peaks: sections.map(peak), dryMatch: cross / Math.sqrt(energy(sections[0]) * energy(expected)),
+                    naturalChange: difference(sections[0], sections[1]), hardChange: difference(sections[1], sections[2]),
+                    robotChange: difference(sections[2], sections[3]) };
+            } finally { await context.close(); }
+        })()`);
+        assert.ok(vocal.peaks.every(peak => peak > 0.015) && vocal.dryMatch > .92 && vocal.naturalChange > .025 &&
+            vocal.hardChange > .025 && vocal.robotChange > .025, 'Vocal A/B export did not preserve dry audio or distinguish treatments: ' + JSON.stringify(vocal));
+        if (process.env.SONGWALKER_VOCAL_EXPORT) {
+            const encoded = await evalJs(`new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result.split(',')[1]);
+                reader.onerror = reject;
+                reader.readAsDataURL(window.vocalWav);
+            })`);
+            await writeFile(process.env.SONGWALKER_VOCAL_EXPORT, Buffer.from(encoded, 'base64'));
+        }
+        console.log('PASS Silver Moon original, Natural, Hard Tune, and stepped vocal export', JSON.stringify(vocal));
         assert.deepEqual(pageErrors, []);
         console.log('PASS Phrase regressions, both original waveforms, and separate pitched and harmony playback');
         break browserSuite;

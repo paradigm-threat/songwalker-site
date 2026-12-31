@@ -1,3 +1,4 @@
+import { analyzeEmbeddedSample, autoAnalyzeNewSamples } from './note-detection';
 import type { OpenSongArchive, PhraseSettings, SampleLibrary } from 'songwalker-js';
 import { addSampleInstrument, appendKitSample, changeSampleMappings, findKit, importSample, mappingError, noteName,
     projectInstruments, projectSample, phraseSettings, sampleZones, type ImportedSample, type SampleArchiveChange, type SampleMapping } from './archive-samples';
@@ -192,12 +193,16 @@ export function mountArchiveSampleControls(root: HTMLElement, hooks: Hooks) {
     async function build(draft: Draft, mappingOnly = false) {
         const { context, mappings } = draft;
         if (!current(context, draft.kind === 'append')) throw Error('The song changed. Open the sample again.');
-        if (draft.kind === 'new') return addSampleInstrument(context.source, context.archive, context.libraries, draft.sample, mappings[0]);
+        const analysis = draft.kind !== 'edit' && autoAnalyzeNewSamples()
+            ? await analyzeEmbeddedSample(draft.sample.bytes) : undefined;
+        if (!current(context, draft.kind === 'append')) throw Error('The song changed during analysis.');
+        if (draft.kind === 'new') return addSampleInstrument(context.source, context.archive, context.libraries,
+            draft.sample, mappings[0], undefined, analysis?.analysis, analysis?.frames);
         if (!context.archive) throw Error('The archive is no longer open.');
         if (draft.kind === 'append') {
             const target = findKit(context.archive, context.libraries, context.instrument);
             if (!target) throw Error('Choose a sampler with an available note.');
-            return appendKitSample(context.source, context.archive, target, draft.sample, mappings[0]);
+            return appendKitSample(context.source, context.archive, target, draft.sample, mappings[0], analysis);
         }
         const moves = new Map<number, number>();
         draft.zones.forEach((zone, i) => {
