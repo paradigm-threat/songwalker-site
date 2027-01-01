@@ -20,6 +20,7 @@ const choirRequests = [];
 const vowelRequests = [];
 const drumRequests = [];
 const archiveRequests = [];
+const chipRequests = [];
 const archivePath = (slug, bytes) => `/songs/${slug}-${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.swa`;
 
 function sineFixture() {
@@ -40,6 +41,7 @@ const server = createServer(async (req, res) => {
     try {
         const url = new URL(req.url, 'http://127.0.0.1');
         const name = url.pathname;
+        if (/(?:ct_vgm|songwalker_chip[^/]*?)\.wasm$/.test(name)) chipRequests.push(name);
         if (name === '/test-tone.wav') {
             const wav = sineFixture();
             const [start, end] = (req.headers.range ?? '').replace(/^bytes=/, '').split('-');
@@ -1410,6 +1412,7 @@ browserSuite: try {
             'TV Back did not return from Editor to Player and release the launcher Back action');
         assert.equal(await focused(), 'workspace-menu-toggle');
         assert.deepEqual(pageErrors, []);
+        assert.deepEqual(chipRequests, [], 'Ordinary playback must not request either chip decoder');
         console.log('Chrome verified the complete example queue, Player and Studio tabs, viewport fill, draft save guards, and wide and narrow webOS remote focus and Back.');
         break browserSuite;
     }
@@ -2902,7 +2905,28 @@ browserSuite: try {
             'The dock did not measure mixed SPC output');
         assert.equal(await evalJs('Boolean(document.querySelector("#panel-visualizer"))'), false);
         assert.deepEqual(pageErrors, []);
-        console.log('Chrome verified SPC playback on the bottom Visualizer.');
+        assert.deepEqual(chipRequests, ['/assets/' + decoder]);
+        await evalJs(`document.querySelector('#stop-btn').click();
+            const music = document.querySelector('ct-music');
+            music.playTracks([{ id: 'fixture-spc-subsong', title: 'SPC fixture', url: ${JSON.stringify(fixture)} }]);`);
+        await until(() => evalJs(`ClevertreeMediaController.getState().seekable &&
+            ClevertreeMediaController.getState().url === ${JSON.stringify(fixture)}`), 'The Player did not open its own chip timeline');
+        await click('song-player-edit');
+        await until(() => evalJs('document.querySelector("#songwalker-media-code").value.includes(\'"kind": "chip"\')'),
+            'Studio did not generate a chip media wrapper');
+        await evalJs(`ClevertreeMediaController.pause();
+            const code = document.querySelector('#songwalker-media-code');
+            const project = JSON.parse(code.value.slice('song.media = '.length, -1));
+            project.ranges[0][0] = 1200;
+            code.value = 'song.media = ' + JSON.stringify(project) + ';';
+            code.dispatchEvent(new Event('input'));
+            document.querySelector('#songwalker-media-studio [data-studio="save"]').click();`);
+        await until(() => evalJs('localStorage.getItem("songwalker.local-media.v1:fixture-spc-subsong")?.includes("1200")'),
+            'Studio did not save the chip trim');
+        await evalJs('ClevertreeMediaController.resume()');
+        await until(() => evalJs('ClevertreeMediaController.getPositionMs() >= 1200'), 'Playback did not honor the chip trim');
+        assert.deepEqual(chipRequests, ['/assets/' + decoder, '/shared-music/wasm/ct_vgm.wasm']);
+        console.log('Chrome verified SPC playback, separate on-demand decoders, and a saved trim on the active chip track.');
         break browserSuite;
     }
     if (process.env.SONGWALKER_INSTRUMENTS_ONLY === '1') {
