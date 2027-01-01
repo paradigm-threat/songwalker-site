@@ -52,6 +52,13 @@ const root = globalThis as typeof globalThis & {
 };
 
 const prefix = 'songwalker:';
+// The pinned ct-music component stores a record even when a listener clears their queue.
+const queueStorageKey = 'clevertree.music.queue.v1';
+
+function hasSavedQueue() {
+    try { return localStorage.getItem(queueStorageKey) !== null; }
+    catch { return false; }
+}
 export function projectTrack(kind: string, id: string, title: string): ProjectTrack {
     const url = prefix + kind + '/' + encodeURIComponent(id);
     return {
@@ -85,6 +92,7 @@ export async function mountSharedPlayer(host: HTMLElement, engine: ProjectEngine
     hasUnsavedProject: MusicPlayer['hasUnsavedProject'];
     change(state: MediaState): void;
     themeChanged?(theme: HTMLElement): void;
+    initialQueue?: ProjectTrack[];
 }) {
     loading ??= loadAssets();
     await loading;
@@ -205,6 +213,9 @@ export async function mountSharedPlayer(host: HTMLElement, engine: ProjectEngine
         });
     }
     await player.musicReady;
+    if (options.initialQueue?.length && !player.currentTrack() && !hasSavedQueue()) {
+        player.addTracks(options.initialQueue);
+    }
     return {
         player,
         controls: controller,

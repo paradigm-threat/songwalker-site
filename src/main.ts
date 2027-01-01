@@ -2867,6 +2867,7 @@ async function main() {
             ? true : confirmSongChange('another track'),
         hasUnsavedProject: () => lastSavedVersion !== editVersion(),
         themeChanged: applySongSourceTheme,
+        initialQueue: document.body.dataset.siteBrand === 'snesology' ? listQueueSongs(songSelect, 'example') : undefined,
         change(state) {
             const media = Boolean(state.active && state.url && !state.url.startsWith('songwalker:'));
             mediaPanel.hidden = !media;
