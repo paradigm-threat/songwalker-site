@@ -9,6 +9,7 @@
         content="%SITE_DESCRIPTION%">
     <meta name="theme-color" content="#17151e">
     <link rel="stylesheet" href="./src/workspace.css">
+    <link rel="stylesheet" href="./src/site-shell.css">
     <meta property="og:title" content="%SITE_TITLE%">
     <meta property="og:description"
         content="%SITE_DESCRIPTION%">
@@ -45,11 +46,7 @@
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
             background: var(--bg);
             color: var(--text);
-            block-size: 100vh;
-            block-size: 100dvh;
-            overflow: hidden;
-            display: flex;
-            flex-direction: column;
+            min-block-size: 100dvh;
         }
 
         header {
@@ -337,10 +334,28 @@
     </style>
 </head>
 
-<body data-site-workspace="%SITE_WORKSPACE_MODE%">
+<body data-site-workspace="%SITE_WORKSPACE_MODE%" data-site-brand="%SITE_BRAND%" data-chat-channel="%SITE_CHAT_CHANNEL%">
     <a class="skip-editor" href="#song-editor">Skip to workspace</a>
+    <header class="publication-nav site-chrome">
+        <a class="publication-logo" href="/" aria-label="%SITE_NAME% home">
+            <img src="%SITE_LOGO%" alt="" height="28">
+        </a>
+        <nav aria-label="Site navigation">
+            <a href="#studio">Composer</a>
+            <a href="#about">About</a>
+            <!-- site-learn-link -->
+            <a href="/keyboard.html">Keyboard</a>
+            <!-- site-downloads-link -->
+        </nav>
+    </header>
+    <main id="site-content" class="publication">
+        <section class="publication-intro" id="site-intro" aria-labelledby="publication-title">
+            <h1 id="publication-title" tabindex="-1">%SITE_NAME%</h1>
+            <p>%SITE_INTRO%</p>
+        </section>
+        <section id="studio" class="studio-shell" aria-label="%SITE_NAME% workspace">
     <header class="site-header">
-        <h1 aria-label="%SITE_NAME%"><a href="/">%SITE_NAME%</a></h1>
+        <span class="workspace-brand" aria-hidden="true">%SITE_NAME%</span>
         <nav class="workspace-navigation" aria-label="Workspace navigation">
             <div class="workspace-tabs" role="tablist" aria-label="Workspace">
                 <button type="button" role="tab" id="tab-editor" aria-controls="panel-editor" aria-selected="true">%SITE_WORKSPACE%</button>
@@ -348,6 +363,7 @@
                 <button type="button" role="tab" id="tab-quality" aria-controls="panel-quality" aria-selected="false" tabindex="-1">Audio QA<span id="qa-tab-count" hidden></span></button>
                 <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
                 <button type="button" role="tab" id="tab-commands" aria-controls="panel-commands" aria-selected="false" tabindex="-1">Commands</button>
+                <button type="button" role="tab" id="tab-chat" aria-controls="panel-chat" aria-selected="false" tabindex="-1">Chat</button>
                 <button type="button" role="tab" id="tab-help" aria-controls="panel-help" aria-selected="false" tabindex="-1">Help</button>
             </div>
             <button id="tab-player" type="button" aria-controls="panel-player" aria-expanded="false" hidden>Queue and Library</button>
@@ -357,7 +373,7 @@
         </nav>
     </header>
 
-    <main id="song-editor" data-default-workspace="editor" data-workspace-mode="%SITE_WORKSPACE_MODE%">
+    <div id="song-editor" tabindex="-1" data-default-workspace="editor" data-workspace-mode="%SITE_WORKSPACE_MODE%">
     <div class="workspace-header">
     <div class="toolbar">
         <div class="transport-actions">
@@ -438,6 +454,16 @@
                 <legend>Player</legend>
                 <div class="settings-fields">
                     <button type="button" id="song-studio-player-settings" aria-haspopup="dialog">Appearance and playback settings</button>
+                </div>
+            </fieldset>
+            <fieldset class="settings-group">
+                <legend>Community</legend>
+                <div class="settings-fields">
+                    <label class="settings-check">
+                        <input id="song-chat-enabled" type="checkbox" checked aria-describedby="song-chat-help">
+                        Show the Chat tab
+                    </label>
+                    <p id="song-chat-help" class="settings-help">Chat connects when its tab is open.</p>
                 </div>
             </fieldset>
             <fieldset class="settings-group">
@@ -946,6 +972,11 @@
             <label>Local WAV <input id="qa-wav" type="file" accept=".wav,audio/wav,audio/x-wav"></label>
         </div>
         <p id="qa-audio-status" role="status"></p>
+        <button id="qa-share-summary" type="button" aria-expanded="false" aria-controls="qa-share-preview" hidden>Prepare chat summary</button>
+        <div id="qa-share-preview" hidden>
+            <label for="qa-share-text">Review this summary before sharing it</label>
+            <textarea id="qa-share-text" rows="5" readonly></textarea>
+        </div>
         <audio id="qa-preview" controls aria-label="Local WAV playback" hidden></audio>
         <ol id="qa-audio-findings" aria-label="Audio findings"></ol>
         <h3>Notation</h3>
@@ -962,6 +993,18 @@
         <input id="song-command-query" type="search">
         <p id="song-command-status" role="status"></p>
         <ul id="song-command-results"></ul>
+    </section>
+    <section class="workspace-panel studio-chat" id="panel-chat" role="tabpanel" aria-labelledby="tab-chat" hidden>
+        <div class="studio-chat-tools">
+            <div>
+                <h2>Community and support</h2>
+                <p>Send <code>!question</code> followed by your question to ask the room assistant. Guidance requested here is public.</p>
+            </div>
+            <button id="song-private-review" type="button">Check this song privately</button>
+        </div>
+        <p id="song-chat-status" role="status"></p>
+        <button id="song-chat-retry" type="button" hidden>Retry chat</button>
+        <div id="song-chat-room" aria-label="Public chat room"></div>
     </section>
     <section class="workspace-panel" id="panel-help" role="tabpanel" aria-labelledby="tab-help" hidden>
         <div class="help-sections">
@@ -1135,14 +1178,18 @@
         </div>
     </div>
 
+    </div>
+        </section>
+
+        <!-- site-article -->
     </main>
 
-    <div class="footer">
+    <footer class="footer site-chrome">
         <!-- site-footer-link --> &middot;
         <a href="https://www.patreon.com/cw/clevertree"
             style="color: #e06b9a; text-decoration: none; font-weight: 600;">♥ Patreon</a> &middot;
         Built with Rust, WebAssembly &amp; Monaco Editor
-    </div>
+    </footer>
 
     <dialog id="note-detection-dialog" aria-labelledby="note-detection-title">
         <div class="note-detection-layout">
@@ -1202,7 +1249,6 @@
     </dialog>
 
     <script type="module" src="./src/main.ts"></script>
-    <!-- site-integrations -->
 
 </body>
 </html>

@@ -48,3 +48,22 @@ and Spotify’s Apache-2.0 Basic Pitch model.
 
 Check the implementation with `npm run test:note-engine`, `npm run test:source`,
 `npm run build`, and `SONGWALKER_NOTE_DETECTION_ONLY=1 npm run test:browser`.
+
+
+## Website and Studio
+
+The website opens around a single Studio and shared Music player. Full window
+adds `?full-window=1` without replacing the workspace. Back to site or Escape
+returns to the article. The URL can still specify the workspace with `mode` or
+choose a demo with `example`.
+
+The Studio Chat tab connects to the site's public room when the tab and
+workspace are visible. The Community setting hides Chat across visits on this
+device. Use `!question` for a public assistant request, or **Check this song
+privately** for a local Audio QA review. Its optional plain-text summary is
+prepared for inspection and can be copied into a message by the visitor.
+
+Set `VITE_SITE_VARIANT=snesology` to build the SNESology version. Keep the
+SNESology site's existing `logos/` assets when publishing that variant.
+Run `SONGWALKER_SITE_SHELL_ONLY=1 npm run test:browser` against each variant
+to check the website navigation, narrow layout, and Chat lifecycle.
