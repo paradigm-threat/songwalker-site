@@ -61,6 +61,7 @@ try {
 const auditionBanks = [
     ['Audition', 'songwalker-audition/v1/index.json'],
     ['Analog808', 'songwalker-808/v1/index.json'],
+    ['Live808', 'songwalker-live-808/v1/index.json'],
     ['Hybrid909', 'songwalker-909/v1/index.json'],
 ].map(([alias, path]) => {
     const bytes = examples.assets.get(path)![1];

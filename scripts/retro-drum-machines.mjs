@@ -1,5 +1,6 @@
 // Original parametric drum models. The build renders deterministic one-shots
 // for the sampler, while the audition presets run as editable oscillators.
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 const tau = 2 * Math.PI;
@@ -100,15 +101,107 @@ export const liveRetroVoices = [
             envelope: { attack: 0.003, decay: 0.18, sustain: 0, release: 0.05 } } },
 ];
 
+// Layer short pitched and filtered oscillators for the analog-style voicing.
+// MIDI splits give each drum an explicit single-key range.
+const liveOscillator = config => ({ type: 'oscillator', config });
+const liveLayer = (...nodes) => ({ type: 'composite', mode: 'layer',
+    children: nodes.flatMap(node => node.mode === 'layer' ? node.children : [node]) });
+const silence = liveOscillator({ waveform: 'sine', mixer: 0 });
+const contour = (decay, release = 0.035) => ({ attack: 0.001, decay, sustain: 0, release });
+const sweep = (decay, depth) => ({ ...contour(decay), depth });
+
+function liveBody(mixer, detune, tail, drop) {
+    return liveOscillator({ waveform: 'sine', mixer, detune, envelope: contour(tail, 0.06),
+        pitch_envelope: sweep(0.049, drop) });
+}
+
+function liveMetal(highpass, length, level) {
+    // Several detuned groups of sparse high partials create non-harmonic beating.
+    const partials = [0, 0, 0, 0, 0.48, 0, 0.72, 0, 0.25, 0.58, 0, 0.39, 0, 0.66, 0, 0.31];
+    return liveLayer(...[-540, 0, 585, 1090].map((detune, i) => liveOscillator({
+        waveform: 'additive', mixer: level / (i + 2), detune, partials, brightness: 0.86,
+        highpass, lowpass: 9000, envelope: contour(length, length * 0.20),
+        pitch_envelope: sweep(0.013 + i * 0.004, 540 + i * 91),
+    })));
+}
+
+function liveTom(decay, drop) {
+    return liveLayer(liveBody(0.34, 1160, decay, drop), liveBody(0.065, 740, decay * 0.48, drop + 380));
+}
+
+const realtimeDrums = {
+    35: liveBody(0.64, -410, 0.15, 2420),
+    36: liveBody(0.70, -500, 0.43, 2230),
+    37: liveMetal(660, 0.039, 0.51),
+    38: liveLayer(liveBody(0.17, 840, 0.052, 260), liveMetal(590, 0.13, 0.68)),
+    39: liveLayer(liveMetal(560, 0.10, 0.58), liveOscillator({ waveform: 'square',
+        detune: 1120, highpass: 740, lowpass: 4200, mixer: 0.16,
+        envelope: { attack: 0.011, decay: 0.036, sustain: 0, release: 0.017 } })),
+    42: liveMetal(1080, 0.045, 0.37),
+    45: liveTom(0.17, 1160),
+    46: liveMetal(1250, 0.37, 0.35),
+    47: liveTom(0.132, 1330),
+    49: liveMetal(990, 0.62, 0.38),
+    50: liveTom(0.101, 1480),
+    56: liveLayer(
+        liveOscillator({ waveform: 'square', detune: -323, mixer: 0.10, highpass: 200,
+            lowpass: 2200, envelope: contour(0.17) }),
+        liveOscillator({ waveform: 'square', detune: 358, mixer: 0.095, highpass: 400,
+            lowpass: 2700, envelope: contour(0.133) })),
+};
+
+function liveSplit(ranges) {
+    if (ranges.length === 1) return ranges[0].node;
+    // Keep racks within the SDK's eight-child cap without widening a MIDI range.
+    const size = Math.ceil(ranges.length / 8);
+    const groups = [];
+    for (let start = 0; start < ranges.length; start += size) {
+        const group = ranges.slice(start, start + size);
+        groups.push({ start: group[0].start, node: liveSplit(group) });
+    }
+    return { type: 'composite', mode: 'split', splitPoints: groups.slice(1).map(group => group.start),
+        children: groups.map(group => group.node) };
+}
+
+export function live808Kit() {
+    const directory = 'songwalker-live-808/v1';
+    const roles = drum808.map(([alias, id, note, label]) => ({ alias, id, note, label }));
+    const notes = Object.keys(realtimeDrums).map(Number);
+    const boundaries = new Set([0, ...notes.flatMap(note => [note, note + 1])]);
+    const node = liveSplit([...boundaries].sort((a, b) => a - b)
+        .map(start => ({ start, node: realtimeDrums[start] ?? silence })));
+    const name = 'Analog 808 Live';
+    const tags = ['drums', 'retro', '808', 'live synthesis'];
+    const preset = Buffer.from(JSON.stringify({ format: 'songwalker-preset', version: 1, name,
+        category: 'composite', tags, kitVoices: roles, node,
+        metadata: { license: 'CC0-1.0', source: 'Original SongWalker live oscillator percussion' } }));
+    const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+    const index = Buffer.from(JSON.stringify({ format: 'songwalker-index', version: 1, name,
+        entries: [{ type: 'preset', name, path: 'kit.json', category: 'composite', tags, previewNote: 36 }],
+        integrity: { 'kit.json': sha(preset) } }));
+    return { assets: new Map([
+        [directory + '/index.json', ['application/json', index]],
+        [directory + '/kit.json', ['application/json', preset]],
+    ]), digest: sha(index) };
+}
+
 export function retroDemoSources(indexDigests) {
-    return [
-        ['neon-transit', indexDigests.analog808],
-        ['warehouse-relay', indexDigests.hybrid909],
-        ['kick-circuit-comparison', indexDigests.analog808],
-    ].map(([slug, indexDigest]) => {
-        const source = readFileSync(new URL(`../src/examples/${slug}.sw`, import.meta.url), 'utf8');
+    const demo = (slug, sourceSlug, indexDigest) => {
+        const source = readFileSync(new URL(`../src/examples/${sourceSlug}.sw`, import.meta.url), 'utf8');
         const pinned = source.replace('@RETRO_MACHINE_SHA256@', indexDigest)
             .replace('@AUDITION_INDEX_SHA256@', indexDigests.audition);
         return [`songs/${slug}.sw`, ['text/plain; charset=utf-8', Buffer.from(pinned)]];
-    });
+    };
+    const live = demo('neon-transit-live', 'neon-transit', indexDigests.live808);
+    live[1][1] = Buffer.from(live[1][1].toString()
+        .replace('./songwalker-808/v1/index.json', './songwalker-live-808/v1/index.json')
+        .replace('Machine/Analog 808', 'Machine/Analog 808 Live')
+        .replace('808-style percussion', 'per-hit 808-style synthesis')
+        .replace(/^song\.masterGainDb = [^;]+;/m, 'song.masterGainDb = 4.05;'));
+    return [
+        demo('neon-transit', 'neon-transit', indexDigests.analog808),
+        demo('warehouse-relay', 'warehouse-relay', indexDigests.hybrid909),
+        demo('kick-circuit-comparison', 'kick-circuit-comparison', indexDigests.analog808),
+        live,
+    ];
 }

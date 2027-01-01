@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { bundledExamples } from '../scripts/example-list.mjs';
-import { homepageExamples } from '../scripts/homepage-choir.mjs';
+import { homepageExamples, homepageExamplesPlugin } from '../scripts/homepage-choir.mjs';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const { assets } = homepageExamples();
@@ -55,6 +57,7 @@ test('each retro kit exposes twelve distinct, pinned, unclipped PCM voices', () 
 test('retro demos are catalogued and use pinned, local libraries', () => {
     for (const [slug, libraries] of [
         ['neon-transit', ['songwalker-808/v1']],
+        ['neon-transit-live', ['songwalker-live-808/v1']],
         ['warehouse-relay', ['songwalker-909/v1']],
         ['kick-circuit-comparison', ['songwalker-808/v1', 'songwalker-audition/v1']],
     ]) {
@@ -75,5 +78,59 @@ test('retro demos are catalogued and use pinned, local libraries', () => {
         const path = root + entry.path;
         assert.equal(digest(get(path)), audition.integrity[entry.path]);
         assert.equal(json(path).node.type, 'oscillator');
+    }
+});
+
+
+test('the live 808 contains twelve mapped voices and only oscillator graphs', () => {
+    const path = 'songwalker-live-808/v1/';
+    const index = json(path + 'index.json');
+    const preset = json(path + 'kit.json');
+    assert.deepEqual(index.integrity, {'kit.json': digest(get(path + 'kit.json'))});
+    assert.deepEqual(preset.kitVoices.map(voice => voice.note), json('songwalker-808/v1/kit.json').kitVoices.map(voice => voice.note));
+    function check(node) {
+        if (node.type === 'oscillator') return;
+        assert.equal(node.type, 'composite');
+        assert.ok(node.children.length <= 8);
+        for (const child of node.children) check(child);
+    }
+    check(preset.node);
+});
+
+test('the offline live kit renders every mapped key without decoding samples', {
+    skip: !process.env.SONGWALKER_JS_DIST && 'A built SongWalker SDK is needed for the WASM render',
+}, async () => {
+    const directory = resolve(process.env.SONGWALKER_JS_DIST);
+    const sdk = await import(pathToFileURL(resolve(directory, 'index.js')));
+    const artifacts = homepageExamples();
+    await homepageExamplesPlugin(artifacts, directory, false, ['neon-transit-live']);
+    const archive = sdk.openSongArchive(artifacts.assets.get('songs/neon-transit-live.swa')[1]);
+    try {
+        const header = archive.playbackSource().split('\n')
+            .filter(line => line.includes('library(') || line.includes('loadPreset(')).join('\n');
+        const loader = new sdk.PresetLoader('https://songwalker.test');
+        loader.setAudioContext({ async decodeAudioData() { assert.fail('Live playback tried to decode an audio asset'); } });
+        const preparation = new sdk.SongPresetPreparation(loader);
+        for (const note of ['B1', 'C2', 'C#2', 'D2', 'D#2', 'F#2', 'A2', 'A#2', 'B2', 'C#3', 'D3', 'G#3', 'E2']) {
+            const score = header + `\nhit(); track hit() { track.instrument = kit; ${note}*100@.6 1 }`;
+            const document = new sdk.SongDocument(score);
+            try {
+                const { json, substitutions } = await preparation.preparePackage(document.package_bytes(), {
+                    ...archive.assetOptions(), fallback: 'require-sample',
+                });
+                assert.deepEqual(substitutions, []);
+                const wav = Buffer.from(sdk.render_song_wav_with_presets(score, 44_100, json));
+                let peak = 0;
+                for (let frame = 44; frame + 1 < wav.length; frame += 2) {
+                    peak = Math.max(peak, Math.abs(wav.readInt16LE(frame)));
+                }
+                if (note === 'E2') assert.ok(peak <= 1, 'Unmapped MIDI 40 played at peak ' + peak);
+                else assert.ok(peak >= 85, note + ' played too quietly at peak ' + peak);
+            } finally {
+                document.free();
+            }
+        }
+    } finally {
+        archive.free();
     }
 });

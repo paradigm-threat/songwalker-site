@@ -1628,7 +1628,7 @@ browserSuite: try {
         assert.equal(await evalJs('document.activeElement.type'), 'search');
         await until(() => evalJs("document.querySelector('[data-preset-status]').textContent.includes('results')"),
             'Preset list did not settle');
-        for (const name of ['Analog 808', 'Hybrid 909', '808 Live Sub Kick']) {
+        for (const name of ['Analog 808', 'Analog 808 Live', 'Hybrid 909', '808 Live Sub Kick']) {
             await evalJs(`(() => {
                 const input = document.querySelector('#song-rack-browser input[type=search]');
                 input.value = ${JSON.stringify(name)}; input.dispatchEvent(new Event('input'));

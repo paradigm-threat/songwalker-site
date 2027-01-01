@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { externalAudio } from './release-sample-catalog.mjs';
-import { drum808, drum909, liveRetroVoices, retroDemoSources } from './retro-drum-machines.mjs';
+import { drum808, drum909, live808Kit, liveRetroVoices, retroDemoSources } from './retro-drum-machines.mjs';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const json = value => Buffer.from(JSON.stringify(value));
@@ -467,8 +467,9 @@ export function homepageExamples() {
     const analog808 = proceduralDrums('songwalker-808/v1', 'Analog 808', 'SongWalker 808', drum808, 44_100, retroMetadata);
     const hybrid909 = proceduralDrums('songwalker-909/v1', 'Hybrid 909', 'SongWalker 909', drum909, 44_100, retroMetadata);
     const audition = auditionBank();
+    const live808 = live808Kit();
     const retroDemos = retroDemoSources({
-        analog808: analog808.digest, hybrid909: hybrid909.digest,
+        analog808: analog808.digest, hybrid909: hybrid909.digest, live808: live808.digest,
         audition: digest(audition.get('songwalker-audition/v1/index.json')[1]),
     });
     const chiptune = readFileSync(new URL('../src/examples/chiptune-march.sw', import.meta.url), 'utf8')
@@ -479,7 +480,7 @@ export function homepageExamples() {
         .replace('@DRUM_INDEX_SHA256@', drums.digest);
     const assets = new Map([
         ...choir.assets, ...phraseExampleAssets(), ...vowelChoirAssets(), ...audition, ...drums.assets, ...rhythm.assets, ...electro.assets, ...retro.assets,
-        ...analog808.assets, ...hybrid909.assets, ...retroDemos,
+        ...analog808.assets, ...hybrid909.assets, ...live808.assets, ...retroDemos,
         ['songs/first-groove.sw', ['text/plain; charset=utf-8', Buffer.from(source)]],
         ['songs/synth-waves.sw', ['text/plain; charset=utf-8', Buffer.from(synthWaves)]],
         ['songs/chiptune-march.sw', ['text/plain; charset=utf-8', Buffer.from(chiptune)]],
