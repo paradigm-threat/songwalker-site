@@ -287,6 +287,8 @@ browserSuite: try {
         assert.equal(await evalJs('document.body.dataset.chatChannel'), room);
         assert.equal(await evalJs('document.querySelector("#song-chat-room textarea") !== null'), true);
         assert.equal(await evalJs('document.querySelector("#song-chat-room .ct-room-host").scrollWidth <= innerWidth'), true);
+        assert.equal(await evalJs(`[...document.querySelectorAll('#song-chat-room [data-role="chrome-fullscreen"]')]
+            .every(button => !button.getClientRects().length)`), true, 'Studio must own the full-window action');
         await click('tab-editor');
         assert.equal(await evalJs('document.querySelector("#song-chat-room").childElementCount'), 0, 'The room must unmount');
         await click('full-window-btn');

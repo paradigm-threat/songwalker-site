@@ -138,5 +138,11 @@ html.songwalker-expanded .studio-shell {
     block-size: clamp(21rem, 54dvh, 37rem);
     min-block-size: 0;
 }
+/* The Studio header owns window layout for the embedded room. */
+#song-chat-room [data-role="dock-tools"],
+#song-chat-room [data-overflow-key="dock"],
+#song-chat-room [data-overflow-dock],
+#song-chat-room [data-role="si-fullscreen"] { display: none !important; }
+
 #qa-share-preview { margin-block: .6rem; }
 #qa-share-preview textarea { display: block; inline-size: min(100%, 48rem); }
