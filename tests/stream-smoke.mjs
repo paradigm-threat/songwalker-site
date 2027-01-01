@@ -148,6 +148,12 @@ browserSuite: try {
         source: `window.audioChunks = [];
           window.workspaceNavigation = Math.random();
           try {
+              // Existing editing fixtures start inside Studio. The shell and workspace fixtures
+              // exercise the real Player default and restore their own session state.
+              if (!['?shell-test', '?workspace-persistence'].includes(location.search) &&
+                  !sessionStorage.getItem(${storageKey} + '_workspace_tab_session')) {
+                  sessionStorage.setItem(${storageKey} + '_workspace_tab_session', JSON.stringify({ mode: 'studio' }));
+              }
               if (location.search !== '?midi-connection') localStorage.removeItem(${storageKey} + '_midi_input');
               if (location.search !== '?workspace-persistence' && !new URLSearchParams(location.search).has('full-window-test')) {
                   localStorage.removeItem(${storageKey} + '_workspace_tab');
@@ -195,6 +201,45 @@ browserSuite: try {
           };`,
     });
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+    if (process.env.SONGWALKER_SHELL_ONLY === '1') {
+        await send('Page.enable');
+        const base = 'http://127.0.0.1:' + server.address().port + '/';
+        await send('Page.navigate', { url: base + '?shell-test' });
+        await until(() => evalJs('window.musicPlayAttached'), 'SongWalker did not initialize');
+        assert.equal(await evalJs('document.querySelector("#tab-player").ariaSelected'), 'true');
+        assert.equal(await evalJs('document.querySelector("#panel-studio").hidden'), true);
+        assert.equal(await evalJs('document.querySelector("#preset-btn").hidden'), true);
+        await evalJs('document.querySelector("#song-player-studio").click()');
+        assert.equal(await evalJs('document.activeElement.id'), 'tab-studio');
+        assert.equal(await evalJs('document.querySelector("#panel-studio").hidden'), false);
+        await evalJs('document.querySelector("#tab-settings").click()');
+        const loaded = new Promise(resolve => {
+            const original = socket.onmessage;
+            socket.onmessage = event => {
+                original(event);
+                if (JSON.parse(event.data).method === 'Page.loadEventFired') resolve();
+            };
+        });
+        await send('Page.reload');
+        await loaded;
+        await until(() => evalJs('window.musicPlayAttached'), 'SongWalker did not restore after reload');
+        assert.equal(await evalJs('document.querySelector("#tab-studio").ariaSelected'), 'true');
+        assert.equal(await evalJs('document.querySelector("#tab-settings").ariaSelected'), 'true');
+        await evalJs('document.querySelector("#tab-library").click()');
+        assert.equal(await evalJs('document.querySelector("#preset-btn").hidden'), false);
+        await evalJs('document.querySelector("#tab-player").click(); document.querySelector("#tab-library").click()');
+        assert.equal(await evalJs('document.querySelector("#preset-btn").hidden'), true);
+        await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
+        await evalJs('document.querySelector("#tab-studio").focus()');
+        for (const type of ['rawKeyDown', 'keyUp']) {
+            await send('Input.dispatchKeyEvent', { type, key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
+        }
+        assert.equal(await evalJs('document.activeElement.id'), 'tab-library');
+        assert.equal(await evalJs(`[...document.querySelectorAll('.workspace-navigation button')].every(button =>
+            button.getBoundingClientRect().right <= innerWidth)`), true);
+        console.log('Chrome verified Player-first launch, Studio tab restore, preset exposure, and narrow keyboard navigation.');
+        break browserSuite;
+    }
     if (process.env.SONGWALKER_VOICE_ONLY === '1') {
         await send('Network.enable');
         const address = 'http://127.0.0.1:' + server.address().port + '/?example=voice-greeting';
@@ -322,7 +367,7 @@ browserSuite: try {
         await until(() => evalJs('window.musicPlayAttached'), 'Audio QA fixture did not initialize');
         await until(() => evalJs('document.querySelector("#qa-score-status").textContent.includes("pitched note events")'),
             'Background notation report did not finish from the editor');
-        await evalJs('document.querySelector("#tab-library").focus()');
+        await evalJs('document.querySelector("#tab-studio").click(); document.querySelector("#tab-editor").focus()');
         for (const type of ['rawKeyDown', 'keyUp']) {
             await send('Input.dispatchKeyEvent', { type, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
         }
@@ -391,7 +436,7 @@ browserSuite: try {
         }
         const pref = 'localStorage.getItem(' + storageKey + ' + "_listening_limiter")';
         assert.equal(await evalJs(pref), 'off');
-        await evalJs('document.querySelector("#tab-editor").click(); document.querySelector("#song-view").value = "instruments";'
+        await evalJs('document.querySelector("#tab-studio").click(); document.querySelector("#tab-editor").click(); document.querySelector("#song-view").value = "instruments";'
             + 'document.querySelector("#song-view").dispatchEvent(new Event("change"));');
         await evalJs('document.querySelector("#sound-tab-effects").click(); document.querySelector("#song-master-analyze").focus();');
         for (const type of ['rawKeyDown', 'keyUp']) {
@@ -597,7 +642,7 @@ browserSuite: try {
         };
         const check = async (tab, view) => {
             const state = await evalJs(`(() => {
-                const tabs = [...document.querySelectorAll('#song-editor > .workspace-navigation > [role="tablist"] [role="tab"]')];
+                const tabs = [...document.querySelectorAll('#panel-studio > [role="tablist"] [role="tab"]')];
                 return {
                     selected: tabs.filter(item => item.getAttribute('aria-selected') === 'true').map(item => item.id),
                     tabStops: tabs.filter(item => item.tabIndex === 0).map(item => item.id),
@@ -612,6 +657,7 @@ browserSuite: try {
                 view, editorToolsHidden: tab !== 'editor'
             });
         };
+        await evalJs('document.querySelector("#tab-studio").click()');
         await check('editor', 'piano');
         await evalJs(`const view = document.querySelector('#song-view');
             view.value = 'tracker'; view.dispatchEvent(new Event('change'));
@@ -630,17 +676,19 @@ browserSuite: try {
         await key('Home', 'Home', 36);
         await check('editor', 'tracker');
         assert.equal(await evalJs(`document.querySelector('#tracker-grid').closest('[hidden]') === null`), true);
-        await key('ArrowRight', 'ArrowRight', 39);
+        await evalJs('document.querySelector("#tab-library").click()');
         await reload();
-        await check('library', 'tracker');
+        assert.equal(await evalJs('document.querySelector("#tab-library").ariaSelected'), 'true');
+        await evalJs('document.querySelector("#tab-studio").click()');
+        await check('editor', 'tracker');
         await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
         assert.equal(await evalJs(`(() => {
             const top = [...document.querySelectorAll('#song-editor > .workspace-navigation button')];
             const heights = new Set(top.map(button => button.getBoundingClientRect().height));
-            return top.length === 5 && heights.size === 1 &&
+            return top.length === 4 && heights.size === 1 &&
                 top.every(button => button.getBoundingClientRect().right <= innerWidth);
-        })()`), true, 'All five controls must have the same height and fit at a narrow width');
-        await evalJs(`localStorage.setItem(${storageKey} + '_workspace_tab', 'removed-tab');
+        })()`), true, 'All four controls must have the same height and fit at a narrow width');
+        await evalJs(`sessionStorage.setItem(${storageKey} + '_workspace_tab_session', '{"mode":"studio","studioTab":"removed-tab"}');
             localStorage.setItem(${storageKey} + '_workspace_view', 'removed-view');`);
         await reload();
         await check('editor', 'piano');

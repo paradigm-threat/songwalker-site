@@ -371,14 +371,12 @@
         </details>
     </header>
 
-    <main id="song-editor">
+    <main id="song-editor" data-workspace-mode="player">
     <div class="workspace-navigation">
-        <div class="workspace-tabs" role="tablist" aria-label="Workspace">
-            <button type="button" role="tab" id="tab-editor" aria-controls="panel-editor" aria-selected="true">Editor</button>
-            <button type="button" role="tab" id="tab-library" aria-controls="panel-library" aria-selected="false" tabindex="-1">Songs</button>
-            <button type="button" role="tab" id="tab-quality" aria-controls="panel-quality" aria-selected="false" tabindex="-1">Audio QA<span id="qa-tab-count" hidden></span></button>
-            <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
-            <button type="button" role="tab" id="tab-commands" aria-controls="panel-commands" aria-selected="false" tabindex="-1">Commands</button>
+        <div class="workspace-tabs" role="tablist" aria-label="SongWalker">
+            <button type="button" role="tab" id="tab-player" aria-controls="panel-player" aria-selected="true">Player</button>
+            <button type="button" role="tab" id="tab-library" aria-controls="panel-library" aria-selected="false" tabindex="-1">Library</button>
+            <button type="button" role="tab" id="tab-studio" aria-controls="panel-studio" aria-selected="false" tabindex="-1">Studio</button>
         </div>
         <button id="full-window-btn" type="button" aria-controls="song-editor">Full window</button>
     </div>
@@ -439,6 +437,12 @@
     </div>
     <section id="song-visualizer-strip" class="song-visualizer compact" aria-label="Visualizer strip" hidden></section>
     <div id="song-preset-host"></div>
+    <section class="workspace-panel songwalker-player-panel" id="panel-player" role="tabpanel" aria-labelledby="tab-player">
+        <h2>Now playing</h2>
+        <p id="song-player-title">Current song</p>
+        <button id="song-player-library" type="button">Browse Library</button>
+        <button id="song-player-studio" type="button">Open Studio</button>
+    </section>
     <section class="workspace-panel" id="panel-library" role="tabpanel" aria-labelledby="tab-library" hidden>
         <div class="roll-tools song-file-actions">
             <button id="new-btn" type="button">New song</button>
@@ -470,10 +474,17 @@
             <div class="roll-tools">
                 <button id="export-btn" type="button">Export WAV</button>
                 <button id="export-midi-btn" type="button">Export MIDI</button>
-                <button id="preset-btn" type="button">Presets</button>
+                <button id="preset-btn" type="button" hidden>Presets</button>
             </div>
         </details>
     </section>
+    <section id="panel-studio" role="tabpanel" aria-labelledby="tab-studio" hidden>
+        <div class="workspace-tabs" role="tablist" aria-label="Studio editor">
+            <button type="button" role="tab" id="tab-editor" aria-controls="panel-editor" aria-selected="true">Editor</button>
+            <button type="button" role="tab" id="tab-quality" aria-controls="panel-quality" aria-selected="false" tabindex="-1">Audio QA<span id="qa-tab-count" hidden></span></button>
+            <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
+            <button type="button" role="tab" id="tab-commands" aria-controls="panel-commands" aria-selected="false" tabindex="-1">Commands</button>
+        </div>
     <section class="workspace-panel" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
         <div class="roll-tools">
             <label>
@@ -904,6 +915,7 @@
         <input id="song-command-query" type="search">
         <p id="song-command-status" role="status"></p>
         <ul id="song-command-results"></ul>
+    </section>
     </section>
     </div>
     <p id="midi-file-status" class="midi-file-status" role="status"></p>
