@@ -1728,7 +1728,7 @@ browserSuite: try {
                 name: row.querySelector('[aria-current="true"]')?.textContent,
                 visible: !row.querySelector('.instrument-rack-audition').hidden,
                 label: row.querySelector('.instrument-rack-audition').textContent,
-                border: getComputedStyle(row).borderColor,
+                highlighted: getComputedStyle(row).borderColor !== getComputedStyle(row.parentElement.querySelector(':scope > :not([data-audition])')).borderColor,
             }))`);
         const rackPoint = (name, part) => evalJs(`(() => {
             const button = [...document.querySelectorAll('.instrument-rack-name')].find(button => button.textContent === ${JSON.stringify(name)});
@@ -1747,7 +1747,7 @@ browserSuite: try {
         await clickRackPart('lead', 'background');
         assert.equal((await currentAudition())[0]?.name, 'lead', 'Blank space in the rack row selects it');
         await clickRackPart('pad', 'kind');
-        const highlight = [{ name: 'pad', visible: true, label: 'Audition', border: 'rgb(207, 182, 255)' }];
+        const highlight = [{ name: 'pad', visible: true, label: 'Audition', highlighted: true }];
         assert.deepEqual(await currentAudition(), highlight, 'Clicking the instrument description selects its row');
         await clickRackPart('pad', 'background');
         assert.equal(await evalJs(`document.querySelector('.instrument-rack-name[aria-current]').getAttribute('aria-expanded')`), 'true',
@@ -1908,12 +1908,13 @@ browserSuite: try {
         const settings = 'document.querySelector("#tab-settings").click()';
         const switchTo = id => evalJs(`${picker}.value = ${JSON.stringify(id)}; ${picker}.dispatchEvent(new Event('change'))`);
         await until(() => evalJs('window.musicPlayAttached && ' + picker + '.options.length === 4'), 'Outputs did not load');
+        await evalJs('document.querySelector("#tab-editor").click()');
         assert.ok(await evalJs(`(() => {
             const output = ${picker};
             const record = document.querySelector('#song-record');
             const recordRect = record.getBoundingClientRect();
             const outputRect = output.getBoundingClientRect();
-            return output.labels[0].previousElementSibling === record &&
+            return output.closest('#workspace-transport-options')?.previousElementSibling === record &&
                 output.closest('.transport-actions') !== null &&
                 outputRect.left > recordRect.right && outputRect.top < recordRect.bottom &&
                 document.querySelector('#panel-settings #song-audio-output') === null;
@@ -1973,18 +1974,20 @@ browserSuite: try {
         await switchTo('speakers');
         await until(() => evalJs(`${preference} === 'speakers'`), 'Could not route to the newly exposed output');
         await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 760, deviceScaleFactor: 1, mobile: true });
+        await until(() => evalJs('document.querySelector("#workspace-menu-toggle").getClientRects().length'), 'The mobile menu did not open up as a navigation option');
+        await evalJs('document.querySelector("#workspace-menu-toggle").click()');
         await evalJs(`const output = ${picker};
             output.add(new Option('Long external audio device name '.repeat(8), 'long-device'));
             output.value = 'long-device';
             output.focus();`);
         assert.ok(await evalJs(`(() => {
             const output = ${picker};
-            const record = document.querySelector('#song-record').getBoundingClientRect();
             const bounds = output.getBoundingClientRect();
-            return document.activeElement === output && bounds.left > record.right &&
-                bounds.top < record.bottom && bounds.right <= innerWidth &&
+            const menu = document.querySelector('#workspace-menu-items');
+            return document.activeElement === output && menu.contains(output) &&
+                bounds.width > 0 && bounds.left >= 0 && bounds.right <= innerWidth &&
                 document.documentElement.scrollWidth <= innerWidth + 1;
-        })()`), 'A long output name must fit beside Record on phones');
+        })()`), 'A long output name must fit in the mobile controls menu');
         assert.deepEqual(pageErrors, []);
         console.log('Chrome verified inline Help, device selection, shared playback and audition routing, restoration, device loss, and unsupported browsers.');
         break browserSuite;
