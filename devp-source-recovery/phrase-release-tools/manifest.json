@@ -1,0 +1,13 @@
+{
+  "original_base": "024cebdd0968b4a28efafdd6940f8fe819f17db2",
+  "files": {
+    "tests/.phrase-live-smoke.mjs": {
+      "archive_path": "tests/.phrase-live-smoke.mjs",
+      "sha256": "bbe86c6e665fd8f3b435c22b3617abbfc4b2f986b6c86b4e11946477a736b599"
+    },
+    "sign-phrase-release-on-ubuntu.sh": {
+      "archive_path": "sign-phrase-release-on-ubuntu.sh.txt",
+      "sha256": "7b5f49b2b33f72a094cf20cc1f00b8ea7aa7749de77fce02948d830b8f26ab4e"
+    }
+  }
+}
