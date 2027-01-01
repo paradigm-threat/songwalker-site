@@ -587,7 +587,7 @@ browserSuite: try {
             sampler.value = [...sampler.options].find(option => option.textContent === 'Phrase Sampler').value;
             sampler.dispatchEvent(new Event('change', { bubbles: true }));
         `);
-        assert.equal(await evalJs('document.querySelector("#song-sample-edit").textContent'), 'Edit Phrase settings');
+        assert.equal(await evalJs('document.querySelector("#song-sample-edit").textContent'), 'Edit sample mapping');
         await chooseCommand('Insert notes from analysis');
         await until(() => evalJs('!document.querySelector("#note-analysis-insert").disabled && document.querySelector("#note-detection-dialog").open'),
             'Saved analysis could not be reopened from Commands');
@@ -624,15 +624,22 @@ browserSuite: try {
             sampler.value = [...sampler.options].find(option => option.textContent === 'Phrase Sampler').value;
             sampler.dispatchEvent(new Event('change', { bubbles: true }));
         }`);
+        const phrasePolyphony = () => evalJs('document.querySelector("#song-sample-phrase-host input").value');
         await click('song-sample-edit');
-        assert.equal(await evalJs('document.querySelector("#note-detection-source").hidden'), true);
-        assert.equal(await evalJs('document.activeElement.value'), '1');
-        await evalJs('document.activeElement.value = "2"');
-        await click('note-phrase-save');
-        await until(() => evalJs('!document.querySelector("#note-detection-dialog").open'), 'Phrase settings did not save');
+        assert.equal(await evalJs('document.querySelector("#song-sample-phrase").hidden'), false);
+        assert.equal(await evalJs('document.querySelector("#note-detection-dialog").open'), false);
+        assert.equal(await phrasePolyphony(), '1');
+        await evalJs(`(() => {
+            document.querySelector('#song-sample-phrase').open = true;
+            const input = document.querySelector('#song-sample-phrase-host input');
+            input.value = '2';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await click('song-sample-confirm');
+        await until(() => evalJs('document.querySelector("#song-sample-staged").hidden'), 'Phrase settings did not save');
         await click('song-sample-edit');
-        assert.equal(await evalJs('document.activeElement.value'), '2');
-        await click('note-detection-close');
+        assert.equal(await phrasePolyphony(), '2');
+        await click('song-sample-cancel');
         await click('song-undo');
         await click('song-undo');
         await until(() => evalJs('document.querySelector("#save-btn").textContent === "Export .sw"'), 'Undo did not remove the Phrase sampler');
