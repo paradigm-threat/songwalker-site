@@ -8,6 +8,7 @@ import { addVocalExamples } from './scripts/vocal-examples.mjs';
 import { bundledExamples } from './scripts/example-list.mjs';
 import { addModernEssentials, modernExamples } from './scripts/modern-essentials.mjs';
 import { addReleaseSampleCatalog } from './scripts/release-sample-catalog.mjs';
+import { writeSiteRelease } from './scripts/site-release.mjs';
 import { editorTemplates, readInstrumentEditor } from './src/instrument-hook-contract';
 
 const examples = homepageExamples();
@@ -193,6 +194,7 @@ function verifySiteInstrumentRuntime(): Plugin {
                 throw new Error('The site instrument editor could not load from the release package. ' +
                     'Run npm run build:instrument-hooks before building the site. ' + String(error), { cause: error });
             }
+            await writeSiteRelease(rootDirectory, dir!, isSnesology ? 'snesology' : 'songwalker', pinnedMusicRevision);
         },
     };
 }

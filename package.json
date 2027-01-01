@@ -8,6 +8,7 @@
     "build": "bash scripts/with-shared-core.sh vite build",
     "build:site": "bash scripts/with-shared-core.sh vite build --mode site-release",
     "preview": "vite preview",
+    "verify:release": "node scripts/verify-site-release.mjs",
     "indexnow": "node scripts/submit-indexnow.mjs",
     "build:webos": "node scripts/package-webos.mjs",
     "pretest:source": "npm run build:note-engine",
