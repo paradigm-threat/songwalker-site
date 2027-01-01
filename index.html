@@ -357,6 +357,7 @@
                 </summary>
                 <div id="workspace-menu-items" class="workspace-menu-items"></div>
             </details>
+            <button id="full-window-btn" type="button" aria-controls="studio">Full window</button>
         </nav>
     </header>
 
@@ -918,49 +919,95 @@
                     </fieldset>
             </div>
             <div id="sound-samples" role="tabpanel" aria-labelledby="sound-tab-samples" hidden>
-                    <fieldset class="roll-tools note-edit-tools song-sample-controls">
-                        <legend>Sample instruments</legend>
-                        <button id="song-sample-import" type="button">Import sample as instrument</button>
-                        <input id="song-sample-file" type="file" accept="audio/*,.wav,.mp3,.aif,.aiff" aria-label="Audio file for new sample instrument" hidden>
-                        <label>Project instrument <select id="song-sample-instruments"><option value="">Choose a sample instrument</option></select></label>
-                        <button id="song-sample-copy" type="button" hidden>Copy linked sampler into song</button>
+                <div class="sampler-workspace">
+                    <div class="sampler-toolbar">
+                        <button id="song-sample-back" type="button">Back to rack</button>
+                        <label>Sampler <select id="song-sample-instruments"><option value="">Choose a sampler</option></select></label>
+                        <button id="song-sample-import" type="button">Import as instrument</button>
+                        <button id="song-sample-copy" type="button" hidden>Copy into song</button>
                         <button id="song-sample-edit" type="button" disabled>Edit sample mapping</button>
-                        <button id="song-sample-preview" type="button" disabled>Preview sample</button>
+                        <button id="song-sample-preview" type="button" disabled>Preview sampler</button>
                         <button id="song-sample-assign" type="button" disabled>Use on selected track</button>
-                        <div id="song-sample-drop" class="song-sample-drop" hidden>
-                            <p>Drop an audio file or a project sample here to add it to the selected sampler.</p>
-                            <button id="song-sample-kit-import" type="button">Choose file for selected sampler</button>
-                            <button id="song-sample-append" type="button" disabled>Add selected sample</button>
-                            <button id="song-sample-drag" type="button" draggable="true">Drag selected sample</button>
-                            <input id="song-sample-kit-file" type="file" accept="audio/*,.wav,.mp3,.aif,.aiff" aria-label="Audio file for selected sampler" hidden>
+                    </div>
+                    <input id="song-sample-file" type="file" accept="audio/*,.wav,.mp3,.aif,.aiff" aria-label="Audio file for new sample instrument" hidden>
+                    <input id="song-sample-map-file" type="file" multiple accept="audio/*,.wav,.mp3,.aif,.aiff" aria-label="Audio for the sampler map" hidden>
+                    <input id="song-sample-replace-file" type="file" accept="audio/*,.wav,.mp3,.aif,.aiff" aria-label="Replacement audio for the selected zones" hidden>
+                    <div class="sampler-map-controls">
+                        <label>Drop key <input id="song-sample-map-key" type="number" min="0" max="127" value="60" aria-describedby="song-sample-map-note"></label>
+                        <output id="song-sample-map-note">C4</output>
+                        <button id="song-sample-map-add" type="button">Map to key</button>
+                        <p id="song-sample-map-help">Drop an audio file on a key. Drag zones or edit the note fields below.</p>
+                    </div>
+                    <div id="song-sample-keymap" class="sample-keymap" tabindex="0" role="region" aria-label="Sampler key map" aria-describedby="song-sample-map-help">
+                        <div class="sample-map-surface">
+                            <div class="sample-map-ruler" data-map-ruler aria-hidden="true"></div>
+                            <div data-map-lanes></div>
                         </div>
-                        <div id="song-sample-staged" hidden>
+                    </div>
+                    <details id="song-sample-drop" class="sampler-import-extras" hidden>
+                        <summary>Add to selected sampler</summary>
+                        <button id="song-sample-kit-import" type="button">Choose file for selected sampler</button>
+                        <button id="song-sample-append" type="button" disabled>Add selected sample</button>
+                        <button id="song-sample-drag" type="button" draggable="true">Drag selected sample</button>
+                        <input id="song-sample-kit-file" type="file" accept="audio/*,.wav,.mp3,.aif,.aiff" aria-label="Audio file for selected sampler" hidden>
+                    </details>
+                    <section id="song-sample-staged" class="sampler-draft" aria-labelledby="song-sample-mapping" hidden>
+                        <div class="sampler-draft-header">
                             <h3 id="song-sample-mapping"></h3>
-                            <label id="song-sample-zone-field" hidden>Sample zone <select id="song-sample-zones"></select></label>
+                            <button id="song-sample-confirm" type="button" aria-describedby="song-sample-mapping song-sample-error">Apply sample mapping</button>
+                            <button id="song-sample-cancel" type="button">Cancel</button>
+                        </div>
+                        <div class="sampler-draft-body">
+                            <div class="sampler-zone-toolbar">
+                                <label id="song-sample-zone-field" hidden>Sample zone <select id="song-sample-zones"></select></label>
+                                <button id="song-sample-fill" type="button" disabled>Fill gap</button>
+                                <button id="song-sample-replace" type="button">Replace</button>
+                                <button id="song-sample-remove" type="button">Remove zone</button>
+                                <button id="song-sample-original" type="button">Play original</button>
+                                <button id="song-sample-draft-preview" type="button">Play mapped</button>
+                                <button id="song-sample-stop-preview" type="button">Stop preview</button>
+                                <details id="song-sample-replace-all" hidden>
+                                    <summary>Replace across all zones</summary>
+                                    <p id="song-sample-replace-summary"></p>
+                                    <button id="song-sample-replace-confirm" type="button">Choose replacement</button>
+                                </details>
+                            </div>
                             <div class="sample-mapping-form">
-                                <canvas data-sample="waveform" width="320" height="48" aria-hidden="true" hidden></canvas>
+                                <canvas data-sample="waveform" width="440" height="64" aria-hidden="true" hidden></canvas>
+                                <div class="sample-mapping-fields">
+                                    <label>First note <input data-sample="low" type="number" min="0" max="127"><span data-sample="low-name"></span></label>
+                                    <label>Last note <input data-sample="high" type="number" min="0" max="127"><span data-sample="high-name"></span></label>
+                                    <label>Root note <input data-sample="root" type="number" min="0" max="127" aria-describedby="song-sample-root-help"><span data-sample="root-name"></span></label>
+                                    <label>Recorded offset (cents) <input data-sample="cents" type="number" min="-1200" max="1200" step="0.01"></label>
+                                    <label><input data-sample="fixed" type="checkbox"> Fixed pitch</label>
+                                </div>
+                                <p id="song-sample-root-help">The root is the recording’s reference pitch.</p>
                                 <div class="sample-pitch-status">
                                     <output data-sample="analysis" role="status"></output>
                                     <span data-sample="detected"></span>
                                     <button type="button" data-sample="detect">Analyze pitch</button>
                                     <button type="button" data-sample="use-pitch" hidden>Use detected pitch</button>
                                 </div>
-                                <div class="sample-mapping-fields">
-                                    <label>First MIDI note <input data-sample="low" type="number" min="0" max="127"> <span data-sample="low-name"></span></label>
-                                    <label>Last MIDI note <input data-sample="high" type="number" min="0" max="127"> <span data-sample="high-name"></span></label>
-                                    <label>Root MIDI note <input data-sample="root" type="number" min="0" max="127"> <span data-sample="root-name"></span></label>
-                                    <label>Recorded offset (cents) <input data-sample="cents" type="number" min="-1200" max="1200" step="0.01"></label>
-                                </div>
-                                <label><input data-sample="fixed" type="checkbox"> Keep original sample pitch</label>
+                                <details id="song-sample-advanced">
+                                    <summary>Velocity and loop</summary>
+                                    <div class="sample-mapping-fields">
+                                        <label>Lowest velocity <input id="song-sample-velocity-low" type="number" min="0" max="127" value="0"></label>
+                                        <label>Highest velocity <input id="song-sample-velocity-high" type="number" min="0" max="127" value="127"></label>
+                                        <label><input id="song-sample-loop" type="checkbox"> Loop sample</label>
+                                        <label>Start (frames) <input id="song-sample-loop-start" type="number" min="0" value="0"></label>
+                                        <label>End (frames) <input id="song-sample-loop-end" type="number" min="1" value="1"></label>
+                                    </div>
+                                </details>
+                                <details id="song-sample-phrase" hidden>
+                                    <summary>Phrase settings</summary>
+                                    <div id="song-sample-phrase-host"></div>
+                                </details>
                             </div>
-                            <p id="song-sample-error" role="status"></p>
-                            <button id="song-sample-draft-preview" type="button">Preview mapping</button>
-                            <button id="song-sample-stop-preview" type="button">Stop preview</button>
-                            <button id="song-sample-confirm" type="button" aria-describedby="song-sample-mapping song-sample-error">Apply sample mapping</button>
-                            <button id="song-sample-cancel" type="button">Cancel sample mapping</button>
                         </div>
-                        <p id="song-sample-status" role="status"></p>
-                    </fieldset>
+                        <p id="song-sample-error" role="status"></p>
+                    </section>
+                    <p id="song-sample-status" role="status"></p>
+                </div>
             </div>
             <div id="sound-effects" role="tabpanel" aria-labelledby="sound-tab-effects" hidden>
                     <fieldset id="song-effect-fields" class="roll-tools note-edit-tools">
@@ -975,6 +1022,10 @@
                         </div>
                         <p id="song-master-help">Targets −16 LUFS with peak headroom. Dynamic songs may stay quieter.</p>
                         <p id="song-master-status" role="status"></p>
+                        <details class="compact-disclosure">
+                            <summary>Advanced master controls</summary>
+                            <div id="song-master-controls" class="sound-controls"></div>
+                        </details>
                     </fieldset>
                     <fieldset id="song-track-effect-fields" class="roll-tools note-edit-tools" hidden>
                         <legend>Track effects</legend>
@@ -1030,7 +1081,7 @@
         <div class="studio-chat-tools">
             <div>
                 <h2>Community and support</h2>
-                <p>Send <code>!question</code> followed by your question to ask the room assistant. Guidance requested here is public.</p>
+                <p id="song-chat-assistant" role="status">Use this room for public discussion and support.</p>
             </div>
             <button id="song-private-review" type="button">Check this song privately</button>
         </div>

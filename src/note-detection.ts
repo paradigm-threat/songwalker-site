@@ -43,6 +43,8 @@ const settings = [
 const settingKeys = ['polyphony', 'slideMs', 'restartOnNote', 'loopSource', 'correction', 'expression',
     'tuning', 'unvoicedGain', 'speed', 'attackMs', 'releaseMs', 'velocityResponse', 'overlapSlide'] as const;
 
+export const phraseFields = settings.map((field, index) => ({ ...field, key: settingKeys[index] }));
+
 function readSettings() {
     try {
         const stored: unknown = JSON.parse(localStorage.getItem(CONFIG_KEY) ?? 'null');

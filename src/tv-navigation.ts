@@ -17,10 +17,10 @@ function visible(element: HTMLElement | null): element is HTMLElement {
         element.getClientRects().length && getComputedStyle(element).visibility === 'visible');
 }
 
-function openDialog() {
+function openDialog(): HTMLDialogElement | null {
     const current = document.activeElement?.closest<HTMLDialogElement>('dialog[open]');
     const dialogs = document.querySelectorAll<HTMLDialogElement>('dialog[open]');
-    return current ?? dialogs[dialogs.length - 1];
+    return current ?? dialogs.item(dialogs.length - 1);
 }
 
 function openPlaybackMenu() {

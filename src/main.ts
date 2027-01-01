@@ -12,9 +12,10 @@ import { mountAuditionCalibration, type CalibrationResult } from './audition-cal
 import listeningLimiterUrl from './listening-limiter.ts?worker&url';
 import type { PeakFrame } from './monitor-plots';
 import { mountStudioChat } from './studio-chat';
+import { mountWorkspaceWindow } from './workspace-window';
 import { factoryArchiveAssets, factoryLibrary, mountSoundBank } from './sound-bank';
 import { mountArchiveSampleControls } from './archive-sample-controls';
-import { addSampleInstrument, attachPhraseAnalysis, embeddedAnalysisSample, changePhraseSettings, changeSampleMappings, copySampleInstrument, encodeSample, sampleZones, writeArchive, sourcePins, type SampleArchiveChange, type SampleMapping } from './archive-samples';
+import { addSampleInstrument, attachPhraseAnalysis, embeddedAnalysisSample, changeSampleMappings, copySampleInstrument, encodeSample, isEditableSampler, sampleZones, writeArchive, sourcePins, type SampleArchiveChange, type SampleMapping } from './archive-samples';
 import { NOTE_CONFIDENCE_THRESHOLD, initWasm, core_version, SongDocument, prepareChipRenders, inspectChipFile, SongPlayer, PresetLoader, PresetBrowser, SongPresetPreparation, openSongArchive, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback, type PresetDescriptor, type PresetNode, type SampleLibrary } from 'songwalker-js';
 import { LANGUAGE_ID } from 'songwalker-js/monaco';
 import { applySongSourceTheme, createSongSourceEditor } from './source-editor';
@@ -303,6 +304,10 @@ async function main() {
     let arrangeCursor = 0;
     let setTimelinePosition = (_beat: number) => {};
     const workspace = mountSongWorkspace(editor, {
+        openSampler: reference => {
+            if (!isEditableSampler(openedArchive, latestSong?.libraries ?? [], reference)) return false;
+            return sampleControls?.openInstrument(reference, editor.getDomNode() ?? undefined) ?? false;
+        },
         showTab,
         arrangeSeek: beat => setTimelinePosition(beat),
         arrangeLoop: range => {
@@ -1454,16 +1459,8 @@ async function main() {
         range(index, low, high) { sampleControls?.pianoRange(index, low, high); },
         focusRange() { samplesPanel.querySelector<HTMLElement>('[data-sample=low]')?.focus(); },
         edit() {
-            if (samplePiano()?.edit) { sampleControls?.pianoEdit(); return; }
-            const reference = pianoSound().config?.preset_ref;
-            if (!reference) return;
-            workspace.showInstruments();
-            showSounds('samples', true);
-            const selected = sampleControls?.selectInstrument(reference);
-            if (selected && samplePiano()?.edit) sampleControls?.pianoEdit();
-            else if (!document.querySelector<HTMLElement>('#song-sample-copy')?.hidden) {
-                document.getElementById('song-sample-copy')?.focus();
-            }
+            const reference = samplePiano()?.reference ?? pianoSound().config?.preset_ref;
+            if (reference) sampleControls?.openInstrument(reference, document.getElementById('song-piano-edit') ?? undefined);
         },
     });
 
@@ -1508,7 +1505,7 @@ async function main() {
     }
 
     function updatePianoSample(sample: SamplePiano, keepPianoKeys = false) {
-        const next = sample ? JSON.stringify([sample.reference, sample.draft ? sample.zones : null]) : '';
+        const next = sample ? JSON.stringify([sample.reference, sample.draft ? sample.revision : null]) : '';
         if (next === sampleSignature) return;
         sampleSignature = next;
         clearInstrumentPreview(keepPianoKeys);
@@ -1825,7 +1822,8 @@ async function main() {
         const libraries = latestSong?.libraries ?? [];
         const reference = config.preset_ref;
         const existing = context && sound.canonical ? () => { workspace.openSelectedInstrument(sound.canonical!); } : undefined;
-        const samples = reference ? () => { workspace.showInstruments(); showSounds('samples', true); sampleControls?.selectInstrument(reference); } : undefined;
+        const samples = reference ? () => sampleControls?.openInstrument(reference, document.activeElement instanceof HTMLElement
+            ? document.activeElement : undefined) : undefined;
         const effects = context?.tracks.length && sound.canonical ? () => {
             if (workspace.selectRackUse(sound.canonical!)) showSounds('effects', true);
         } : undefined;
@@ -1846,15 +1844,8 @@ async function main() {
             };
             return result;
         }
-        if (sampleMap.length && archive && reference) {
-            result.template = 'sampler';
-            result.mappings = sampleMap.map(zone => ({ ...zone, values: zone.mapping }));
-            result.apply = async (draft, request) => {
-                valid(request);
-                const candidate = await changeSampleMappings(source, archive, libraries, reference, sampleMappings(draft));
-                valid(request);
-                applySampleChange(candidate);
-            };
+        if (sampleMap.length && reference) {
+            result.detail = 'Edit the key map, tuning and playback for this sampler.';
             return result;
         }
         if (reference && !config.chip && !config.voice) {
@@ -2314,14 +2305,6 @@ async function main() {
             return { source: editor.getValue(), archive: openedArchive, libraries: context?.libraries ?? [],
                 instrument: binding?.preset, references: latestSong?.required_presets ?? [], assignedTrack: binding !== undefined };
         },
-        editPhrase: (trigger, context, reference, settings) => noteDetection.openSaved(trigger, settings, async next => {
-            if (!context.archive) throw Error('Open the project archive to edit this sampler.');
-            const change = await changePhraseSettings(context.source, context.archive, context.libraries, reference, next);
-            if (editor.getValue() !== context.source || openedArchive !== context.archive || !noteDetection.open()) {
-                throw Error('The song changed before the settings could be saved.');
-            }
-            applySampleChange(change);
-        }),
         publish: applySampleChange,
         copyLinked: async (context, reference) => {
             if (!presetLoader.getAudioContext()) presetLoader.setAudioContext(new AudioContext({ sampleRate: player.sampleRate }));
@@ -2335,6 +2318,13 @@ async function main() {
             return copySampleInstrument(context.source, context.archive, context.libraries, sampler);
         },
         showSamples: () => { workspace.showInstruments(); showSounds('samples', true); },
+        showRack: () => { workspace.showInstruments(); showSounds('instruments', true); },
+        restoreEntry: (origin, trigger) => {
+            if (origin === 'instruments') showSounds('instruments', true);
+            showTab(origin, true);
+            if (trigger === editor.getDomNode()) editor.focus();
+            else if (!trigger.closest('[hidden]')) trigger.focus({ preventScroll: true });
+        },
         keyboardChanged: refreshPiano,
         stopPreview: () => { pendingAudition?.abort(); auditionPlayer.stop(); },
         rekeyAliases: (reference, moves) => {
@@ -2855,6 +2845,7 @@ async function main() {
         }, ended);
     });
     restoreWorkspaceTab();
+    mountWorkspaceWindow(document.querySelector<HTMLButtonElement>('#full-window-btn')!, () => editor.layout());
     const mediaPanel = document.getElementById('songwalker-media-studio')!;
     const songPanel = document.getElementById('song-workspace')!;
     sharedReady = mountSharedPlayer(document.getElementById('song-shared-player')!, {

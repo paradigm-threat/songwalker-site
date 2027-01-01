@@ -117,3 +117,17 @@
 
 #qa-share-preview { margin-block: .6rem; }
 #qa-share-preview textarea { display: block; inline-size: min(100%, 48rem); }
+
+html.songwalker-expanded body {
+    block-size: 100dvh;
+    overflow: hidden;
+}
+html.songwalker-expanded .site-chrome { display: none; }
+html.songwalker-expanded .studio-shell { block-size: 100dvh; }
+#full-window-btn {
+    align-self: center;
+    margin-inline-start: auto;
+    min-block-size: 36px;
+    white-space: nowrap;
+}
+.tv-controls #full-window-btn { display: none; }

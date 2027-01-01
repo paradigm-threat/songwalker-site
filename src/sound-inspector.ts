@@ -37,6 +37,7 @@ export function mountSoundInspector(host: Host) {
     const effects = element<HTMLFieldSetElement>('song-effect-fields');
     const controls = element('song-oscillator-controls');
     const effectControls = element('song-effect-controls');
+    const masterControls = element('song-master-controls');
     const summary = element('song-instrument-status');
     const reveal = element<HTMLButtonElement>('song-instrument-source');
     const duplicate = element<HTMLButtonElement>('song-instrument-copy');
@@ -125,13 +126,14 @@ export function mountSoundInspector(host: Host) {
             const context = host.current();
             if (context && field.reportValidity()) host.apply(context.source.changeEffect(spec.key, field.valueAsNumber), `${spec.label} updated.`);
         };
-        effectControls.append(wrapper);
+        const container = /^(song\.(master|peakCeilingDbtp|compressorThreshold))/.test(spec.key) ? masterControls : effectControls;
+        container.append(wrapper);
         if (spec.key !== 'song.compressorThreshold') return { spec, field };
         const enabled = document.createElement('input');
         enabled.type = 'checkbox';
         const check = document.createElement('label');
         check.append(enabled, 'Compressor');
-        effectControls.insertBefore(check, wrapper);
+        container.insertBefore(check, wrapper);
         enabled.onchange = () => {
             const context = host.current();
             if (context) host.apply(context.source.changeEffect(spec.key, enabled.checked ? spec.value : undefined), 'Compressor updated.');

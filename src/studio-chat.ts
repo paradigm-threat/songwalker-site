@@ -57,6 +57,7 @@ export function mountStudioChat(openPrivateReview: () => void, openSettings: () 
     const host = document.getElementById('song-chat-room')!;
     const retry = document.querySelector<HTMLButtonElement>('#song-chat-retry')!;
     const status = document.getElementById('song-chat-status')!;
+    const assistant = document.getElementById('song-chat-assistant')!;
     const channel = document.body.dataset.chatChannel ?? '';
     const title = channel === '#snesology' ? 'SNESology' : 'Songwalker';
     const review = document.querySelector<HTMLButtonElement>('#song-private-review')!;
@@ -65,6 +66,27 @@ export function mountStudioChat(openPrivateReview: () => void, openSettings: () 
     let connection: ChatRoom | undefined;
     let readingPosition: { id: string; offset: number } | undefined;
     let readerObserver: MutationObserver | undefined;
+    let assistantCheck: AbortController | undefined;
+
+    async function checkAssistant() {
+        const check = new AbortController();
+        assistantCheck = check;
+        try {
+            // The service checks provider readiness before validating input.
+            // An empty request cannot invoke a model or send a room message.
+            const response = await fetch(apiBase + '/api/chat', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'text_complete' }), signal: check.signal,
+            });
+            const result: { error?: string } = await response.json();
+            if (check.signal.aborted) return;
+            if (response.status === 503 && result.error === 'live_ai_disabled') {
+                assistant.textContent = 'Public assistant replies are currently unavailable. You can still ask the community.';
+            } else if (response.status === 400 && result.error === 'messages_or_prompt_required') {
+                assistant.textContent = 'Send !question followed by your question to ask the room assistant in public.';
+            }
+        } catch { /* The public room works independently of the assistant. */ }
+    }
 
     function recordReadingPosition(event: Event) {
         const history = event.target;
@@ -81,6 +103,8 @@ export function mountStudioChat(openPrivateReview: () => void, openSettings: () 
         active = false;
         attempt++;
         readerObserver?.disconnect();
+        assistantCheck?.abort();
+        assistant.textContent = 'Use this room for public discussion and support.';
         connection?.destroy();
         connection = undefined;
         host.replaceChildren();
@@ -110,6 +134,7 @@ export function mountStudioChat(openPrivateReview: () => void, openSettings: () 
                 mirrors: [apiBase.replace('https:', 'wss:') + '/api/chat/ws?topic=' + encodeURIComponent(channel.slice(1))],
             });
             status.textContent = '';
+            void checkAssistant();
             if (readingPosition) {
                 const { id, offset } = readingPosition;
                 readerObserver = new MutationObserver(() => {

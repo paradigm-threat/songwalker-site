@@ -8,7 +8,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homepageExamples, homepageExamplesPlugin } from '../scripts/homepage-choir.mjs';
 import { addVocalExamples } from '../scripts/vocal-examples.mjs';
 import { bundledExamples } from '../scripts/example-list.mjs';
-import { addSampleInstrument, changeSampleMappings, copySampleInstrument, mappingError, sampleZones } from '../src/archive-samples.ts';
+import { addSampleInstrument, changeSampleMappings, changeSampleZones, copySampleInstrument, mappingError, sampleZones } from '../src/archive-samples.ts';
+import { availableSampleRange } from '../src/sample-key-map.ts';
 import { addReleaseSampleCatalog } from '../scripts/release-sample-catalog.mjs';
 import { configurationFoldDelimiters, inlineInstrumentFold, SoundSource } from '../src/sound-edit.ts';
 import { arrangeLanes } from '../src/arrangement.ts';
@@ -31,6 +32,53 @@ const engine = process.env.SONGWALKER_JS_DIST
 const sdk = await import(engine);
 const { inspect_song, initWasm, SongDocument, SongStream, PresetLoader, SongPresetPreparation, openSongArchive } = sdk;
 await initWasm({ module_or_path: await readFile(new URL('wasm/songwalker_core_bg.wasm', engine)) });
+
+test('a sampler replacement and removal preserve the recording used by another zone', async t => {
+    const { assets } = homepageExamples();
+    const oldWave = new Uint8Array(assets.get('songwalker-drums/kick.wav')[1]);
+    const newWave = new Uint8Array(assets.get('songwalker-drums/snare.wav')[1]);
+    const originalSound = { label: 'Original', bytes: oldWave, rate: 22050 };
+    const replacementSound = { label: 'Replacement', bytes: newWave, rate: 22050 };
+    const mapping = { low: 52, high: 52, root: 57, cents: 0, fixedPitch: false };
+    const opened = [];
+    t.after(() => opened.forEach(archive => archive.free()));
+    const reopen = change => {
+        const archive = openSongArchive(change.bytes);
+        opened.push(archive);
+        const { libraries } = inspect_song(archive.playbackSource());
+        return { archive, libraries, zones: sampleZones(archive, libraries, change.reference) };
+    };
+    const created = await addSampleInstrument('C4 1', undefined, [], originalSound, mapping);
+    const first = reopen(created);
+    const shared = await changeSampleZones(created.source, first.archive, first.libraries, created.reference, [
+        { original: 0, mapping },
+        { sample: originalSound, mapping: { ...mapping, low: 53, high: 53 }, velocity: { low: 0, high: 63 } },
+        { sample: originalSound, mapping: { ...mapping, low: 53, high: 53 }, velocity: { low: 64, high: 127 } },
+    ]);
+    const before = reopen(shared);
+    assert.equal(before.zones[1].asset, before.zones[2].asset);
+    const edited = await changeSampleZones(shared.source, before.archive, before.libraries, created.reference, [
+        { original: 1, mapping: before.zones[1].mapping, velocity: before.zones[1].velocity, sample: replacementSound },
+        { original: 2, mapping: before.zones[2].mapping, velocity: before.zones[2].velocity },
+    ]);
+    const after = reopen(edited);
+    assert.deepEqual(after.zones.map(zone => zone.mapping.root), [57, 57]);
+    assert.deepEqual(after.zones.map(zone => zone.velocity), [{ low: 0, high: 63 }, { low: 64, high: 127 }]);
+    assert.deepEqual(after.zones[0].sample().bytes, newWave);
+    assert.deepEqual(after.zones[1].sample().bytes, oldWave);
+    assert.deepEqual(before.zones[1].sample().bytes, oldWave);
+});
+
+test('Fill gap honors occupied keys and leaves unrelated velocity layers alone', () => {
+    const zones = [
+        { label: 'Left', low: 48, high: 51, root: 50 },
+        { label: 'New', low: 52, high: 52, root: 57, velocity: { low: 0, high: 63 } },
+        { label: 'Loud', low: 52, high: 59, root: 57, velocity: { low: 64, high: 127 } },
+        { label: 'Right', low: 60, high: 72, root: 64 },
+    ];
+    assert.deepEqual(availableSampleRange(zones, 1), { low: 52, high: 59 });
+    assert.equal(availableSampleRange(zones.map(zone => ({ ...zone, velocity: undefined })), 1), null);
+});
 
 test('sample mapping detects an inclusive overlap and preserves packed sample bytes across retuning', async t => {
     if (process.env.SONGWALKER_JS_DIST) {

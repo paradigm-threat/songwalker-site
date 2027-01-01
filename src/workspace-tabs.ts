@@ -151,7 +151,7 @@ export function mountWorkspaceTabs() {
     }
     document.addEventListener('songwalker-workspace-back', back);
     tablist.addEventListener('keydown', event => {
-        if (currentTab === 'player' || event.key !== 'Escape' || event.defaultPrevented || menu.open || document.querySelector('dialog[open]')) return;
+        if (document.documentElement.classList.contains('songwalker-expanded') || currentTab === 'player' || event.key !== 'Escape' || event.defaultPrevented || menu.open || document.querySelector('dialog[open]')) return;
         event.preventDefault();
         back();
     });
@@ -167,6 +167,10 @@ export function mountWorkspaceTabs() {
         restore() {
             const saved = readWorkspacePreference('tab');
             const query = new URLSearchParams(location.search);
+            if (!query.has('example') && (query.get('mode') === 'player' || query.get('tab') === 'player')) {
+                activateTab('player');
+                return;
+            }
             if (!query.has('example') && query.get('tab') === 'chat' &&
                 !document.getElementById('tab-chat')?.hidden) {
                 activateTab('chat');
@@ -177,7 +181,7 @@ export function mountWorkspaceTabs() {
             const prior = saved ?? readWorkspacePreference('studio-tab');
             const priorTab = prior && document.getElementById('tab-' + prior);
             const remembered = prior !== 'chat' && priorTab && !priorTab.hidden && tablist.contains(priorTab) ? prior : null;
-            const initial = query.has('example') ? 'editor'
+            const initial = query.has('example') || query.get('mode') === 'studio' ? 'editor'
                 : view === 'instruments' && (!remembered || remembered === 'editor') ? 'instruments'
                 : remembered ? remembered
                 : document.body.dataset.siteWorkspace === 'player' ? 'player' : 'editor';

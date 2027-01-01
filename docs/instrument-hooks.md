@@ -8,7 +8,7 @@ Open **Editor → Instruments** and choose a named sound. The panel shows the re
 | Voice | Starter voice, overlap, release, gain, formant scaling, and breath |
 | Chip | File, song or sample mode, subsong, release, and voice mute; **Detect voices and samples** uses the existing chip reader |
 | Kit | Hit aliases and notes; pinned voice bindings use **Sample tools** |
-| Sampler | Sample zone, key range and root, tuning offset, and fixed pitch; use **Sample tools** to copy a pinned preset into the song |
+| Sampler | Key map, recording, range, root, fine tuning, and audition in Instruments → Samples. **Copy into song** makes a pinned sampler editable. |
 
 Computed values stay editable in Code. Pinned library presets can be auditioned as published. Save a copy to change their sample mappings. Switching instruments discards the uncommitted draft.
 
