@@ -3,12 +3,15 @@ song.peakCeilingDbtp = -1;
 
 // Piano Ballad — Sampler preset + reverb, polyphonic chords
 const piano = loadPreset("FluidR3_GM/Acoustic Grand Piano")
+const feltBell = Oscillator({type: "additive", partials: [1, 0.15, 0.045], gain: 0.055,
+    attack: 0.045, decay: 0.62, sustain: 0.22, release: 0.75});
 song.beatsPerMinute = 36
 song.tuningPitch = 440
 song.roomMix = 0.18
 
 melody()
 chords()
+refrain()
 
 track melody() {
     track.instrument = piano
@@ -44,6 +47,7 @@ track melody() {
     C4
     1/1
 
+    track.gain = 0.78;
     // Phrase 4 — resolution
     D4
     1/4  E4
@@ -80,4 +84,10 @@ track chords() {
     1/1
     C3 E3 G3
     1/1
+}
+
+track refrain() {
+    track.instrument = feltBell;
+    6
+    G5*45@0.85 1.5 E5*42@0.9 1.5 C5*39@1.4 2
 }

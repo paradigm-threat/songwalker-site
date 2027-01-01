@@ -5,6 +5,7 @@ song.peakCeilingDbtp = -1;
 const strings = loadPreset("FluidR3_GM/String Ensemble 1")
 const brass = loadPreset("FluidR3_GM/Brass Section")
 const timpani = loadPreset("FluidR3_GM/Timpani")
+const brassHall = Reverb({roomSize: 0.58, damping: 0.68, mix: 0.16});
 song.beatsPerMinute = 44
 
 strings_part()
@@ -26,6 +27,7 @@ track strings_part() {
     C3 G3 E4
     1/1
 
+    track.automation = { expression: [[0, 0.72], [2, 0.86], [4, 0.82], [6, 0.96]] };
     // Rising passage
     F3 C4 A4
     1/1
@@ -40,6 +42,7 @@ track strings_part() {
 
 track brass_part() {
     track.instrument = brass
+    track.effects = [brassHall];
     track.noteLength = 1/4
 
     // Fanfare enters after 2 bars
@@ -82,8 +85,8 @@ track timpani_part() {
     C2*77
     1/1
     1/1
-    C2*48
-    1/4  C2*48
+    C2*41@0.14
+    1/4  C2*54@0.18
     1/4  C2*67
     1/4  G2*67
     1/4

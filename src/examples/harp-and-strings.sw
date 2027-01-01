@@ -5,6 +5,7 @@ song.peakCeilingDbtp = -1;
 const harp = loadPreset("FluidR3_GM/Orchestral Harp")
 const strings = loadPreset("FluidR3_GM/String Ensemble 1")
 const celeste = loadPreset("FluidR3_GM/Celesta")
+const celesteRoom = Reverb({roomSize: 0.46, damping: 0.72, mix: 0.19});
 song.beatsPerMinute = 36
 
 harp_arpeggios()
@@ -91,6 +92,7 @@ track string_bed() {
     track.instrument = strings
     track.noteLength = 1
 
+    track.automation = { expression: [[0, 0.64], [1.5, 0.76], [3, 0.88], [4, 0.68]] };
     // Sustained harmonies
     C3 G3
     1/2
@@ -113,6 +115,7 @@ track string_bed() {
 
 track celeste_melody() {
     track.instrument = celeste
+    track.effects = [celesteRoom];
     track.noteLength = 1/4
 
     // Delicate melody entering after 2 bars

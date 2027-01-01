@@ -29,6 +29,9 @@ track melody() {
     track.effects = [];
     G4@1
     1
+    // Short bell notes leave space to hear the longer repeats.
+    track.effects = [Delay({beats: 0.75, feedback: 0.34, mix: 0.24})];
+    E4*73@0.2 1.5 A4*68@0.25 1.5
 }
 
 track anchor() {

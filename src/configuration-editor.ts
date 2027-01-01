@@ -7,7 +7,7 @@ type Session = { site: SoundConfiguration; source: SoundSource; text: string; li
 type Host = {
     current: () => { source: SoundSource; libraries?: SampleLibrary[] } | undefined;
     showTab: (id: string) => void;
-    showInstruments: () => void;
+    setResizeVisible: (visible: boolean) => void;
     narrow: () => boolean;
     soundChanged: () => void;
     restoreLayout: () => void;
@@ -85,20 +85,20 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
     function refreshLayout() {
         if (!session) return;
         const narrow = host.narrow();
-        if (session.panel.id === 'panel-instruments') {
-            if (narrow && code.contains(document.activeElement)) title.focus();
+        if (narrow && code.contains(document.activeElement)) title.focus();
+        if (session.panel.id === 'song-visual') {
             code.hidden = narrow;
             element('song-workspace').classList.toggle('single-panel', narrow);
-            element('song-code-toggle').hidden = true;
-            if (!narrow) requestAnimationFrame(() => editor.layout());
-            return;
-        }
-        if (narrow) {
-            if (code.contains(document.activeElement)) title.focus();
-            original.after(code);
+            host.setResizeVisible(!narrow);
         } else {
-            if (code.parentElement !== shell) shell.append(code);
-            code.hidden = false;
+            if (narrow) original.after(code);
+            else {
+                if (code.parentElement !== shell) shell.append(code);
+                code.hidden = false;
+            }
+            shell.classList.toggle('configuration-wide', !narrow);
+        }
+        if (!narrow) {
             const active = session;
             requestAnimationFrame(() => {
                 if (session !== active || host.narrow()) return;
@@ -106,7 +106,6 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
                 editor.revealLineInCenterIfOutsideViewport(model.getPositionAt(active.site.start).lineNumber);
             });
         }
-        shell.classList.toggle('configuration-wide', !narrow);
         element('song-code-toggle').hidden = true;
     }
 
@@ -149,9 +148,12 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
             return;
         }
         const sounds = site.kind === 'oscillator' || site.kind === 'kit';
-        const tab = sounds || site.kind === 'voice' || site.kind === 'chip' ? 'instruments' : 'library';
-        if (tab === 'instruments') host.showInstruments();
-        const panel = element('panel-' + tab);
+        const instrumentConfig = sounds || site.kind === 'voice' || site.kind === 'chip';
+        const panel = element(instrumentConfig ? 'song-visual' : 'panel-library');
+        if (instrumentConfig) {
+            host.showTab('editor');
+            panel.hidden = false;
+        }
         const active = { site, source: current.source, text: model.getValue(), libraries: current.libraries ?? [], panel };
         session = active;
         title.textContent = 'Edit ' + site.label;
@@ -159,7 +161,7 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
         body.replaceChildren();
         panel.classList.add('configuration-active');
         panel.append(shell);
-        if (tab !== 'instruments') host.showTab(tab);
+        if (!instrumentConfig) host.showTab('library');
         if (sounds) {
             body.append(instrument);
             host.soundChanged();

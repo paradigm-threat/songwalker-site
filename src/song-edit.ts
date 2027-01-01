@@ -44,6 +44,7 @@ export type ChipConfig = {
     release?: string;
     enhance?: Record<string, unknown>;
 };
+type ModulationEnvelope = { attack: number; decay: number; sustain: number; release: number; depth: number };
 export type Instrument = {
     chip?: ChipConfig;
     voice?: VoiceConfig;
@@ -51,18 +52,20 @@ export type Instrument = {
     waveform: string;
     preset_ref?: string;
     partials?: number[]; brightness?: number; lowpass?: number; highpass?: number;
-    cutoff?: number; resonance?: number;
-    cutoff_envelope?: { attack: number; decay: number; sustain: number; release: number; depth: number };
+    cutoff?: number; resonance?: number; glide?: number; mod_wheel_cutoff?: number; unison_detune?: number;
+    cutoff_envelope?: ModulationEnvelope;
+    pitch_envelope?: ModulationEnvelope;
     tremolo_rate?: number; tremolo_depth?: number;
     vibrato_depth?: number; filter_motion?: number;
     attack?: number; decay?: number; sustain?: number; release?: number; detune?: number; mixer?: number;
 };
 export type Note = {
     pitch: string; gate: number; velocity: number; source_start: number; source_end: number; instrument: Instrument;
-    state?: { tuning_pitch: number; beats_per_minute: number; gain: number; effect_route?: number };
+    state?: { tuning_pitch: number; beats_per_minute: number; gain: number; effect_route?: number; send?: string };
 };
 export type EffectNode = {
     Compressor?: unknown;
+    Sidechain?: { bus: string };
     Delay?: { seconds: number; feedback: number; mix: number };
     Reverb?: { room_size: number; damping: number; mix: number };
 };
@@ -89,7 +92,7 @@ export type Inspection = {
     libraries?: SampleLibrary[];
     origins: Origin[];
     placements: Placement[];
-    instruments: Array<{ key: string; name: string; config?: Instrument; hits?: Record<string, KitAlias> }>;
+    instruments: Array<{ key: string; name: string; config?: Instrument; muted?: boolean; soloed?: boolean; hits?: Record<string, KitAlias> }>;
 };
 export type PlottedNote = Note & {
     index: number; time: number; track: string; origin: Origin;
@@ -345,13 +348,16 @@ export function instrumentSource(instrument: Instrument): string {
     if (instrument.preset_ref) return 'loadPreset(' + JSON.stringify(instrument.preset_ref) + ')';
     const properties = ['type: ' + JSON.stringify(instrument.waveform)];
     if (instrument.partials) properties.push('partials: ' + JSON.stringify(instrument.partials));
-    if (instrument.cutoff_envelope) {
-        properties.push('cutoffEnvelope: { ' + Object.entries(instrument.cutoff_envelope)
-            .map(([name, value]) => name + ': ' + value).join(', ') + ' }');
+    for (const [name, envelope] of Object.entries({
+        cutoffEnvelope: instrument.cutoff_envelope, pitchEnvelope: instrument.pitch_envelope,
+    })) {
+        if (envelope) properties.push(name + ': { ' + Object.entries(envelope)
+            .map(([field, value]) => field + ': ' + value).join(', ') + ' }');
     }
     for (const [field, value] of Object.entries({
         brightness: instrument.brightness, lowpass: instrument.lowpass, highpass: instrument.highpass,
         cutoff: instrument.cutoff, resonance: instrument.resonance,
+        glide: instrument.glide, modWheelCutoff: instrument.mod_wheel_cutoff, unisonDetune: instrument.unison_detune,
         tremoloRate: instrument.tremolo_rate, tremoloDepth: instrument.tremolo_depth,
         vibratoDepth: instrument.vibrato_depth, filterMotion: instrument.filter_motion,
     })) if (value != null) properties.push(field + ': ' + beatText(value));

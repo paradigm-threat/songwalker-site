@@ -4,6 +4,7 @@ type Host = {
     showTab: (id: string, focus?: boolean) => void;
     showView: (id: string, focus?: boolean) => void;
     showCode: () => void;
+    codeOutline: () => Pick<Command, 'label' | 'run'>[];
 };
 
 type Command = {
@@ -74,12 +75,14 @@ export function mountSongCommands(host: Host) {
         control('Transport', 'Play from beginning', 'song-play-start'),
         control('Transport', 'Play from here', 'song-play-from', 'P'),
         { ...control('Transport', 'Play full mix', 'song-play-full'), enabled: () => !get('song-play-full').hidden },
-        { ...control('Views', 'Toggle visualizer strip', 'song-visualizer-toggle'),
-            enabled: () => !get('song-visualizer-toggle').hidden },
+        { label: 'Toggle visualizer dock', group: 'Views', run: click('song-visualizer-dock-toggle') },
+        { label: 'Toggle piano dock', group: 'Views', run: click('song-piano-dock-toggle') },
         control('Views', 'Toggle full window', 'full-window-btn'),
         control('Transport', 'Audition selected track', 'song-audition'),
         control('Transport', 'Play selected call', 'song-play-call'),
         control('Transport', 'Loop selected call', 'song-loop-call'),
+        control('Transport', 'Play first call of selected track', 'song-play-first-call'),
+        control('Transport', 'Loop first call of selected track', 'song-loop-first-call'),
         { label: 'Set playback volume', group: 'Transport', run: focus('song-volume') },
         control('Recording', 'Start or finish recording', 'song-record', 'R'),
         control('Recording', 'Toggle recording quantize', 'song-record-quantize', 'Q'),
@@ -101,11 +104,13 @@ export function mountSongCommands(host: Host) {
                 if (value !== 'audition') host.showView('tracker', true);
             })),
         ...[['arrange', 'Arrange', 'A'], ['tracker', 'Tracker', 'T'], ['piano', 'Piano Roll', 'N'],
-            ['instruments', 'Instruments', 'I'], ['events', 'Event List', 'E']]
+            ['events', 'Event List', 'E']]
             .map(([id, label, key]) => ({ label: 'Show ' + label, key, group: 'Views', run: () => host.showView(id, true) })),
         { label: 'Focus Code', group: 'Views', key: 'C', run: host.showCode },
+        { label: 'Show Instruments', group: 'Views', key: 'I', run: () => host.showTab('instruments', true) },
         { label: 'Show Songs', group: 'Views', run: () => host.showTab('library', true) },
         { label: 'Show Settings', group: 'Views', run: () => host.showTab('settings', true) },
+        { label: 'Show Help', group: 'Views', run: () => host.showTab('help', true) },
         { label: 'Choose phrase to place', group: 'Arrange', run: () => {
             if (!arranging()) host.showView('arrange');
             focus('arrange-phrase')();
@@ -136,11 +141,11 @@ export function mountSongCommands(host: Host) {
         control('Edit', 'Fold instrument configuration', 'song-fold-settings'),
         control('Edit', 'Expand instrument configuration', 'song-expand-settings'),
         ...[['Project instruments', 'sound-tab-instruments'], ['Samples', 'sound-tab-samples'], ['Effects', 'sound-tab-effects']]
-            .map(([label, id]) => ({ label, group: 'Sounds', run: () => { host.showView('instruments'); click(id)(); focus(id)(); } })),
+            .map(([label, id]) => ({ label, group: 'Sounds', run: () => { host.showTab('instruments'); click(id)(); focus(id)(); } })),
         { label: 'Select preview instrument', group: 'Sounds', run: () => {
-            host.showView('instruments');
+            host.showTab('instruments');
             click('sound-tab-instruments')();
-            focus('song-preview-instrument')();
+            document.querySelector<HTMLButtonElement>('#song-instrument-rack button')?.focus();
         } },
         control('Sounds', 'Preview selected instrument', 'song-preview-midi'),
         control('Sounds', 'Go to selected instrument code', 'song-preview-source'),
@@ -169,7 +174,9 @@ export function mountSongCommands(host: Host) {
 
     function render() {
         const search = query.value.trim().toLowerCase();
-        const matches = commands.filter(command => (command.label + ' ' + command.group).toLowerCase().includes(search));
+        const outline: Command[] = host.codeOutline().map(entry => ({ ...entry, group: 'Code outline' }));
+        const matches = [...commands, ...outline].filter(command =>
+            (command.label + ' ' + command.group).toLowerCase().includes(search));
         results.replaceChildren(...matches.map(command => {
             const row = document.createElement('li');
             const button = document.createElement('button');
@@ -251,8 +258,6 @@ export function mountSongCommands(host: Host) {
         control.setAttribute('aria-keyshortcuts', command.key === 'Space' ? 'Space' : 'Alt+Shift+' + command.key);
         control.title = control.title ? control.title + ' (' + hint + ')' : hint;
     }
-    const heading = document.createElement('h2');
-    heading.textContent = 'Keyboard shortcuts';
     const list = document.createElement('dl');
     function binding(label: string, key: string) {
         const term = document.createElement('dt'), description = document.createElement('dd');
@@ -261,10 +266,11 @@ export function mountSongCommands(host: Host) {
         list.append(term, description);
     }
     binding('Open Commands', chord('K'));
+    binding('Code outline', 'Search for outline in Commands');
     for (const command of direct.values()) {
         binding(command.label, chord(command.key!) + (command.scope === 'arrange' ? ' in Arrange' :
             command.key === 'Space' ? ' outside editing controls' : ''));
     }
     binding('Play or pause from Code', mac ? 'Command+Enter' : 'Ctrl+Enter');
-    reference.append(heading, list);
+    reference.append(list);
 }

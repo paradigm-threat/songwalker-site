@@ -11,11 +11,14 @@ drums.noteNames = {
     snare: { voiceId: "snare", note: "D2" },
     hat: { voiceId: "hat.closed", note: "F#2" }
 };
+const octaveBass = Oscillator({type: "square", gain: 0.23, highpass: 34, cutoff: 59, resonance: 38,
+    attack: 0.008, decay: 0.12, sustain: 0.37, release: 0.08});
 song.beatsPerMinute = 50
 
 clavinet()
 slap_bass()
 groove()
+octaveAccents()
 
 track clavinet() {
     track.instrument = clav
@@ -72,12 +75,20 @@ track groove() {
     track.instrument = drums
     track.noteLength = 1/8
     for (let i = 0; i < 4; i++) {
-        kick
-        . hat
-        .; . hat
-        . snare
+        kick*98
+        . hat*44
+        .; . hat*28
+        . snare*82
         . hat
         .; . hat
         .
     }
+}
+
+track octaveAccents() {
+    track.instrument = octaveBass;
+    4
+    E3*53@0.12 0.5 G3*61@0.14 0.5
+    A3*57@0.1 0.75 E3*55@0.13 0.25
+    0.5 E3*51@0.1 0.5 G3*56@0.12 0.5 A3*63@0.16 0.5
 }

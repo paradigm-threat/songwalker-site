@@ -7,8 +7,10 @@ const bass = loadPreset("FluidR3_GM/Acoustic Bass")
 library("Rhythm", "./songwalker-rhythm/v1/index.json", "abd7259e213cccb91aa8619312de687db4b650286a9d6bbb7f034ef75b518a73");
 const drums = loadPreset("Rhythm/Rhythm Kit")
 drums.noteNames = {
-    ride: { voiceId: "ride", note: "Eb3" }
+    ride: { voiceId: "ride", note: "Eb3" },
+    ghost: { voiceId: "snare", note: "D2" }
 };
+const smallRoom = Reverb({roomSize: 0.30, damping: 0.67, mix: 0.11});
 song.beatsPerMinute = 55
 
 comping()
@@ -34,6 +36,7 @@ track comping() {
     1/2; 1/4  A3 C#4 E4 G4
     1/4
 
+    track.effects = [smallRoom];
     // Dm7 - G7 - Cmaj7
     D3 F3 A3 C4
     1/2; 1/4  D3 F3 A3 C4
@@ -92,7 +95,7 @@ track walking_bass() {
 track swing() {
     track.instrument = drums
     track.noteLength = 1/4
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 2; i++) {
         ride*38
         1/4
         ride*29
@@ -101,5 +104,11 @@ track swing() {
         1/4
         ride*29
         1/4
+    }
+    for (let i = 0; i < 2; i++) {
+        ride*38@0.15 0.25
+        ghost*22@0.08 0.25
+        ride*41@0.17 0.33
+        ride*29@0.12 0.17
     }
 }

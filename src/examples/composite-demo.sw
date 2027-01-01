@@ -6,6 +6,7 @@ library("Evening", "./songwalker-samples/index.json", "@CHOIR_INDEX_SHA256@");
 const layered = loadPreset("Evening/Soft Choir");
 const sine = Oscillator({type: 'sine', attack: 0.12, release: 0.4, gain: 0.12});
 
+const halo = Reverb({roomSize: 0.55, damping: 0.73, mix: 0.23});
 song.beatsPerMinute = 45
 
 main()
@@ -27,6 +28,7 @@ track main() {
     1/2  E4
     1/2
 
+    track.effects = [halo];
     C4 E4 G4
     1/2
     F4 A4 C5

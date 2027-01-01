@@ -125,6 +125,17 @@ function assignmentValue(source: string, range: Range): Range | undefined {
     return equals < 0 ? undefined : bounds(pieces.slice(equals + 1));
 }
 
+function inspectInstrument(source: string, expression: Expression, range: Range): ExpressionSite {
+    const wrapper = expression.FunctionCall;
+    if (wrapper?.function === 'Muted' && wrapper.args.length === 1) {
+        const pieces = tokens(source, range);
+        const call = delimited(pieces, pieces.findIndex(token => token.text === '('));
+        const inner = bounds(call?.entries[0] ?? []);
+        if (inner) return { expression: wrapper.args[0], range: inner };
+    }
+    return { expression, range };
+}
+
 export const instrumentFields = [
     { key: 'type', label: 'Waveform', value: 'triangle' },
     { key: 'mixer', label: 'Gain', value: 1, min: 0, max: 1 },
@@ -302,8 +313,12 @@ export class SoundSource {
             }
             first = false;
         }
-        return { resolved, local: insertion ?? local, insertAssignment: Boolean(insertion), name,
-            preset: note.instrument.preset_ref, config: note.instrument };
+        const definition = inspectInstrument(this.source, resolved.expression, resolved.range);
+        const config = note.instrument.waveform === 'silence'
+            ? this.song.instruments[note.origin.instrument ?? -1]?.config ?? note.instrument
+            : note.instrument;
+        return { resolved: { ...resolved, ...definition }, local: insertion ?? local, insertAssignment: Boolean(insertion), name,
+            preset: config.preset_ref, config };
     }
 
     usedBy(binding: SoundBinding): string[] {
@@ -371,14 +386,17 @@ export class SoundSource {
         if (this.configurationSites) return this.configurationSites;
         const result: SoundConfiguration[] = [];
         const makeBinding = (statement: Declaration | Assignment, name?: string): SoundBinding | undefined => {
-            const range = assignmentValue(this.source, this.range(statement));
-            const call = statement.value.FunctionCall;
-            if (!range || !call || !['Oscillator', 'Voice', 'Chip', 'loadPreset'].includes(call.function)) return;
+            const outer = assignmentValue(this.source, this.range(statement));
+            if (!outer) return;
+            const resolved = inspectInstrument(this.source, statement.value, outer);
+            const { expression, range } = resolved;
+            const call = expression.FunctionCall;
+            if (!call || !['Oscillator', 'Voice', 'Chip', 'loadPreset'].includes(call.function)) return;
             const fields = new Map(call.args.find(arg => arg.ObjectLit)?.ObjectLit ?? []);
             const waveform = fields.get('type')?.StringLit ?? 'triangle';
             const preset = call.function === 'loadPreset' && call.args[0]?.StringLit !== 'Oscillator'
                 ? call.args[0]?.StringLit : undefined;
-            return { name, local: range, resolved: { expression: statement.value, range }, preset,
+            return { name, local: outer, resolved, preset,
                 config: this.configBySource.get(range.start) ?? (name
                     ? this.song.instruments.find(item => item.key === 'const:' + name)?.config : undefined) ?? {
                     waveform, mixer: (fields.get('mixer') ?? fields.get('gain'))?.Number,
@@ -402,10 +420,11 @@ export class SoundSource {
             if (value) {
                 const binding = makeBinding(value, declaration?.name);
                 if (!binding) return;
-                const call = value.value.FunctionCall!;
+                const { expression, range } = binding.resolved!;
+                const call = expression.FunctionCall!;
                 const kind = call.function === 'Voice' ? 'voice' : call.function === 'Chip' ? 'chip' :
                     call.function === 'Oscillator' || call.args[0]?.StringLit === 'Oscillator' ? 'oscillator' : 'preset';
-                result.push({ ...this.range(value), kind, binding, expression: value.value,
+                result.push({ ...(range.start === binding.local.start ? this.range(value) : range), kind, binding, expression,
                     label: `${declaration?.name ?? 'track instrument'} ${kind}` });
             } else if (assignment?.value.ObjectLit && assignment.target.endsWith('.noteNames')) {
                 const name = assignment.target.slice(0, -'.noteNames'.length);
@@ -420,6 +439,82 @@ export class SoundSource {
         });
         this.configurationSites = result;
         return result;
+    }
+
+    setRackSolo(name: string, solo: boolean): Edit[] {
+        if (!this.declarations.has(name)) throw Error('This instrument has no editable declaration.');
+        const next = new Set(this.song.instruments.filter(instrument => instrument.soloed).map(instrument => instrument.name));
+        if (solo) next.add(name);
+        else next.delete(name);
+        const statement = this.song.program.statements.find(statement =>
+            statement.Assignment?.target === 'song.solo')?.Assignment;
+        const text = next.size ? 'song.solo = [' + [...next].join(', ') + '];' : '';
+        if (!statement) return text ? [{ start: 0, end: 0, text: text + '\n' }] : [];
+        const { start, end } = this.range(statement);
+        const stop = this.source[end] === ';' ? end + 1 : end;
+        const eol = !text ? this.source.slice(stop).match(/^\r?\n/)?.[0].length ?? 0 : 0;
+        return [{ start, end: stop + eol, text }];
+    }
+
+    setRackMute(name: string, muted: boolean): Edit[] {
+        const declaration = this.declarations.get(name);
+        const value = declaration && assignmentValue(this.source, this.range(declaration));
+        if (!declaration || !value) throw Error('This instrument has no editable declaration.');
+        const wrapped = declaration.value.FunctionCall?.function === 'Muted';
+        if (wrapped === muted) return [];
+        if (!muted) {
+            const pieces = tokens(this.source, value);
+            const opening = pieces.findIndex(token => token.text === '(');
+            const call = delimited(pieces, opening);
+            if (!call) throw Error('Could not locate the muted definition.');
+            return [
+                { start: pieces[0].start, end: pieces[opening].end, text: '' },
+                { start: call.close.start, end: call.close.end, text: '' },
+            ];
+        }
+        return [{ ...value, text: 'Muted(' + this.source.slice(value.start, value.end) + ')' }];
+    }
+
+    moveRackInstrument(name: string, destination: string, side: 'before' | 'after'): Edit[] {
+        if (name === destination) return [];
+        const block = (key: string) => {
+            const declaration = this.declarations.get(key);
+            if (!declaration) throw Error('This instrument has no movable declaration.');
+            const { start, end } = this.range(declaration);
+            let stop = this.afterStatement(end);
+            const map = this.effects.get(key + '.noteNames')?.[0];
+            if (map) {
+                const range = this.range(map);
+                if (this.source.slice(stop, range.start).trim()) {
+                    throw Error('Move ' + key + ' together with its note map in Code.');
+                }
+                stop = this.afterStatement(range.end);
+            }
+            const leading = this.source.lastIndexOf('\n', start - 1) + 1;
+            const prefix = this.source.slice(leading, start);
+            if (prefix.trim()) return { start, end: stop };
+            let from = leading;
+            while (from > 0) {
+                const prior = this.source.lastIndexOf('\n', from - 2) + 1;
+                if (!this.source.slice(prior, from - 1).trimStart().startsWith('//')) break;
+                from = prior;
+            }
+            const lineEnd = this.source.indexOf('\n', stop);
+            const next = lineEnd < 0 ? this.source.length : lineEnd;
+            const tail = this.source.slice(stop, next).trimStart();
+            return { start: from, end: !tail || tail.startsWith('//') ? next : stop };
+        };
+        const moving = block(name);
+        const target = block(destination);
+        const at = side === 'before' ? target.start : target.end;
+        if (at >= moving.start && at <= moving.end) return [];
+        const moved = this.source.slice(moving.start, moving.end);
+        const separator = this.source[moving.end] === '\n' ? 1 : 0;
+        const remove = moving.end + separator;
+        return [
+            { start: moving.start, end: remove, text: separator ? '' : ' ' },
+            { start: at, end: at, text: side === 'before' ? moved + '\n' : '\n' + moved },
+        ];
     }
 
     oscillatorFields(binding: SoundBinding): ReadonlySet<InstrumentKey> {

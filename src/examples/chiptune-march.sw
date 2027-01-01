@@ -14,6 +14,7 @@ kit.noteNames = {
 
 const square = Oscillator({type: "square", gain: 0.12, attack: 0.016, release: 0.12});
 const pulse = Oscillator({type: "triangle", gain: 0.19, attack: 0.012, release: 0.14});
+const octaveReply = Oscillator({type: "additive", partials: [1, 0.45, 0.22], gain: 0.13, attack: 0.006, release: 0.11});
 const room = Reverb({roomSize: 0.25, damping: 0.64, mix: 0.10});
 song.beatsPerMinute = 92;
 song.endMode = "tail";
@@ -35,11 +36,13 @@ track melody() {
     C5@1.05 1.5
     A4@0.6 1
 
-    B4@0.65 1
-    D5@0.4 1/2
-    G5@1.05 1.5
-    F5@0.6 1
+    track.instrument = octaveReply;
+    B4@0.24 1
+    D5@0.19 1/2
+    G5@0.44 1 G6*52@0.16 0.5
+    F5@0.4 1
 
+    track.instrument = square;
     E5@0.65 1
     D5@0.6 1
     C5@1.45 2

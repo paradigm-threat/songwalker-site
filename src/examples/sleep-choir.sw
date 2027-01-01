@@ -7,6 +7,8 @@ library("Evening", "./songwalker-samples/index.json", "@CHOIR_INDEX_SHA256@");
 const choir = loadPreset("Evening/Soft Choir");
 const pad = Oscillator({type: 'sine', attack: 2.4, decay: 0.9, sustain: 0.7, release: 3.0, gain: 0.12});
 
+const glow = Oscillator({type: "additive", partials: [1, 0.12], gain: 0.07,
+    attack: 3.8, decay: 3, sustain: 0.65, release: 4.4, lowpass: 850});
 song.beatsPerMinute = 24;
 song.tuningPitch = 432;
 song.endMode = 'tail';
@@ -45,6 +47,7 @@ track chords() {
     4
     Bb3*23@5 D4*23@5
     4
+    track.instrument = glow;
     G3*22@5 C4*22@5
     4
     A3*20@5 C4*20@5

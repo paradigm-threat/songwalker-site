@@ -125,6 +125,11 @@ export function mountSampleMappingForm(root: HTMLElement, changed: (mapping: Sam
     use.onclick = applySuggestion;
 
     return {
+        setRange(low: number, high: number) {
+            fields.low.value = String(low);
+            fields.high.value = String(high);
+            input();
+        },
         show(mapping: SampleMapping, decode: () => Promise<AudioBuffer>, options: { oneKey?: boolean; prefill?: boolean } = {}) {
             job?.abort();
             decoded = undefined;

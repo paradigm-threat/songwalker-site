@@ -23,11 +23,12 @@ const bass = loadPreset("ModernEssentials/Round Sub");
 const keys = loadPreset("ModernEssentials/Wide Poly");
 const pluck = loadPreset("ModernEssentials/Glass Pluck");
 section() 4;
-section() 4;
+answer() 4;
 track section() { bassPart(); chords(); detail(); percussion(); }
+track answer() { bassPart(); chords(); detail()^A4; percussion(); }
 track bassPart() { track.instrument = bass; A2*67@0.8 1 E2*63@0.6 1 G2*63@0.8 1 D2*61@0.7 1 }
 track chords() { track.instrument = keys; C4*45@1.7 E4*42@1.7 2 D4*45@1.7 F4*42@1.7 2 }
-track detail() { track.instrument = pluck; 0.5 E5*52@0.34 1.5 C5*45@0.3 1 G4*49@0.6 1 }
+track detail() { track.instrument = pluck; track.root = E5; 0.5 E5*52@0.34 1.5 C5*45@0.3 1 G4*49@0.6 1 }
 track percussion() {
     track.instrument = drums;
     kick*74@0.25 hat*38@0.1 0.5
@@ -53,8 +54,10 @@ song.endMode = "tail";
 const organ = loadPreset("ModernEssentials/Warm Organ");
 const bell = loadPreset("ModernEssentials/Glass Bell");
 section() 4;
-section() 4;
+answer() 4;
 track section() { harmony(); bells(); }
+track answer() { harmony(); bellAnswer(); }
+track bellAnswer() { track.instrument = bell; track.effects = [Delay({beats: 0.6, feedback: 0.26, mix: 0.28})]; A4*41@0.32 1.5 C5*36@0.45 1.5 G4*35@0.85 1 }
 track harmony() { track.instrument = organ; F3*44@1.8 A3*41@1.8 2 D3*43@1.8 G3*41@1.8 2 }
 track bells() { track.instrument = bell; C5*42@0.5 1.5 G5*32@0.5 1.5 E5*35@0.7 1 }
 `],
@@ -69,8 +72,15 @@ song.roomMix = 0.07;
 const tide = loadPreset("ModernEssentials/Tidal Pad");
 const air = loadPreset("ModernEssentials/Cloud Choir");
 bed() 16;
-bed() 16;
+drift() 16;
 track bed() { floor(); halo(); }
+track drift() { floor(); softerHalo(); }
+track softerHalo() {
+    track.instrument = air;
+    track.effects = [Reverb({roomSize: 0.66, damping: 0.79, mix: 0.2})];
+    track.automation = { expression: [[0, 0.55], [8, 0.8], [16, 0.50]] };
+    E3*22@10 G3*19@10 8 A3*22@9 E4*17@9 8
+}
 track floor() { track.instrument = tide; A2*26@16 16 }
 track halo() { track.instrument = air; E3*23@9 A3*24@9 8 C4*22@9 E3*21@9 8 }
 `],

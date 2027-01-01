@@ -31,6 +31,8 @@ const lead = Oscillator({
 const pad = Oscillator({type: "triangle", gain: 0.12, attack: 0.20, release: 0.25, lowpass: 1050});
 const bass = Oscillator({type: "sine", gain: 0.16, attack: 0.025, decay: 0.16, sustain: 0.70, release: 0.10});
 
+const pluck = Oscillator({type: "triangle", gain: 0.18, attack: 0.004,
+    decay: 0.13, sustain: 0.29, release: 0.24});
 const chordEcho = Delay({beats: 3/4, feedback: 0.28, mix: 0.13});
 const chordRoom = Reverb({mix: 0.16});
 const leadEcho = Delay({beats: 3/4, feedback: 0.32, mix: 0.17});
@@ -94,6 +96,7 @@ track leadPhrase() {
     track.effects = [partCompressor, leadEcho, leadRoom];
     E4*80@0.31 2 G4*72@0.25 2
     A4*77@0.29 2 C5*66@0.25 2
+    track.instrument = pluck;
     G4*76@0.30 2 D5*74@0.25 2
     E5*77@0.29 2 C5*70@0.27 0.5
 }

@@ -22,6 +22,8 @@ const glassLead = Oscillator({
     release: 0.24
 });
 
+const replyKeys = Oscillator({type: "additive", partials: [1, 0.34, 0.12], gain: 0.16,
+    attack: 0.012, decay: 0.22, sustain: 0.48, release: 0.19});
 song.beatsPerMinute = 54;
 song.chorusMix = 0.065;
 song.delayMix = 0.05;
@@ -98,9 +100,10 @@ track melody() {
     0.75
     D5*74@1.1
     1.5
-    A4*65@0.55
+    track.instrument = replyKeys;
+    A4*65@0.35
     0.75
-    G4*64@0.57
+    G4*64@0.37
     0.75
     E4*59@0.72
     1

@@ -1,196 +1,248 @@
-import { readWorkspacePreference, saveWorkspacePreference } from './workspace-tabs';
-
-declare global {
-    var ClevertreeVisualizerSignal: {
-        drawBars: (canvas: HTMLCanvasElement, bands: ArrayLike<number>, color: string) => void;
-    } | undefined;
-}
-
-type SharedAnalyzer = { analyze: (mono: Float32Array) => Float32Array; free: () => void };
-type SharedDSP = {
-    default: (options?: { module_or_path: URL }) => Promise<unknown>;
-    SpectrumAnalyzer: new (rate: number) => SharedAnalyzer;
-};
-
-type VoiceReading = { id: string; source: string; peaks: number[] };
+import { mountTabs, readWorkspacePreference, saveWorkspacePreference } from './workspace-tabs';
+import { mountMonitorResize } from './monitor-resize';
+import { drawHistory, drawSpectrum, msPerPeak, peakDb, type PeakFrame, type PeakSample } from './monitor-plots';
 
 type VisualizerSource = {
     analyser: () => AnalyserNode | undefined;
-    voices: () => VoiceReading[];
-    playbackLabel: () => string;
-    enabled: (active: boolean) => void;
+    audioActive: () => boolean;
+    compressorReduction: () => number | undefined;
+    meterUnavailable: () => boolean;
+    ceiling: number;
 };
 
-function makeView(root: HTMLElement, compact: boolean) {
-    const title = document.createElement(compact ? 'h3' : 'h2');
-    title.textContent = 'Visualizer';
-    const source = document.createElement('p');
-    const plot = document.createElement('canvas');
-    plot.width = 640;
-    plot.height = compact ? 60 : 170;
-    plot.setAttribute('aria-hidden', 'true');
-    const meters = document.createElement('div');
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = 'Pause visualizer';
-    const header = document.createElement('div');
-    header.className = 'visualizer-heading';
-    if (!compact) header.append(title);
-    header.append(source, button);
-    root.append(header, plot);
-    if (!compact) root.append(meters);
-    const groups = new Map<string, { container: HTMLFieldSetElement; levels: HTMLMeterElement[] }>();
-    function drawVoices(voices: VoiceReading[]) {
-        if (compact) return;
-        const active = new Set(voices.map(voice => voice.id));
-        for (const [id, group] of groups) {
-            if (!active.has(id)) { group.container.remove(); groups.delete(id); }
-        }
-        for (const voice of voices) {
-            let group = groups.get(voice.id);
-            if (!group) {
-                const container = document.createElement('fieldset');
-                const legend = document.createElement('legend');
-                legend.textContent = voice.source + ' · SPC voices';
-                container.append(legend);
-                const levels = Array.from({ length: 8 }, (_, i) => {
-                    const label = document.createElement('label');
-                    label.textContent = 'Voice ' + (i + 1);
-                    const level = document.createElement('meter');
-                    level.min = 0;
-                    level.max = 1;
-                    label.append(level);
-                    container.append(label);
-                    return level;
-                });
-                group = { container, levels };
-                groups.set(voice.id, group);
-                meters.append(container);
-            }
-            group.levels.forEach((control, i) => {
-                control.value = Math.max(0, Math.min(1, voice.peaks[i] ?? 0));
-            });
-        }
-    }
-    return { root, source, plot, button, drawVoices };
-}
-
-function drawFallbackBars(canvas: HTMLCanvasElement, bands: Float32Array, color: string) {
-    const context = canvas.getContext('2d');
-    if (!context) return;
-    const { width, height } = canvas;
-    const spacing = width / bands.length;
-    context.clearRect(0, 0, width, height);
-    context.fillStyle = color;
-    bands.forEach((level, index) => {
-        const bar = Math.max(2, Math.min(1, level) * height);
-        context.fillRect(index * spacing, height - bar, Math.max(1, spacing - 2), bar);
-    });
-}
+const db = (value: number) => value > 0 ? peakDb(value).toFixed(1) : '−∞';
 
 export function mountAudioVisualizer(host: VisualizerSource) {
-    const detail = makeView(document.getElementById('panel-visualizer')!, false);
-    const strip = makeView(document.getElementById('song-visualizer-strip')!, true);
-    const toggle = document.querySelector<HTMLButtonElement>('#song-visualizer-toggle')!;
-    const editor = document.getElementById('panel-editor')!;
-    let showStrip = readWorkspacePreference('visualizer-strip') !== 'off';
+    const dock = document.querySelector<HTMLDetailsElement>('#song-visualizer-dock')!;
+    const piano = document.querySelector<HTMLDetailsElement>('#song-piano-panel')!;
+    const view = dock.querySelector<HTMLSelectElement>('#song-meter-view')!;
+    const display = dock.querySelector<HTMLElement>('#song-meter-display')!;
+    const tablist = dock.querySelector<HTMLElement>('#song-meter-tabs')!;
+    const tabs = [...tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    const tabPrefix = 'song-meter-tab-';
+    const charts = dock.querySelector<HTMLElement>('.monitor-charts')!;
+    const swipeStatus = dock.querySelector<HTMLElement>('.monitor-swipe-status')!;
+    const wide = matchMedia('(min-width: 46rem)');
+    const resize = mountMonitorResize(dock, charts);
+    const idleScroll = dock.querySelector<HTMLButtonElement>('#song-meter-idle-scroll')!;
+    const reset = dock.querySelector<HTMLButtonElement>('#song-meter-reset')!;
+    const levels = document.getElementById('song-meter-levels')!;
+    const history = dock.querySelector<HTMLElement>('#song-peak-history')!;
+    const spectrum = dock.querySelector<HTMLElement>('#song-spectrum')!;
+    const range = dock.querySelector<HTMLElement>('#song-peak-window')!;
+    const historyPlot = history.querySelector('canvas')!;
+    const spectrumPlot = spectrum.querySelector('canvas')!;
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-    let paused = reducedMotion.matches;
+    const silence: PeakSample = { input: 0, output: 0 };
+    const frames = new Array<PeakSample>(2048);
+    let idleSince: number | undefined;
+    let idleColumns = 0;
+    let scrollThroughSilence = readWorkspacePreference('meter-idle') === 'scroll';
+    const scrollWhenIdle = () => scrollThroughSilence && !reducedMotion.matches;
+    let frameCount = 0;
+    let displayFrame: PeakFrame | undefined;
+    let heldPeak = 0;
+    let clipped = false;
+    let bins: Float32Array<ArrayBuffer> | undefined;
+    let nyquist = 0;
     let timer: number | undefined;
-    let enabled = false;
-    let spectrum: Uint8Array<ArrayBuffer> | undefined;
-    const browserBands = new Float32Array(32);
-    const wave = new Float32Array(2048);
-    let dsp: SharedDSP | undefined;
-    let dspLoad: Promise<void> | undefined;
-    let fft: SharedAnalyzer | undefined;
-    let sampleRate = 0;
+    let slide = readWorkspacePreference('meter-slide') ?? 'history';
+    if (!tabs.some(tab => tab.id === tabPrefix + slide)) slide = 'history';
+    let gesture: { pointer: number; x: number; y: number } | undefined;
+    const selectSlide = mountTabs(tablist, tabPrefix, id => {
+        slide = id;
+        saveWorkspacePreference('meter-slide', slide);
+        update();
+    });
 
-    function loadSharedDSP() {
-        dspLoad ??= (async () => {
-            const url = new URL('_songwalker-visualizer/ct_music_core.js', document.baseURI);
-            const runtime: SharedDSP = await import(/* @vite-ignore */ url.href);
-            await runtime.default();
-            dsp = runtime;
-        })().catch(() => {
-            // WebAudio keeps the visualizer available when the shared DSP artifact is missing.
-        });
+    dock.open = readWorkspacePreference('visualizer-dock') !== 'off';
+    piano.open = readWorkspacePreference('piano-dock') !== 'off';
+    const savedView = readWorkspacePreference('meter-view');
+    if (savedView && [...view.options].some(option => option.value === savedView)) view.value = savedView;
+
+    function paintHistory() {
+        if (!dock.open || history.hidden) return;
+        const ceiling = displayFrame?.limited === false ? undefined : host.ceiling;
+        const seconds = drawHistory(historyPlot, frames, frameCount, ceiling);
+        if (seconds !== undefined) {
+            const guide = ceiling === undefined ? '' : ' · ' + String(ceiling).replace('-', '−') + ' dBTP ceiling';
+            const label = 'Last ' + seconds.toFixed(1) + ' s' + guide;
+            if (range.textContent !== label) range.textContent = label;
+        }
     }
 
-    function paint(readSamples: boolean) {
-        const analyser = host.analyser();
-        if (readSamples && analyser) loadSharedDSP();
-        let displayBands: Float32Array = browserBands;
-        if (readSamples && analyser && dsp) {
-            if (!fft || sampleRate !== analyser.context.sampleRate) {
-                fft?.free();
-                sampleRate = analyser.context.sampleRate;
-                fft = new dsp.SpectrumAnalyzer(sampleRate);
-                analyser.fftSize = wave.length;
+    function paintSpectrum() {
+        if (dock.open && !spectrum.hidden) drawSpectrum(spectrumPlot, bins, nyquist);
+    }
+
+    function updateReadouts() {
+        const ceiling = displayFrame?.limited === false ? 'Limiter bypassed' : 'Ceiling ' + host.ceiling + ' dBTP';
+        const reduction = displayFrame?.limited && displayFrame.reduction >= 0.05
+            ? ' · Limiter −' + displayFrame.reduction.toFixed(1) + ' dB' : '';
+        const compression = host.compressorReduction();
+        const compressor = compression === undefined ? '' : ' · Playback compressor reduction ' + Math.abs(compression).toFixed(1) + ' dB';
+        const peak = displayFrame ? 'Output peak ' + db(displayFrame.output) + ' dBTP' : '';
+        const text = displayFrame
+            ? 'Input peak ' + db(displayFrame.input) + ' dBTP · ' + peak + ' · Max ' + db(heldPeak) + ' dBTP · ' + ceiling + reduction +
+                (clipped ? ' · At or above 0 dBTP' : '') + compressor
+            : host.meterUnavailable() ? 'Peak measurement unavailable in this browser.' : '';
+        if (levels.textContent !== text) levels.textContent = text;
+    }
+
+    function append(frame: PeakSample) {
+        frames[frameCount % frames.length] = frame;
+        frameCount++;
+    }
+
+    function advanceSilence() {
+        if (!frameCount || idleColumns >= frames.length) return;
+        // The display clock keeps running even if the audio context has suspended.
+        const now = performance.now();
+        idleSince ??= now;
+        const elapsedColumns = Math.floor((now - idleSince) / msPerPeak);
+        if (elapsedColumns <= 0) return;
+        idleSince += elapsedColumns * msPerPeak;
+        const columns = Math.min(elapsedColumns, frames.length - idleColumns);
+        for (let i = 0; i < columns; i++) append(silence);
+        idleColumns += columns;
+        if (displayFrame) displayFrame = { ...displayFrame, ...silence, reduction: 0 };
+        paintHistory();
+    }
+
+    function tick() {
+        const audioActive = host.audioActive();
+        const movingInSilence = !audioActive && scrollWhenIdle() && dock.open;
+        if (movingInSilence) advanceSilence();
+        else idleSince = undefined;
+        if (dock.open && !spectrum.hidden) {
+            const analyser = audioActive ? host.analyser() : undefined;
+            if (analyser) {
+                if (analyser.fftSize !== 4096) analyser.fftSize = 4096;
+                if (bins?.length !== analyser.frequencyBinCount) bins = new Float32Array(analyser.frequencyBinCount);
+                nyquist = analyser.context.sampleRate / 2;
+                analyser.getFloatFrequencyData(bins);
+                paintSpectrum();
+            } else if (movingInSilence && bins) {
+                bins = undefined;
+                paintSpectrum();
             }
-            analyser.getFloatTimeDomainData(wave);
-            displayBands = fft.analyze(wave);
-        } else if (readSamples && analyser) {
-            if (!spectrum || spectrum.length !== analyser.frequencyBinCount) {
-                spectrum = new Uint8Array(analyser.frequencyBinCount);
-            }
-            analyser.getByteFrequencyData(spectrum);
-            for (let i = 0; i < displayBands.length; i++) {
-                const start = Math.floor((i / displayBands.length) ** 2 * spectrum.length);
-                const end = Math.max(start + 1, Math.floor(((i + 1) / displayBands.length) ** 2 * spectrum.length));
-                let peak = 0;
-                for (let bin = start; bin < end; bin++) peak = Math.max(peak, spectrum[bin]);
-                displayBands[i] = peak / 255;
-            }
-        } else if (readSamples) {
-            displayBands.fill(0);
         }
-        const description = host.playbackLabel();
-        const voices = readSamples && !detail.root.closest('[hidden]') ? host.voices() : [];
-        for (const view of [detail, strip]) {
-            if (view.root.closest('[hidden]')) continue;
-            if (view.source.textContent !== description) view.source.textContent = description;
-            if (!readSamples) continue;
-            const draw = globalThis.ClevertreeVisualizerSignal?.drawBars ?? drawFallbackBars;
-            draw(view.plot, displayBands, getComputedStyle(view.plot).color);
-            view.drawVoices(voices);
-        }
+        updateReadouts();
     }
 
     function update() {
-        const detailVisible = !detail.root.closest('[hidden]');
-        toggle.hidden = editor.hidden || detailVisible;
-        const stripVisible = !toggle.hidden && showStrip;
-        if (!stripVisible && !strip.root.hidden && strip.root.contains(document.activeElement)) {
-            const destination = detailVisible ? document.getElementById('song-view') :
-                editor.hidden ? document.querySelector<HTMLElement>('.workspace-tabs [aria-selected="true"]') : toggle;
-            destination?.focus();
+        if (wide.matches) {
+            history.hidden = view.value === 'spectrum';
+            spectrum.hidden = view.value === 'history';
         }
-        strip.root.hidden = !stripVisible;
-        toggle.setAttribute('aria-expanded', String(stripVisible));
-        const visible = detailVisible || stripVisible;
-        const active = visible && !paused && !document.hidden;
-        const meterVoices = active && detailVisible;
-        if (meterVoices !== enabled) { enabled = meterVoices; host.enabled(meterVoices); }
-        if (!active) { fft?.free(); fft = undefined; }
-        if (active && timer === undefined) timer = window.setInterval(() => paint(true), 40);
-        if (!active && timer !== undefined) { clearInterval(timer); timer = undefined; }
-        for (const view of [detail, strip]) {
-            view.button.textContent = paused ? 'Resume visualizer' : 'Pause visualizer';
+        resize(wide.matches && view.value === 'both');
+        const active = !document.hidden;
+        idleScroll.disabled = reducedMotion.matches;
+        idleScroll.setAttribute('aria-pressed', String(scrollWhenIdle()));
+        idleScroll.title = reducedMotion.matches ? 'Held during silence with reduced motion enabled' : 'Scroll through silence';
+        if (!active || !dock.open) {
+            if (timer !== undefined) window.clearInterval(timer);
+            timer = undefined;
+            idleSince = undefined;
+        } else {
+            if (timer === undefined) timer = window.setInterval(tick, msPerPeak);
+            tick();
         }
-        if (visible) paint(active);
+        paintHistory();
+        paintSpectrum();
+        updateReadouts();
     }
 
-    for (const view of [detail, strip]) {
-        view.button.onclick = () => { paused = !paused; update(); };
+    function layout() {
+        const compact = !wide.matches;
+        const focused = document.activeElement;
+        const currentTab = document.getElementById(tabPrefix + slide);
+        display.hidden = compact;
+        tablist.hidden = !compact;
+        charts.toggleAttribute('data-paged', compact);
+        gesture = undefined;
+        for (const tab of tabs) {
+            const panel = document.getElementById(tab.getAttribute('aria-controls')!)!;
+            if (compact) {
+                panel.setAttribute('role', 'tabpanel');
+                panel.setAttribute('aria-labelledby', tab.id);
+                panel.tabIndex = 0;
+            } else {
+                panel.removeAttribute('role');
+                panel.removeAttribute('aria-labelledby');
+                panel.removeAttribute('tabindex');
+            }
+        }
+        if (compact) {
+            selectSlide(slide);
+            if (focused === view || charts.contains(focused)) currentTab?.focus();
+        } else {
+            update();
+            if (tablist.contains(focused) || charts.contains(focused)) view.focus();
+        }
     }
-    toggle.onclick = () => {
-        showStrip = !showStrip;
-        saveWorkspacePreference('visualizer-strip', showStrip ? 'on' : 'off');
+
+    charts.onpointerdown = event => {
+        if (wide.matches || !event.isPrimary || event.button !== 0 || !(event.target instanceof HTMLCanvasElement)) return;
+        gesture = { pointer: event.pointerId, x: event.clientX, y: event.clientY };
+        charts.setPointerCapture(event.pointerId);
+    };
+    charts.onlostpointercapture = () => { gesture = undefined; };
+    charts.onpointerup = event => {
+        if (gesture?.pointer !== event.pointerId) return;
+        const dx = event.clientX - gesture.x;
+        const dy = event.clientY - gesture.y;
+        gesture = undefined;
+        if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.35) return;
+        const current = tabs.findIndex(tab => tab.id === tabPrefix + slide);
+        const next = tabs[current + (dx < 0 ? 1 : -1)];
+        if (!next) return;
+        const hadPanelFocus = charts.contains(document.activeElement);
+        selectSlide(next.id.slice(tabPrefix.length), hadPanelFocus);
+        swipeStatus.textContent = next.textContent + ', ' + (tabs.indexOf(next) + 1) + ' of ' + tabs.length;
+    };
+
+    function record(frame: PeakFrame) {
+        if (document.hidden || (!host.audioActive() && frame.input === 0 && frame.output === 0)) return;
+        // Ignore idle worklet frames. Only the display clock can add idle columns.
+        idleSince = undefined;
+        idleColumns = 0;
+        append(frame);
+        heldPeak = Math.max(heldPeak, frame.output);
+        clipped ||= frame.output >= 1;
+        displayFrame = frame;
+        paintHistory();
+        updateReadouts();
+    }
+
+    reset.onclick = () => {
+        frameCount = 0;
+        idleSince = undefined;
+        idleColumns = 0;
+        displayFrame = undefined;
+        heldPeak = 0;
+        clipped = false;
+        paintHistory();
+        updateReadouts();
+    };
+    idleScroll.onclick = () => {
+        scrollThroughSilence = !scrollThroughSilence;
+        saveWorkspacePreference('meter-idle', scrollThroughSilence ? 'scroll' : 'hold');
         update();
     };
-    reducedMotion.addEventListener('change', event => { if (event.matches) { paused = true; update(); } });
+    dock.ontoggle = () => {
+        saveWorkspacePreference('visualizer-dock', dock.open ? 'on' : 'off');
+        update();
+    };
+    piano.ontoggle = () => saveWorkspacePreference('piano-dock', piano.open ? 'on' : 'off');
+    view.onchange = () => { saveWorkspacePreference('meter-view', view.value); update(); };
+    reducedMotion.addEventListener('change', update);
+    wide.addEventListener('change', layout);
     document.addEventListener('visibilitychange', update);
     document.addEventListener('workspacechange', update);
-    update();
+    const observer = new ResizeObserver(() => { paintHistory(); paintSpectrum(); });
+    observer.observe(historyPlot);
+    observer.observe(spectrumPlot);
+    layout();
+    return record;
 }

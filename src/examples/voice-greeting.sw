@@ -6,6 +6,7 @@ const vocalEcho = Delay({ beats: 1/4, feedback: 0.18, mix: 0.09 });
 const vocalRoom = Reverb({ roomSize: 0.27, damping: 0.65, mix: 0.11 });
 const bell = Oscillator({ type: "sine", gain: 0.09, attack: 0.08, release: 0.8 });
 
+const glass = Oscillator({type: "additive", partials: [1, 0.40, 0.015, 0.16], gain: 0.08, attack: 0.025, release: 0.65});
 song.beatsPerMinute = 86;
 song.endMode = "release";
 song.masterGainDb = 8;
@@ -45,6 +46,7 @@ track coda() {
     track.instrument = bell;
     D4@1.5 1.5
     A3@1.5 1.5
+    track.instrument = glass;
     D3@3
     A3@3 4
 }

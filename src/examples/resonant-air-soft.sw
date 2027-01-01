@@ -7,6 +7,8 @@ const air = Oscillator({
     type: "saw", highpass: 850, attack: 7, decay: 5, sustain: 0.75,
     release: 9, gain: 0.045
 });
+const undertone = Oscillator({type: "triangle", gain: 0.045, attack: 7, decay: 5,
+    sustain: 0.78, release: 8, lowpass: 780});
 const softRoom = Reverb({roomSize: 0.83, damping: 0.66, mix: 0.26});
 const slowEcho = Delay({beats: 0.9, feedback: 0.58, mix: 0.56});
 const darkHall = Reverb({roomSize: 0.97, damping: 0.68, mix: 0.59});
@@ -19,6 +21,7 @@ song.endMode = "tail";
 
 anchor();
 harmony();
+undertoneAtTurn();
 colour() 40;
 
 track anchor() {
@@ -49,4 +52,11 @@ track colour() {
     F4*46@11 9
     D5*44@11 9
     G4*47@8 9
+}
+
+track undertoneAtTurn() {
+    track.instrument = undertone;
+    17
+    D4*26@11 11
+    C4*24@11 11
 }

@@ -8,6 +8,7 @@ drums.noteNames = {
     kick: { voiceId: "kick", note: "C2" },
     snare: { voiceId: "snare", note: "D2" },
     hat: { voiceId: "hat.closed", note: "F#2" },
+    ride: { voiceId: "ride", note: "Eb3" },
 };
 const bass = Oscillator({type: "triangle", gain: 0.15, attack: 0.012, decay: 0.16, sustain: 0.64, release: 0.09, lowpass: 900});
 const rhythm = Oscillator({
@@ -23,6 +24,7 @@ const rhythm = Oscillator({
     lowpass: 2300
 });
 
+const chorusComp = Compressor({threshold: -28, ratio: 2, attack: 0.02, release: 0.14});
 song.beatsPerMinute = 88;
 song.roomMix = 0.035;
 
@@ -32,7 +34,7 @@ powerChords();
 
 track backbeat() {
     track.instrument = drums;
-    for (let bar = 0; bar < 4; bar++) {
+    for (let bar = 0; bar < 2; bar++) {
         // Kick on 1 and 3, snare on 2 and 4, closed hats on the eighths.
         kick*114@0.25 hat*51@0.1 0.5
         hat*36@0.1 0.5
@@ -42,6 +44,12 @@ track backbeat() {
         hat*36@0.1 0.5
         snare*116@0.25 hat*50@0.1 0.5
         hat*40@0.1 0.5
+    }
+    for (let bar = 0; bar < 2; bar++) {
+        kick*111@0.25 ride*60@0.35 1
+        snare*112@0.25 ride*43@0.32 1
+        kick*104@0.25 ride*57@0.35 1
+        snare*115@0.25 ride*47@0.40 1
     }
 }
 
@@ -57,6 +65,7 @@ track powerChords() {
     track.instrument = rhythm;
     E3*66@0.75 B3*60@0.75 2 E3*59@0.5 B3*53@0.5 2
     G3*66@0.75 D4*60@0.75 2 G3*59@0.5 D4*53@0.5 2
+    track.effects = [chorusComp];
     A3*66@0.75 E4*60@0.75 2 A3*59@0.5 E4*53@0.5 2
     E3*68@0.75 B3*62@0.75 2 E3*61@1.2 B3*55@1.2 2
 }
