@@ -138,7 +138,6 @@ export function mountStudioChat(openPrivateReview: () => void, openSettings: () 
 
     function sync() {
         const selected = visible && enabledSetting.checked && !tab.hidden && !panel.hidden && !document.hidden &&
-            document.body.dataset.songWorkspaceMode === 'studio' &&
             document.body.dataset.songActiveWorkspace === 'chat';
         if (selected) {
             if (retry.hidden) void open();

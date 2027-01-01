@@ -70,7 +70,7 @@ export function mountLocalLibrary(readContent: () => { content: SongContent; per
     const queue = library.querySelector<HTMLButtonElement>('#song-project-queue')!;
     const status = library.querySelector<HTMLElement>('#song-project-status')!;
     const empty = library.querySelector<HTMLElement>('#song-saved-empty')!;
-    const search = document.querySelector<HTMLInputElement>('#song-library-search')!;
+    const search = library.querySelector<HTMLInputElement>('#song-project-search')!;
     let songs: SavedSong[] = [];
     let selected = '';
     let busy = false;
@@ -112,6 +112,10 @@ export function mountLocalLibrary(readContent: () => { content: SongContent; per
     render();
     void refresh();
     document.querySelector('#panel-player')!.addEventListener('workspaceactivate', () => void refresh());
+    const drawer = document.querySelector<HTMLDetailsElement>('#song-file-drawer')!;
+    drawer.addEventListener('toggle', () => {
+        if (drawer.open) void refresh();
+    });
     save.onclick = () => void trackSave(async () => {
         if (busy) return;
         busy = true;

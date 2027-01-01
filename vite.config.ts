@@ -5,6 +5,7 @@ import { resolve } from 'path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { homepageExamples, homepageExamplesPlugin } from './scripts/homepage-choir.mjs';
 import { addVocalExamples } from './scripts/vocal-examples.mjs';
+import { bundledExamples } from './scripts/example-list.mjs';
 import { addModernEssentials, modernExamples } from './scripts/modern-essentials.mjs';
 import { addReleaseSampleCatalog } from './scripts/release-sample-catalog.mjs';
 import { editorTemplates, readInstrumentEditor } from './src/instrument-hook-contract';
@@ -63,31 +64,7 @@ const sampleCatalog = process.env.SONGWALKER_EXAMPLE_CATALOG;
 if (process.env.SONGWALKER_MODERN_CATALOG && !modern) throw Error('Modern Essentials catalog is missing');
 
 const exampleList = [
-    ['first-groove', 'First Groove'],
-    ['sleep-choir', 'Evening Choir'],
-    ['talking-choir', 'Frère Jacques (Talking Choir)'],
-    ['phrase-sampler-harmony', 'Phrase Sampler Harmony'],
-    ['phrase-sampler-instrument', 'Phrase Sampler Instrument'],
-    ['silver-moon-vocal', 'Silver Moon (Vocal Tuning)'],
-    ['slow-vocal-melodies', 'One Voice, Two New Melodies'],
-    ['feel-the-rhythm-vocal', 'Feel the Rhythm (Human Vocal Tuning)'],
-    ['synth-waves', 'Synth Waves'],
-    ['slow-echo', 'Slow Echo'],
-    ['synth-audition', 'Synth Audition Bank'],
-    ['resonant-air-soft', 'Resonant Air (Soft Sweep)'],
-    ['resonant-air-brighter', 'Resonant Air (Brighter Sweep)'],
-    ['voice-greeting', 'Voice Greeting'],
-    ['chiptune-march', 'Chiptune March'],
-    ['piano-ballad', 'Piano Ballad', true],
-    ['rock-beat', 'Rock Beat'],
-    ['jazz-cafe', 'Jazz Café', true],
-    ['funk-slap', 'Funk Slap', true],
-    ['latin-groove', 'Latin Groove', true],
-    ['orchestral-sketch', 'Orchestral Sketch', true],
-    ['harp-and-strings', 'Harp &amp; Strings', true],
-    ['ambient-drift', 'Ambient Drift', true],
-    ['432hz-meditation', '432 Hz Meditation', true],
-    ['composite-demo', 'Composite Demo'],
+    ...bundledExamples,
     ...(modern ? modernExamples.map(([slug, name]) => [slug, name]) : []),
 ].filter(([, , needsCatalog]) => !needsCatalog || sampleCatalog) as [string, string, boolean?][];
 
@@ -157,6 +134,8 @@ function siteBranding(): Plugin {
                 if (context.path !== '/index.html' && context.path !== '/') return html;
                 return html.replace(/%SITE_(NAME|TITLE|DESCRIPTION|URL|ICON|WORKSPACE|WORKSPACE_MODE|BRAND|LOGO|CHAT_CHANNEL|INTRO)%/g,
                     (_, field: keyof typeof values) => values[field])
+                    .replace('<!-- site-wordmark -->', isSnesology ? values.NAME :
+                        `<img class="site-wordmark" src="/songwalker-wordmark.png" width="503" height="75" alt="${values.NAME}">`)
                     .replace('<!-- bundled-examples -->', exampleList.map(([slug, name]) =>
                         `<option value="${slug}">${name}</option>`).join(''))
                     .replace('<!-- site-app-links -->', isSnesology ? '' :

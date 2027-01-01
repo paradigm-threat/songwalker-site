@@ -1,4 +1,4 @@
-type WorkspacePreference = 'tab' | 'studio-tab' | 'mode' | 'view' | 'visualizer-dock' | 'meter-idle' | 'meter-view' | 'meter-slide' | 'meter-height' | 'meter-width' | 'piano-dock' | 'player-pane' | 'chat-enabled';
+type WorkspacePreference = 'tab' | 'studio-tab' | 'view' | 'visualizer-dock' | 'meter-idle' | 'meter-view' | 'meter-slide' | 'meter-height' | 'meter-width' | 'piano-dock' | 'chat-enabled';
 
 function workspaceKey(preference: WorkspacePreference) {
     return `${import.meta.env.VITE_SONG_STORAGE_KEY}_workspace_${preference}`;
@@ -29,8 +29,9 @@ export function mountTabs(tablist: HTMLElement, prefix: string, changed?: (id: s
             panel.hidden = !active;
             if (opening) panel.dispatchEvent(new Event('workspaceactivate'));
             if (active && focus) {
-                tab.focus({ preventScroll: true });
-                tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                const summary = tab.closest('details:not([open])')?.querySelector('summary');
+                (summary ?? tab).focus({ preventScroll: true });
+                if (!summary) tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
             }
         }
         changed?.(id);
@@ -41,10 +42,11 @@ export function mountTabs(tablist: HTMLElement, prefix: string, changed?: (id: s
         tab.onkeydown = event => {
             const available = tabs.filter(item => !item.hidden);
             const position = available.indexOf(tab);
+            const vertical = tablist.getAttribute('aria-orientation') === 'vertical';
             let next: HTMLButtonElement;
             switch (event.key) {
-                case 'ArrowLeft': next = available[(position + available.length - 1) % available.length]; break;
-                case 'ArrowRight': next = available[(position + 1) % available.length]; break;
+                case vertical ? 'ArrowUp' : 'ArrowLeft': next = available[(position + available.length - 1) % available.length]; break;
+                case vertical ? 'ArrowDown' : 'ArrowRight': next = available[(position + 1) % available.length]; break;
                 case 'Home': next = available[0]; break;
                 case 'End': next = available[available.length - 1]; break;
                 default: return;
@@ -76,140 +78,110 @@ export function mountWorkspaceTabs() {
     }
     placeToolbar();
     shortMobile.addEventListener('change', placeToolbar);
-    const workspace = document.querySelector<HTMLElement>('#song-editor')!;
     const tablist = document.querySelector<HTMLElement>('.workspace-navigation > .workspace-tabs')!;
-    const modeButton = document.querySelector<HTMLButtonElement>('#song-workspace-mode')!;
-    const paneButton = document.querySelector<HTMLButtonElement>('#tab-player')!;
-    const settingsButton = document.querySelector<HTMLButtonElement>('#song-player-settings')!;
-    const studioSettings = document.querySelector<HTMLButtonElement>('#song-studio-player-settings')!;
-    const pane = document.querySelector<HTMLElement>('#panel-player')!;
+    const navigation = tablist.parentElement!;
+    const menu = document.querySelector<HTMLDetailsElement>('#workspace-menu')!;
+    const menuToggle = menu.querySelector('summary')!;
+    const menuItems = menu.querySelector<HTMLElement>('.workspace-menu-items')!;
+    const transportOptions = document.querySelector<HTMLElement>('#workspace-transport-options')!;
+    const transportActions = transportOptions.parentElement!;
+    const phone = matchMedia('(max-width: 760px)');
+
+    function placeNavigation() {
+        const focused = document.activeElement as HTMLElement | null;
+        const wasMenuFocused = menu.contains(focused);
+        const wasControlFocused = tablist.contains(focused) || transportOptions.contains(focused);
+        if (phone.matches) {
+            menu.hidden = false;
+            menuItems.append(tablist, transportOptions);
+            tablist.setAttribute('aria-orientation', 'vertical');
+            if (wasControlFocused) menuToggle.focus({ preventScroll: true });
+        } else {
+            navigation.insertBefore(tablist, menu);
+            transportActions.append(transportOptions);
+            tablist.removeAttribute('aria-orientation');
+            menu.open = false;
+            menu.hidden = true;
+            if (wasControlFocused) focused?.focus({ preventScroll: true });
+            else if (wasMenuFocused) tablist.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+        }
+    }
+    placeNavigation();
+    phone.addEventListener('change', placeNavigation);
+
+    function closeMenu(restoreFocus: boolean) {
+        if (!menu.open) return;
+        menu.open = false;
+        if (restoreFocus) menuToggle.focus({ preventScroll: true });
+    }
+    menuItems.addEventListener('click', event => {
+        const button = (event.target as Element).closest('button');
+        if (button && tablist.contains(button)) closeMenu(true);
+    });
+    menu.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || !menu.open || event.defaultPrevented) return;
+        event.preventDefault();
+        closeMenu(true);
+    });
+    document.addEventListener('pointerdown', event => {
+        if (!event.composedPath().includes(menu)) closeMenu(menuItems.contains(document.activeElement));
+    });
+    document.addEventListener('focusin', event => {
+        if (!event.composedPath().includes(menu)) closeMenu(false);
+    });
+
     const fileDrawer = document.querySelector<HTMLDetailsElement>('#song-file-drawer')!;
-    const narrow = matchMedia('(max-width: 760px)');
     const scrollPositions = new Map<string, number>();
     let currentTab = 'editor';
-    let studioTab = 'editor';
-    let mode: 'player' | 'studio' = 'studio';
-    let paneOpen = readWorkspacePreference('player-pane') === 'open';
-    function renderPane() {
-        const studio = mode === 'studio';
-        paneButton.hidden = !studio;
-        settingsButton.hidden = studio;
-        paneButton.setAttribute('aria-expanded', String(studio && paneOpen));
-        document.body.toggleAttribute('data-song-player-pane', studio && paneOpen);
-        scroll.inert = !studio || (paneOpen && narrow.matches);
-        pane.setAttribute('aria-label', studio ? 'Queue and Library' : 'Player');
-    }
-    function setPane(open: boolean, focus = false) {
-        paneOpen = open;
-        saveWorkspacePreference('player-pane', open ? 'open' : 'closed');
-        renderPane();
-        if (open) pane.dispatchEvent(new Event('workspaceactivate'));
-        if (focus && open) {
-            (pane.querySelector<HTMLElement>('.ct-player-tabs [aria-selected="true"]') ?? fileDrawer.querySelector('summary'))?.focus();
-        } else if (focus) paneButton.focus();
-        document.dispatchEvent(new Event('workspacechange'));
-    }
-    paneButton.onclick = () => setPane(!paneOpen, true);
-    function showPlayerSettings() {
-        pane.querySelector<HTMLButtonElement>('ct-music [data-ct="settings"]')?.click();
-    }
-    settingsButton.onclick = studioSettings.onclick = showPlayerSettings;
-    narrow.addEventListener('change', () => {
-        if (mode === 'studio' && paneOpen && narrow.matches && scroll.contains(document.activeElement)) paneButton.focus();
-        renderPane();
-    });
-    document.addEventListener('keydown', event => {
-        if (event.key !== 'Escape' || event.defaultPrevented || mode !== 'studio' || !paneOpen ||
-            document.querySelector('dialog[open]') || (!pane.contains(document.activeElement) && document.activeElement !== paneButton)) return;
-        event.preventDefault();
-        setPane(false, true);
-    });
-    function setMode(value: typeof mode) {
-        mode = value;
-        document.body.dataset.songWorkspaceMode = mode;
-        modeButton.textContent = mode === 'player' ? 'Open Studio' : 'Back to Player';
-        tablist.hidden = mode === 'player';
-        if (mode === 'player') {
-            for (const tab of tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]')) {
-                document.getElementById(tab.getAttribute('aria-controls')!)!.hidden = true;
-            }
-            document.body.dataset.songActiveWorkspace = 'player';
-        }
-        renderPane();
-        if (mode === 'player' || paneOpen) pane.dispatchEvent(new Event('workspaceactivate'));
-        document.dispatchEvent(new Event('workspacechange'));
-        saveWorkspacePreference('mode', mode);
-    }
+    const editorTools = document.querySelector<HTMLElement>('.editor-tools')!;
+
     tablist.addEventListener('beforeworkspaceactivate', () => scrollPositions.set(currentTab, scroll.scrollTop));
     const activateTab = mountTabs(tablist, 'tab-', id => {
         currentTab = id;
-        if (paneOpen && narrow.matches) setPane(false);
+        saveWorkspacePreference('tab', id);
         document.body.dataset.songActiveWorkspace = id;
-        if (mode === 'studio') {
-            studioTab = id;
-            saveWorkspacePreference('studio-tab', id);
-        }
-        scroll.scrollTop = scrollPositions.get(id) ?? 0;
-        if (mode === 'studio') saveWorkspacePreference('tab', id);
-        document.querySelector<HTMLElement>('.editor-tools')!.hidden = id !== 'editor';
+        transportOptions.hidden = id === 'player';
+        editorTools.hidden = id !== 'editor';
         document.dispatchEvent(new Event('workspacechange'));
+        if (id !== 'player') scroll.scrollTop = scrollPositions.get(id) ?? 0;
     });
 
-    function showPlayer() {
-        setMode('player');
-        modeButton.focus();
+    function back() {
+        if (currentTab !== 'player') activateTab('player', true);
     }
-
-    modeButton.onclick = () => {
-        if (mode === 'studio') {
-            showPlayer();
-            return;
-        }
-        setMode('studio');
-        activateTab(studioTab, true);
-    };
+    document.addEventListener('songwalker-workspace-back', back);
     tablist.addEventListener('keydown', event => {
-        if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]') ||
-            document.documentElement.classList.contains('songwalker-expanded')) return;
+        if (currentTab === 'player' || event.key !== 'Escape' || event.defaultPrevented || menu.open || document.querySelector('dialog[open]')) return;
         event.preventDefault();
-        showPlayer();
+        back();
     });
     return {
         activate(id: string, focus = false) {
-            if (id === 'player' || id === 'library') {
-                if (mode === 'studio') setPane(true, focus);
-                if (id === 'library') fileDrawer.open = true;
+            if (id === 'library') {
+                activateTab('editor', focus);
+                fileDrawer.open = true;
                 return;
             }
-            if (mode === 'player') setMode('studio');
-            if (paneOpen && narrow.matches) setPane(false);
             activateTab(id, focus);
         },
         restore() {
             const saved = readWorkspacePreference('tab');
-            const rememberedStudioTab = readWorkspacePreference('studio-tab') ?? saved;
-            if (rememberedStudioTab && rememberedStudioTab !== 'player' &&
-                document.getElementById('tab-' + rememberedStudioTab)?.parentElement === tablist) {
-                studioTab = rememberedStudioTab;
-            }
-            if (studioTab === 'chat') studioTab = 'editor';
             const query = new URLSearchParams(location.search);
-            const selectedMode = query.has('example') || (query.get('tab') === 'chat' && !document.getElementById('tab-chat')?.hidden) ? 'studio'
-                : query.get('mode') ?? readWorkspacePreference('mode') ?? workspace.dataset.workspaceMode;
-            setMode(selectedMode === 'player' ? 'player' : 'studio');
-            if (mode === 'player') return;
-            if (query.has('example')) { activateTab('editor'); return; }
-            if (query.get('tab') === 'chat' && !document.getElementById('tab-chat')?.hidden) {
+            if (!query.has('example') && query.get('tab') === 'chat' &&
+                !document.getElementById('tab-chat')?.hidden) {
                 activateTab('chat');
                 return;
             }
             const view = readWorkspacePreference('view');
             if (view === 'instruments' || view === 'visualizer') saveWorkspacePreference('view', '');
-            if (view === 'instruments' && (!saved || saved === 'editor')) {
-                activateTab('instruments');
-                return;
-            }
-            activateTab(studioTab);
+            const prior = saved ?? readWorkspacePreference('studio-tab');
+            const priorTab = prior && document.getElementById('tab-' + prior);
+            const remembered = prior !== 'chat' && priorTab && !priorTab.hidden && tablist.contains(priorTab) ? prior : null;
+            const initial = query.has('example') ? 'editor'
+                : view === 'instruments' && (!remembered || remembered === 'editor') ? 'instruments'
+                : remembered ? remembered
+                : document.body.dataset.siteWorkspace === 'player' ? 'player' : 'editor';
+            activateTab(initial);
         },
     };
 }

@@ -122,7 +122,7 @@ export function mountAudioVisualizer(host: VisualizerSource) {
                 nyquist = analyser.context.sampleRate / 2;
                 analyser.getFloatFrequencyData(bins);
                 paintSpectrum();
-            } else if (movingInSilence && bins) {
+            } else if ((audioActive || movingInSilence) && bins) {
                 bins = undefined;
                 paintSpectrum();
             }

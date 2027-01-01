@@ -336,29 +336,14 @@
 
 <body data-site-workspace="%SITE_WORKSPACE_MODE%" data-site-brand="%SITE_BRAND%" data-chat-channel="%SITE_CHAT_CHANNEL%">
     <a class="skip-editor" href="#song-editor">Skip to workspace</a>
-    <header class="publication-nav site-chrome">
-        <a class="publication-logo" href="/" aria-label="%SITE_NAME% home">
-            <img src="%SITE_LOGO%" alt="" height="28">
-        </a>
-        <nav aria-label="Site navigation">
-            <a href="#studio">Composer</a>
-            <a href="#about">About</a>
-            <!-- site-learn-link -->
-            <a href="/keyboard.html">Keyboard</a>
-            <!-- site-downloads-link -->
-        </nav>
-    </header>
     <main id="site-content" class="publication">
-        <section class="publication-intro" id="site-intro" aria-labelledby="publication-title">
-            <h1 id="publication-title" tabindex="-1">%SITE_NAME%</h1>
-            <p>%SITE_INTRO%</p>
-        </section>
         <section id="studio" class="studio-shell" aria-label="%SITE_NAME% workspace">
     <header class="site-header">
-        <span class="workspace-brand" aria-hidden="true">%SITE_NAME%</span>
+        <h1><a href="/"><!-- site-wordmark --></a></h1>
         <nav class="workspace-navigation" aria-label="Workspace navigation">
             <div class="workspace-tabs" role="tablist" aria-label="Workspace">
-                <button type="button" role="tab" id="tab-editor" aria-controls="panel-editor" aria-selected="true">%SITE_WORKSPACE%</button>
+                <button type="button" role="tab" id="tab-player" aria-controls="panel-player" aria-selected="false" tabindex="-1">Player</button>
+                <button type="button" role="tab" id="tab-editor" aria-controls="panel-editor" aria-selected="true">Editor</button>
                 <button type="button" role="tab" id="tab-instruments" aria-controls="panel-instruments" aria-selected="false" tabindex="-1">Instruments</button>
                 <button type="button" role="tab" id="tab-quality" aria-controls="panel-quality" aria-selected="false" tabindex="-1">Audio QA<span id="qa-tab-count" hidden></span></button>
                 <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
@@ -366,14 +351,16 @@
                 <button type="button" role="tab" id="tab-chat" aria-controls="panel-chat" aria-selected="false" tabindex="-1">Chat</button>
                 <button type="button" role="tab" id="tab-help" aria-controls="panel-help" aria-selected="false" tabindex="-1">Help</button>
             </div>
-            <button id="tab-player" type="button" aria-controls="panel-player" aria-expanded="false" hidden>Queue and Library</button>
-            <button id="song-player-settings" type="button" aria-haspopup="dialog" hidden>Settings</button>
-            <button id="song-workspace-mode" type="button" aria-controls="song-editor">Open Studio</button>
-            <button id="full-window-btn" type="button" aria-controls="song-editor">Full window</button>
+            <details id="workspace-menu" class="workspace-menu" hidden>
+                <summary id="workspace-menu-toggle" aria-controls="workspace-menu-items">
+                    Menu <svg aria-hidden="true"><use href="/editor-icons.svg#chevron-down"></use></svg>
+                </summary>
+                <div id="workspace-menu-items" class="workspace-menu-items"></div>
+            </details>
         </nav>
     </header>
 
-    <div id="song-editor" tabindex="-1" data-default-workspace="editor" data-workspace-mode="%SITE_WORKSPACE_MODE%">
+    <div id="song-editor" tabindex="-1">
     <div class="workspace-header">
     <div class="toolbar">
         <div class="transport-actions">
@@ -397,41 +384,41 @@
                 </details>
             </div>
             <button id="stop-btn" type="button"><svg aria-hidden="true"><use href="/editor-icons.svg#stop"></use></svg>Stop</button>
-            <div class="transport-record-output">
-                <button id="song-record" type="button"><svg aria-hidden="true"><use href="/editor-icons.svg#record"></use></svg><span id="song-record-label">Record</span></button>
+            <button id="song-record" type="button"><svg aria-hidden="true"><use href="/editor-icons.svg#record"></use></svg><span id="song-record-label">Record</span></button>
+            <div id="workspace-transport-options">
                 <label class="transport-output-label">Output
                     <select id="song-audio-output" aria-describedby="song-audio-output-help"><option value="">System default</option></select>
                 </label>
+                <button id="song-audio-output-choose" type="button" aria-describedby="song-audio-output-help" hidden></button>
+                <button id="song-record-quantize" type="button" aria-pressed="false"
+                    aria-label="Quantize recorded note starts" title="Snap recorded note starts to the nearest sixteenth note">
+                    Quantize <span data-quantize-state aria-hidden="true">Off</span>
+                </button>
+                <button id="song-midi-quick-connect" class="primary" type="button" aria-describedby="song-midi-connection">Connect MIDI</button>
+                <button id="song-midi-edit" type="button" aria-pressed="false" aria-describedby="song-midi-target">MIDI Edit</button>
+                <label class="transport-midi-octave">MIDI octave
+                    <select id="song-midi-octave">
+                        <option value="-4">−4</option>
+                        <option value="-3">−3</option>
+                        <option value="-2">−2</option>
+                        <option value="-1">−1</option>
+                        <option value="0" selected>0</option>
+                        <option value="1">+1</option>
+                        <option value="2">+2</option>
+                        <option value="3">+3</option>
+                        <option value="4">+4</option>
+                    </select>
+                </label>
+                <label id="song-midi-length-control" hidden>Quantize Length
+                    <select id="song-midi-length">
+                        <option value="0">Off</option>
+                        <option value="0.125">1/32</option>
+                        <option value="0.25">1/16</option>
+                        <option value="0.5">1/8</option>
+                        <option value="1">1/4</option>
+                    </select>
+                </label>
             </div>
-            <button id="song-audio-output-choose" type="button" aria-describedby="song-audio-output-help" hidden></button>
-            <button id="song-record-quantize" type="button" aria-pressed="false"
-                aria-label="Quantize recorded note starts" title="Snap recorded note starts to the nearest sixteenth note">
-                Quantize <span data-quantize-state aria-hidden="true">Off</span>
-            </button>
-            <button id="song-midi-quick-connect" class="primary" type="button" aria-describedby="song-midi-connection">Connect MIDI</button>
-            <button id="song-midi-edit" type="button" aria-pressed="false" aria-describedby="song-midi-target">MIDI Edit</button>
-            <label class="transport-midi-octave">MIDI octave
-                <select id="song-midi-octave">
-                    <option value="-4">−4</option>
-                    <option value="-3">−3</option>
-                    <option value="-2">−2</option>
-                    <option value="-1">−1</option>
-                    <option value="0" selected>0</option>
-                    <option value="1">+1</option>
-                    <option value="2">+2</option>
-                    <option value="3">+3</option>
-                    <option value="4">+4</option>
-                </select>
-            </label>
-            <label id="song-midi-length-control" hidden>Quantize Length
-                <select id="song-midi-length">
-                    <option value="0">Off</option>
-                    <option value="0.125">1/32</option>
-                    <option value="0.25">1/16</option>
-                    <option value="0.5">1/8</option>
-                    <option value="1">1/4</option>
-                </select>
-            </label>
         </div>
         <div class="transport-sliders">
             <label class="song-seek-label">Position <input id="song-seek" type="range" min="0" max="1" value="0" step="0.25" disabled></label>
@@ -450,12 +437,6 @@
     <div id="song-preset-host"></div>
     <section class="workspace-panel" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
         <div class="settings-grid">
-            <fieldset class="settings-group">
-                <legend>Player</legend>
-                <div class="settings-fields">
-                    <button type="button" id="song-studio-player-settings" aria-haspopup="dialog">Appearance and playback settings</button>
-                </div>
-            </fieldset>
             <fieldset class="settings-group">
                 <legend>Community</legend>
                 <div class="settings-fields">
@@ -623,6 +604,57 @@
         </div>
     </section>
     <div class="editor-wrapper" id="panel-editor" role="tabpanel" aria-labelledby="tab-editor">
+        <details id="song-file-drawer">
+        <summary>Song files</summary>
+        <div id="panel-library" class="studio-player-browser workspace-panel">
+        <div class="roll-tools song-file-actions">
+            <button id="new-btn" type="button">New song</button>
+            <button id="open-btn" type="button">Open song or MIDI</button>
+            <button id="save-btn" type="button">Export .sw</button>
+            <button id="voice-archive-btn" type="button" hidden>Export voice archive</button>
+        </div>
+        <div class="song-library-sections">
+            <section aria-labelledby="song-examples-heading">
+                <h3 id="song-examples-heading">Examples</h3>
+                <label class="song-library-search">Search examples <input id="song-library-search" type="search"></label>
+
+                <select id="song-select" size="6" aria-labelledby="song-examples-heading">
+                    <!-- bundled-examples -->
+                </select>
+                <p id="song-examples-empty" hidden>No matching examples.</p>
+                <div class="roll-tools">
+                    <button id="song-examples-play-all" type="button">Play all examples</button>
+                    <button id="song-example-open" type="button" disabled>Play from selected example</button>
+                    <button id="song-example-queue" type="button" disabled>Add to queue</button>
+                </div>
+                <p id="song-example-status" role="status"></p>
+            </section>
+            <section id="panel-saved" aria-labelledby="song-saved-heading">
+                <h3 id="song-saved-heading">Save to My Songs</h3>
+                <label class="song-library-search legacy-project-browser">
+                    Search saved songs <input id="song-project-search" type="search">
+                </label>
+                <select class="legacy-project-browser" id="song-projects" size="4" aria-labelledby="song-saved-heading"></select>
+                <p class="legacy-project-browser" id="song-saved-empty" hidden></p>
+                <div class="roll-tools">
+                    <label>Song name <input id="song-project-name" maxlength="80" placeholder="Untitled song"></label>
+                    <button id="song-project-save" type="button">Save to My Songs</button>
+                    <button class="legacy-project-browser" id="song-project-open" type="button" disabled>Play saved song</button>
+                    <button class="legacy-project-browser" id="song-project-queue" type="button" disabled>Add to queue</button>
+                    <p id="song-project-status" role="status"></p>
+                </div>
+            </section>
+        </div>
+        <details class="compact-disclosure song-file-tools">
+            <summary>File tools</summary>
+            <div class="roll-tools">
+                <button id="export-btn" type="button">Export WAV</button>
+                <button id="export-midi-btn" type="button">Export MIDI</button>
+                <button id="preset-btn" type="button">Presets</button>
+            </div>
+        </details>
+        </div>
+        </details>
         <section id="songwalker-media-studio" aria-label="Media timeline" hidden></section>
         <div id="song-workspace" class="song-workspace">
             <section id="song-visual" aria-labelledby="song-visual-title">
@@ -1007,6 +1039,7 @@
         <div id="song-chat-room" aria-label="Public chat room"></div>
     </section>
     <section class="workspace-panel" id="panel-help" role="tabpanel" aria-labelledby="tab-help" hidden>
+        <p class="site-chrome"><a href="#about">About %SITE_NAME%</a></p>
         <div class="help-sections">
             <details class="help-section" open>
                 <summary>Getting started</summary>
@@ -1038,56 +1071,9 @@
         </div>
     </section>
     </div>
-    <section class="studio-player" id="panel-player" aria-label="Queue and Library">
+    <section class="studio-player" id="panel-player" role="tabpanel" aria-labelledby="tab-player">
         <div id="song-shared-player" aria-label="Music player"></div>
         <span id="song-player-title" hidden>Current song</span>
-        <button id="song-player-edit" type="button">Edit current song</button>
-        <details id="song-file-drawer">
-        <summary>Song files</summary>
-        <div id="panel-library" class="studio-player-browser workspace-panel">
-        <label class="song-library-search legacy-project-browser">Search songs <input id="song-library-search" type="search"></label>
-        <div class="roll-tools song-file-actions">
-            <button id="new-btn" type="button">New song</button>
-            <button id="open-btn" type="button">Open song or MIDI</button>
-            <button id="save-btn" type="button">Export .sw</button>
-            <button id="voice-archive-btn" type="button" hidden>Export voice archive</button>
-        </div>
-        <div class="song-library-sections">
-            <section class="legacy-project-browser" aria-labelledby="song-examples-heading">
-                <h3 id="song-examples-heading">Examples</h3>
-                <select id="song-select" size="6" aria-labelledby="song-examples-heading">
-                    <!-- bundled-examples -->
-                </select>
-                <p id="song-examples-empty" hidden>No matching examples.</p>
-                <div class="roll-tools">
-                    <button id="song-example-open" type="button" disabled>Play example</button>
-                    <button id="song-example-queue" type="button" disabled>Add to queue</button>
-                </div>
-                <p id="song-example-status" role="status"></p>
-            </section>
-            <section id="panel-saved" aria-labelledby="song-saved-heading">
-                <h3 id="song-saved-heading">Save to My Songs</h3>
-                <select class="legacy-project-browser" id="song-projects" size="4" aria-labelledby="song-saved-heading"></select>
-                <p class="legacy-project-browser" id="song-saved-empty" hidden></p>
-                <div class="roll-tools">
-                    <label>Song name <input id="song-project-name" maxlength="80" placeholder="Untitled song"></label>
-                    <button id="song-project-save" type="button">Save to My Songs</button>
-                    <button class="legacy-project-browser" id="song-project-open" type="button" disabled>Play saved song</button>
-                    <button class="legacy-project-browser" id="song-project-queue" type="button" disabled>Add to queue</button>
-                    <p id="song-project-status" role="status"></p>
-                </div>
-            </section>
-        </div>
-        <details class="compact-disclosure song-file-tools">
-            <summary>File tools</summary>
-            <div class="roll-tools">
-                <button id="export-btn" type="button">Export WAV</button>
-                <button id="export-midi-btn" type="button">Export MIDI</button>
-                <button id="preset-btn" type="button">Presets</button>
-            </div>
-        </details>
-        </div>
-        </details>
     </section>
     </div>
     <p id="midi-file-status" class="midi-file-status" role="status"></p>
@@ -1181,6 +1167,22 @@
     </div>
         </section>
 
+    <header class="publication-nav site-chrome">
+        <a class="publication-logo" href="/" aria-label="%SITE_NAME% home">
+            <img src="%SITE_LOGO%" alt="" height="28">
+        </a>
+        <nav aria-label="Site navigation">
+            <a href="#studio">Composer</a>
+            <a href="#about">About</a>
+            <!-- site-learn-link -->
+            <a href="/keyboard.html">Keyboard</a>
+            <!-- site-downloads-link -->
+        </nav>
+    </header>
+        <section class="publication-intro site-chrome" id="site-intro" aria-labelledby="publication-title">
+            <h2 id="publication-title" tabindex="-1">%SITE_NAME%</h2>
+            <p>%SITE_INTRO%</p>
+        </section>
         <!-- site-article -->
     </main>
 

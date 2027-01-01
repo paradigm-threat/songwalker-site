@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "indexnow": "node scripts/submit-indexnow.mjs",
     "build:webos": "node scripts/package-webos.mjs",
+    "pretest:source": "npm run build:note-engine",
     "test:source": "node --test tests/source-edit.test.mjs tests/mastering.test.mjs",
     "predev": "npm run build:note-engine",
     "prebuild": "npm run build:note-engine",

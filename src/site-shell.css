@@ -1,5 +1,6 @@
 .publication-nav,
-.publication {
+.publication-intro,
+.publication-article {
     width: min(100%, 94rem);
     margin-inline: auto;
     padding-inline: clamp(.65rem, 3vw, 2rem);
@@ -47,7 +48,7 @@
 .publication-intro {
     padding-block: clamp(1.2rem, 4vw, 2.5rem) 1.2rem;
 }
-.publication-intro h1 {
+.publication-intro h2 {
     font-size: clamp(1.65rem, 3.2vw, 2.9rem);
     line-height: 1.12;
 }
@@ -61,18 +62,11 @@
 .studio-shell {
     display: flex;
     flex-direction: column;
-    block-size: clamp(32rem, 82dvh, 56rem);
+    block-size: 100dvh;
     min-inline-size: 0;
-    border: 1px solid var(--border);
-    border-radius: .65rem;
     background: var(--bg);
 }
 .studio-shell > .site-header { flex-shrink: 0; }
-.workspace-brand {
-    display: none;
-    color: var(--text);
-    font-weight: 650;
-}
 .publication-article {
     padding-block: clamp(1.35rem, 4vw, 3rem);
 }
@@ -88,31 +82,7 @@
 }
 .publication-features h3 { font-size: 1rem; }
 
-html.songwalker-expanded body {
-    block-size: 100dvh;
-    overflow: hidden;
-}
-html.songwalker-expanded .site-chrome,
-html.songwalker-expanded .publication-intro p { display: none; }
-html.songwalker-expanded .publication-intro {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-}
-html.songwalker-expanded .publication {
-    width: 100%;
-    padding: 0;
-}
-html.songwalker-expanded .studio-shell {
-    block-size: 100dvh;
-    border: 0;
-    border-radius: 0;
-}
-@media (min-width: 761px) {
-    html.songwalker-expanded .workspace-brand { display: block; }
-}
+.tv-controls .site-chrome { display: none; }
 
 .studio-chat {
     display: flex;
@@ -138,11 +108,12 @@ html.songwalker-expanded .studio-shell {
     block-size: clamp(21rem, 54dvh, 37rem);
     min-block-size: 0;
 }
-/* The Studio header owns window layout for the embedded room. */
+/* Keep the room within the Studio layout. */
 #song-chat-room [data-role="dock-tools"],
 #song-chat-room [data-overflow-key="dock"],
 #song-chat-room [data-overflow-dock],
-#song-chat-room [data-role="si-fullscreen"] { display: none !important; }
+#song-chat-room [data-role="si-fullscreen"],
+#song-chat-room [data-role="chrome-fullscreen"] { display: none !important; }
 
 #qa-share-preview { margin-block: .6rem; }
 #qa-share-preview textarea { display: block; inline-size: min(100%, 48rem); }

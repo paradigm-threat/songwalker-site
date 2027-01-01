@@ -11,7 +11,6 @@ import { mountAudioVisualizer } from './audio-visualizer';
 import { mountAuditionCalibration, type CalibrationResult } from './audition-calibration';
 import listeningLimiterUrl from './listening-limiter.ts?worker&url';
 import type { PeakFrame } from './monitor-plots';
-import { mountWorkspaceWindow } from './workspace-window';
 import { mountStudioChat } from './studio-chat';
 import { factoryArchiveAssets, factoryLibrary, mountSoundBank } from './sound-bank';
 import { mountArchiveSampleControls } from './archive-sample-controls';
@@ -26,7 +25,7 @@ import { pianoPlayback, playbackOptions, type PlaybackTarget, type TrackCall } f
 import { enableRemoteNavigation } from './tv-navigation';
 import { localSongId, mountLocalLibrary, readLocalSong, saveLocalDraft } from './local-library';
 import { mountSharedPlayer, projectTrack } from './shared-player';
-import { mountTabs, mountWorkspaceTabs } from './workspace-tabs';
+import { mountTabs, mountWorkspaceTabs, readWorkspacePreference, saveWorkspacePreference } from './workspace-tabs';
 import { mountMidiRecorder } from './midi-recorder';
 import { mountInstrumentEditor, type InstrumentEditorTarget, type InstrumentDraft } from './instrument-editor';
 import type { EditorValues } from './instrument-hook';
@@ -705,6 +704,7 @@ async function main() {
     const presetBtn = document.getElementById('preset-btn')!;
     const songSelect = document.getElementById('song-select') as HTMLSelectElement;
     const examples = [...songSelect.options];
+    const examplePlaylist = examples.map(option => projectTrack('example', option.value, option.text));
     const exampleOpen = document.querySelector<HTMLButtonElement>('#song-example-open')!;
     const exampleQueue = document.querySelector<HTMLButtonElement>('#song-example-queue')!;
     const exampleStatus = document.querySelector<HTMLElement>('#song-example-status')!;
@@ -740,11 +740,6 @@ async function main() {
     fallbackSelect.addEventListener('change', () => {
         try { localStorage.setItem(fallbackStorageKey, fallbackSelect.value); } catch { /* Session only. */ }
     });
-
-    mountWorkspaceWindow(
-        document.querySelector<HTMLButtonElement>('#full-window-btn')!,
-        () => editor.layout(),
-    );
 
     /** Clear all status bar errors/warnings and Monaco markers. */
     function clearStatusErrors() {
@@ -1708,8 +1703,8 @@ async function main() {
         const published = bank?.presets.map(preset => ({ id: 'factory:' + preset.name, name: preset.name,
             factory: true, config: { waveform: 'triangle', preset_ref: bank.alias + '/' + preset.name } })) ?? [];
         const listed = [...project, ...published];
-        const useFallback = !listed.some(sound => sound.config);
-        const next = useFallback ? [...listed, sinePreview] : listed;
+        const useFallback = !project.some(sound => sound.config);
+        const next = useFallback ? [sinePreview, ...listed] : listed;
         const previous = previewSounds.find(sound => sound.id === instrumentPicker.value);
         const key = preferredPreviewId || instrumentPicker.value;
         const names = (sounds: PreviewSound[]) => JSON.stringify(sounds.map(sound => [sound.id, sound.name, Boolean(sound.config)]));
@@ -1791,11 +1786,12 @@ async function main() {
     }
 
     recordListeningPeak = mountAudioVisualizer({
-        analyser: () => mixAnalyser,
+        analyser: () => player.isPlaying || auditionPlayer.isAuditioning
+            ? mixAnalyser : shared?.player.getPlaybackAnalyser() ?? undefined,
         compressorReduction: () => songMonitor?.boosted ? songMonitor.dynamics.reduction : undefined,
         meterUnavailable: () => Boolean(limiterStatus.textContent),
         ceiling: listeningCeilingDbtp,
-        audioActive: () => player.isPlaying || auditionPlayer.isAuditioning,
+        audioActive: () => player.isPlaying || auditionPlayer.isAuditioning || Boolean(shared?.controls.getState().playing),
     });
 
     function sampleMappings(draft: InstrumentDraft): SampleMapping[] {
@@ -2452,8 +2448,12 @@ async function main() {
             if (index < 0) return;
             void player.unlock().catch(error => showStatusError(String(error)));
             await sharedReady;
-            if (shared) void shared.player.playTracks(list.slice(index));
-            else showStatusError('The shared Music player is unavailable.');
+            if (shared) {
+                if (kind === 'example') {
+                    const selected = list[index];
+                    void shared.player.playTracks(examplePlaylist, examplePlaylist.findIndex(track => track.id === selected.id));
+                } else void shared.player.playTracks(list, index);
+            } else showStatusError('The shared Music player is unavailable.');
         };
         add.onclick = async () => {
             const selected = listQueueSongs(picker, kind)[picker.selectedIndex];
@@ -2462,16 +2462,21 @@ async function main() {
         };
     }
     bindQueue(songSelect, exampleOpen, exampleQueue, 'example');
+    document.querySelector<HTMLButtonElement>('#song-examples-play-all')!.onclick = async () => {
+        void player.unlock().catch(error => showStatusError(String(error)));
+        await sharedReady;
+        if (shared) void shared.player.playTracks(examplePlaylist);
+        else exampleStatus.textContent = 'The shared Music player is unavailable.';
+    };
     bindQueue(localLibrary.picker, localLibrary.play, localLibrary.queue, 'saved');
     function syncProjectLibrary() {
         if (!shared) return;
         shared.player.setProjectTracks([
-            ...examples.map(option => projectTrack('example', option.value, option.text)),
+            ...examplePlaylist,
             ...localLibrary.tracks().map(song => projectTrack('saved', song.id, song.name)),
         ]);
     }
     localLibrary.picker.addEventListener('saved-songs-change', syncProjectLibrary);
-    document.getElementById('song-player-edit')!.onclick = () => showTab('editor', true);
 
     const linkedExample = new URLSearchParams(location.search).get('example');
     if (linkedExample && examples.some(option => option.value === linkedExample)) {
@@ -2867,9 +2872,14 @@ async function main() {
             ? true : confirmSongChange('another track'),
         hasUnsavedProject: () => lastSavedVersion !== editVersion(),
         themeChanged: applySongSourceTheme,
-        initialQueue: document.body.dataset.siteBrand === 'snesology' ? listQueueSongs(songSelect, 'example') : undefined,
+        editCurrent: () => showTab('editor', true),
+        initialQueue: examplePlaylist,
         change(state) {
             const media = Boolean(state.active && state.url && !state.url.startsWith('songwalker:'));
+            if (media && mediaPanel.hidden) {
+                const timeline = mediaPanel.querySelector('details');
+                if (timeline) timeline.open = true;
+            }
             mediaPanel.hidden = !media;
             songPanel.hidden = media;
             if (media) {

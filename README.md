@@ -15,9 +15,15 @@ in `package-lock.json`. Run `npm ci` before building the editor, then run
 
 ## Shared Music player
 
-The Player tab and Player-only mode mount a single ClevOS Home Music component. The
-shared queue owns listening playback. Studio uses the SongWalker engine to play song
-projects and keeps its live instrument audition separate.
+One SongWalker workspace contains Player, Editor, Instruments, Audio QA, Settings,
+Commands, and Help. The shared Music player owns the listening queue. Use the
+pencil in Now Playing to open Editor. Find SongWalker Examples in the Player
+Library or Editor's Song files. Expand the Visualizer in Player or Editor to see
+the in-page spectrum and SongWalker peak history.
+
+At widths up to 760 CSS pixels, a single Menu opens the workspace destinations
+and secondary editor controls. Use Enter or Space to open it, Up and Down to move
+through the destinations, and Escape to close it.
 
 For a site build, check out ClevOS Home at the revision in `scripts/music-ui.rev`.
 Run `bash scripts/stage-shared-player.sh /path/to/clevos-home`, then
@@ -52,10 +58,9 @@ Check the implementation with `npm run test:note-engine`, `npm run test:source`,
 
 ## Website and Studio
 
-The website opens around a single Studio and shared Music player. Full window
-adds `?full-window=1` without replacing the workspace. Back to site or Escape
-returns to the article. The URL can still specify the workspace with `mode` or
-choose a demo with `example`.
+The shared Player and Editor open in one viewport-height Studio. The project
+article and site links follow the workspace. Use an `example` link to open
+Editor or `tab=chat` to open the enabled Chat tab directly.
 
 The Studio Chat tab connects to the site's public room when the tab and
 workspace are visible. The Community setting hides Chat across visits on this

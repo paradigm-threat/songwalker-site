@@ -16,8 +16,9 @@ mkdirSync(destination, { recursive: true });
 const staging = mkdtempSync(join(destination, 'songwalker-app-'));
 try {
     const config = {
-        id: app, version: '0.1.0', vendor: 'Clevertree', type: 'web',
-        main: 'index.html', requiredACG: [], title: preview === '--preview' ? `${appName} Preview` : appName, icon: 'icon.png',
+        id: app, version: '0.1.1', vendor: 'Clever Tree LLC', type: 'web',
+        main: 'index.html', resolution: '1920x1080', disableBackHistoryAPI: false,
+        requiredACG: [], title: preview === '--preview' ? `${appName} Preview` : appName, icon: 'icon.png',
     };
     writeFileSync(join(staging, 'appinfo.json'), JSON.stringify(config, null, 2) + '\n');
     copyFileSync(new URL('../public/icon.png', import.meta.url), join(staging, 'icon.png'));
