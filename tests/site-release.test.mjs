@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { access, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import test from 'node:test';
 import { verifySiteRelease } from '../scripts/site-release.mjs';
 
@@ -42,6 +48,17 @@ test('checks the TV homepage, served bundle, and runtime integrity', async () =>
         const url = `http://127.0.0.1:${server.address().port}/?tv=1`;
         assert.equal((await verifySiteRelease(url, editor)).editorBundle, editorBundle);
         await assert.rejects(verifySiteRelease(url, 'b'.repeat(40)), /Expected source/);
+        const temporary = await mkdtemp(join(tmpdir(), 'songwalker-webos-preflight-'));
+        try {
+            const output = join(temporary, 'ipk');
+            const packager = fileURLToPath(new URL('../scripts/package-webos.mjs', import.meta.url));
+            await assert.rejects(promisify(execFile)(process.execPath, [
+                packager, url, output, '--preview', '--expect-revision', 'b'.repeat(40),
+            ]), /Expected source/);
+            await assert.rejects(access(output), { code: 'ENOENT' });
+        } finally {
+            await rm(temporary, { recursive: true, force: true });
+        }
         example = 'different';
         await assert.rejects(verifySiteRelease(url, editor), /different example lists/);
         example = 'fixture';
