@@ -28,6 +28,11 @@ function openPlaybackMenu() {
     return visible(menu) ? menu : null;
 }
 
+function openWorkspaceMenu() {
+    const menu = document.querySelector<HTMLDetailsElement>('#workspace-menu[open]');
+    return visible(menu) ? menu : null;
+}
+
 function backAction() {
     const dialog = openDialog();
     if (dialog) return () => {
@@ -40,10 +45,16 @@ function backAction() {
         trigger?.click();
         trigger?.focus();
     };
-    const details = document.activeElement?.closest<HTMLDetailsElement>('details[open]');
+    const details = openWorkspaceMenu() ?? document.activeElement?.closest<HTMLDetailsElement>('details[open]');
     if (details) return () => {
         details.open = false;
         details.querySelector('summary')?.focus();
+    };
+    const code = document.getElementById('song-code');
+    const codeToggle = document.getElementById('song-code-toggle');
+    if (visible(code) && visible(codeToggle)) return () => {
+        codeToggle.click();
+        codeToggle.focus();
     };
     if (document.body.dataset.songActiveWorkspace && document.body.dataset.songActiveWorkspace !== 'player') {
         return () => document.dispatchEvent(new Event('songwalker-workspace-back'));
@@ -132,8 +143,7 @@ export function enableRemoteNavigation() {
         if (!arrow) return;
 
         const dialog = openDialog();
-        const navigationMenu = document.querySelector<HTMLElement>('#workspace-menu[open]');
-        const scope = dialog ?? openPlaybackMenu() ?? navigationMenu ?? document;
+        const scope = dialog ?? openPlaybackMenu() ?? openWorkspaceMenu() ?? document;
         const controls = Array.from(scope.querySelectorAll<HTMLElement>(focusable))
             .filter(element => visible(element) && element.tabIndex >= 0);
         if (!controls.length) return;

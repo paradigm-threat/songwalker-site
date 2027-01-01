@@ -1320,8 +1320,46 @@ browserSuite: try {
         await send('Page.reload', { ignoreCache: true });
         await ready();
         assert.deepEqual(await seededQueue(), [], 'Reload should preserve an intentionally cleared queue');
+
+        await send('Emulation.setDeviceMetricsOverride', { width: 720, height: 540, deviceScaleFactor: 1, mobile: false });
+        const focus = id => evalJs('document.getElementById(' + JSON.stringify(id) + ').focus()');
+        await until(() => visible('workspace-menu-toggle'), 'The TV did not enter the compact layout');
+        await focus('workspace-menu-toggle');
+        assert.equal(await focused(), 'workspace-menu-toggle');
+        await key('Enter', 'Enter', 13);
+        assert.equal(await menuIsOpen(), true);
+        await focus('tab-player');
+        await key('ArrowDown', 'ArrowDown', 40);
+        await key('Enter', 'Enter', 13);
+        assert.equal(await activeWorkspace(), 'editor');
+        assert.equal(await menuIsOpen(), false);
+        await focus('song-code-toggle');
+        await key('Enter', 'Enter', 13);
+        assert.ok(await visible('song-code'));
+        await until(backState, 'TV Code did not arm history Back');
+        await historyBack();
+        await until(async () => !await visible('song-code') && await visible('song-visual'),
+            'TV Back from Code should show the visual editor before leaving Editor').catch(async error => {
+                throw Error(error.message + ' (workspace ' + await activeWorkspace() + ', focus ' + await focused() +
+                    ', history ' + await backState() + ')');
+            });
+        assert.equal(await activeWorkspace(), 'editor');
+        assert.equal(await focused(), 'song-code-toggle');
+        assert.equal(await backState(), true, 'Editor should still handle Back');
+
+        await evalJs('document.querySelector("#workspace-menu-toggle").focus()');
+        await key('Enter', 'Enter', 13);
+        assert.equal(await menuIsOpen(), true);
+        await historyBack();
+        await until(async () => !await menuIsOpen(), 'TV Back did not close the open workspace Menu');
+        assert.equal(await activeWorkspace(), 'editor');
+        assert.equal(await focused(), 'workspace-menu-toggle');
+        await key('BrowserBack', 'BrowserBack', 461);
+        await until(async () => await activeWorkspace() === 'player' && !await backState(),
+            'TV Back did not return from Editor to Player and release the launcher Back action');
+        assert.equal(await focused(), 'workspace-menu-toggle');
         assert.deepEqual(pageErrors, []);
-        console.log('Chrome verified the complete example queue, Player and Studio tabs, viewport fill, draft save guards, and webOS remote focus and Back.');
+        console.log('Chrome verified the complete example queue, Player and Studio tabs, viewport fill, draft save guards, and wide and narrow webOS remote focus and Back.');
         break browserSuite;
     }
     if (process.env.SONGWALKER_FIRST_CALL_ONLY === '1') {
