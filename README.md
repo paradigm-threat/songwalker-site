@@ -12,6 +12,11 @@ The editor installs its QA-enabled Songwalker SDK from the GitLab revision
 in `package-lock.json`. Run `npm ci` before building the editor, then run
 `SONGWALKER_QUALITY_ONLY=1 npm run test:browser`.
 
+The build generates the shared arranger and playback WASM from the pinned
+SongWalker Core source. The build host needs GitLab SSH read access, or can set
+`SONGWALKER_CORE_CHECKOUT` to a local Core checkout containing that revision.
+The generated SDK cache lives in `.songwalker-build`.
+
 
 ## Shared Music player
 

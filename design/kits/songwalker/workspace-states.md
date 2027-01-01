@@ -63,3 +63,7 @@ A fresh workspace starts in Piano Roll. A returning workspace restores its saved
 ## Playback output
 
 Output sits immediately after Record in the transport, across workspace tabs. Record and Output wrap together on narrow screens. Switching devices uses the shared playback and audition output, and the status bar reports routing results. Listening processing remains in Settings.
+
+### Arrange phrase edits
+
+Web and hosted webOS use the same workspace build. Arrange uses the shared Core to place a phrase or move a specific occurrence. Keyboard placement and drag both keep focus on the edited clip, including when two occurrences share a beat. Escape cancels a drag. Each completed edit is one Undo step.

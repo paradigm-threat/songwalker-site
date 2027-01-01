@@ -3,7 +3,7 @@ import { isRemoteEditor } from './tv-navigation';
 import { SongDocument, type IndexEntry, type NoteMove, type PresetDescriptor, type SampleLibrary } from 'songwalker-js';
 import { renderArrangement } from './arrangement';
 import { mountArrangementControls, type LoopRange } from './arrangement-controls';
-import { planArrangementEdit, type Phrase } from './arrangement-edit';
+import { editArrangement as applyArrangement, readArrangement, type Arrangement, type ArrangementEdit, type Phrase } from './arrangement-edit';
 import { trackCalls, type TrackCall } from './track-playback';
 import { SoundSource, effectFields, type EffectKey } from './sound-edit';
 import { mountSoundInspector } from './sound-inspector';
@@ -47,6 +47,7 @@ export interface Snapshot {
     song: Inspection;
     source: string;
     playbackSource: string;
+    arrangement?: Arrangement;
 }
 
 type MovePreview = {
@@ -844,9 +845,10 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
                 row.insertCell().textContent = note.track || 'Song';
             }
         }
-        if (visual === 'arrange' && song) {
+        if (visual === 'arrange' && song && snapshot) {
+            const timeline = snapshot.arrangement ??= readArrangement(snapshot.document);
             const focusClip = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.placement : undefined;
-            renderArrangement(arrangeList, arrangeRuler, song, placement, collapsedLanes, index => {
+            renderArrangement(arrangeList, arrangeRuler, song, timeline, placement, collapsedLanes, index => {
                 const clip = song?.placements[index];
                 if (!clip) return;
                 midiAdvance = undefined;
@@ -861,7 +863,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
                 trackerReset = true;
                 renderControls();
             }, seekArrangement);
-            arrange.refresh(snapshot?.playbackSource ?? source, song, placement, editAllowed() && !recordingLocked);
+            arrange.refresh(timeline, song, placement, editAllowed() && !recordingLocked);
             arrange.setHead(head >= 0 ? head : arrangeHead, false);
             if (focusClip !== undefined) arrangeList.querySelector<HTMLElement>('[data-placement="' + focusClip + '"]')?.focus({ preventScroll: true });
         }
@@ -1344,22 +1346,19 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         }, 'Phrase added.', () => selectPhrase(name, song?.placements.find(clip => clip.track === name)?.beat));
     };
     function editArrangement(subject: number | Phrase, beat: number) {
-        let plan: ReturnType<typeof planArrangementEdit>;
+        let edit: ArrangementEdit;
         const focusClip = document.activeElement instanceof HTMLElement && arrangeList.contains(document.activeElement);
-        run(score => {
-            plan = planArrangementEdit(source, score, subject, beat);
-            if (!plan.edits.length) arrange.say(plan.phrase.name + ' is already at that position.');
-            return plan.edits;
+        run(() => {
+            if (!snapshot) throw Error('Open a SongWalker project to edit the arrangement.');
+            edit = applyArrangement(snapshot.document, subject, beat);
+            if (!edit.edits.length) arrange.say(edit.phrase + ' is already at that position.');
+            return edit.edits;
         }, '', () => {
-            const hit = song?.placements.findIndex(clip => clip.parent === undefined &&
-                clip.track === plan.phrase.name && Math.abs(clip.beat - beat) < 0.00002) ?? -1;
-            if (hit >= 0) {
-                const clip = arrangeList.querySelector<HTMLButtonElement>('[data-placement="' + hit + '"]');
-                clip?.click();
-                if (focusClip) clip?.focus({ preventScroll: true });
-            }
-            arrange.say(plan.phrase.name + (typeof subject === 'number' ? ' moved' : ' placed') + ' at beat ' + beatText(beat + 1) + '.');
-        }, undefined, (_before, after) => plan.validate(after), arrange.say);
+            const clip = arrangeList.querySelector<HTMLButtonElement>('[data-placement="' + edit.placement + '"]');
+            clip?.click();
+            if (focusClip) (clip ?? view).focus({ preventScroll: true });
+            arrange.say(edit.phrase + (typeof subject === 'number' ? ' moved' : ' placed') + ' at beat ' + beatText(edit.beat + 1) + '.');
+        }, undefined, undefined, arrange.say);
     }
     function nudgePlacement(direction: -1 | 1) {
         if (placement === undefined) return;

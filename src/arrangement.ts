@@ -1,4 +1,4 @@
-import { isArrangementWait } from './arrangement-edit.ts';
+import type { Arrangement } from './arrangement-edit.ts';
 import { beatText, type Inspection, type Placement } from './song-edit.ts';
 
 type Clip = { placement: Placement; index: number };
@@ -10,11 +10,11 @@ type Lane = {
     children: Map<string, Lane>;
 };
 
-export function arrangeLanes(placements: Placement[], hidden: (name: string) => boolean = () => false): Lane[] {
+export function arrangeLanes(placements: Placement[], hidden: (index: number) => boolean = () => false): Lane[] {
     const roots = new Map<string, Lane>();
     const lanesByPlacement: Lane[] = [];
     placements.forEach((placement, index) => {
-        if (hidden(placement.track)) return;
+        if (hidden(index)) return;
         const parent = placement.parent === undefined ? undefined : lanesByPlacement[placement.parent];
         const siblings = parent?.children ?? roots;
         let lane = siblings.get(placement.track);
@@ -31,7 +31,7 @@ export function arrangeLanes(placements: Placement[], hidden: (name: string) => 
 }
 
 export function renderArrangement(
-    list: HTMLElement, ruler: HTMLElement, song: Inspection, selected: number | undefined,
+    list: HTMLElement, ruler: HTMLElement, song: Inspection, arrangement: Arrangement, selected: number | undefined,
     collapsed: Set<string>, select: (index: number) => void, seek: (beat: number) => void,
 ) {
     const beats = Math.max(8, Math.ceil(song.score.total_beats / 4) * 4 + 4);
@@ -142,7 +142,8 @@ export function renderArrangement(
             parent.append(item);
         }
     };
-    childrenOf(arrangeLanes(song.placements, name => isArrangementWait(song, name)), list, 'song-lanes');
+    const visible = new Set(arrangement.placements.map(clip => clip.id));
+    childrenOf(arrangeLanes(song.placements, index => !visible.has(index)), list, 'song-lanes');
     list.onkeydown = event => {
         const active = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-placement]');
         if (!active || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;

@@ -28,6 +28,11 @@ if (typeof coreBindings.MidiVoice !== 'function') {
     throw Error('Build with the MIDI-enabled Songwalker SDK and set SONGWALKER_JS_DIST to its dist directory.');
 }
 
+if (typeof coreBindings.SongDocument.prototype.arrangement !== 'function' ||
+    typeof coreBindings.SongDocument.prototype.edit_arrangement !== 'function') {
+    throw Error('Build with the shared Arrange Core through npm run build, or set SONGWALKER_JS_DIST to a compatible SDK.');
+}
+
 if (typeof coreBindings.SongDocument.prototype.mastering_stream !== 'function') {
     throw Error('Build the Songwalker SDK with the mastering-enabled Core and set SONGWALKER_JS_DIST to its dist directory.');
 }

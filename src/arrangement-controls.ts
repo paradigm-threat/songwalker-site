@@ -1,4 +1,4 @@
-import { arrangementPhrases, type Phrase } from './arrangement-edit';
+import type { Arrangement, Phrase } from './arrangement-edit';
 import { beatText, type Inspection } from './song-edit';
 
 export type LoopRange = { start: number; end: number };
@@ -23,6 +23,7 @@ export function mountArrangementControls(panel: HTMLElement, ruler: HTMLElement,
     const scroller = panel.querySelector<HTMLElement>('.song-arrange')!;
     let phrases: Phrase[] = [];
     let song: Inspection | undefined;
+    let timeline: Arrangement | undefined;
     let selected: number | undefined;
     let editable = false;
     let head = 0;
@@ -71,18 +72,19 @@ export function mountArrangementControls(panel: HTMLElement, ruler: HTMLElement,
         selected = index;
         editable = canEdit;
         if (!canEdit) cancelDrag();
-        const clip = index === undefined ? undefined : song?.placements[index];
+        const clip = timeline?.placements.find(clip => clip.id === index);
         place.disabled = !canEdit || !chosen();
-        move.disabled = !canEdit || !clip || clip.parent !== undefined || clip.generated;
+        move.disabled = !canEdit || !clip?.editable;
     }
-    function refresh(source: string, score: Inspection | undefined, index: number | undefined, canEdit: boolean) {
+    function refresh(arrangement: Arrangement, score: Inspection, index: number | undefined, canEdit: boolean) {
         song = score;
-        const next = score ? arrangementPhrases(source, score) : [];
+        timeline = arrangement;
+        const next = arrangement.phrases;
         if (JSON.stringify(next) !== JSON.stringify(phrases) || !picker.options.length) {
             const previous = picker.value;
             phrases = next;
-            picker.replaceChildren(...(next.length ? next : [{ id: '', name: 'No phrases', text: '' }])
-                .map(phrase => new Option(phrase.text || phrase.name, phrase.id)));
+            picker.replaceChildren(...(next.length ? next : [{ id: '', name: 'No phrases' }])
+                .map(phrase => new Option(phrase.id || phrase.name, phrase.id)));
             if (next.some(phrase => phrase.id === previous)) picker.value = previous;
         }
         picker.disabled = !phrases.length;
@@ -173,7 +175,8 @@ export function mountArrangementControls(panel: HTMLElement, ruler: HTMLElement,
         const target = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[data-arrange-movable], #arrange-place') : null;
         const subject = target === place ? chosen() :
             target?.dataset.placement !== undefined ? Number(target.dataset.placement) : undefined;
-        if (subject === undefined) return;
+        if (subject === undefined || (typeof subject === 'number' &&
+            !timeline?.placements.some(clip => clip.id === subject && clip.editable))) return;
         const box = ruler.querySelector('.arrange-rail')?.getBoundingClientRect();
         const at = typeof subject === 'number' && box?.width ?
             (song?.placements[subject]?.beat ?? 0) - (event.clientX - box.left) / box.width * started() : 0;
