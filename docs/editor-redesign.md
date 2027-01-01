@@ -42,7 +42,7 @@ npm run build:webos -- https://songwalker.net/ /path/to/output
 npm run build:webos -- http://LAN_ADDRESS:4173/ /path/to/output --preview
 ```
 
-Select Play with the Magic Remote, open Studio, and switch between the **Player** tab and the editor while playback continues. Back closes the top dialog or disclosure first, then moves to the Player tab, returns to Player only, and lets webOS handle leaving the app. Verify the focus indicator, Settings focus restoration, and directional navigation with both five-way and pointer input. The browser regression uses the webOS history path and a local tone. A physical Developer Mode run is required to settle compatibility for the target firmware and to verify the actual remote and audio output. [LG Back behavior](https://webostv.developer.lge.com/develop/guides/back-button)
+Select Play with the Magic Remote, open Studio, and switch between the **Player** tab and the editor while playback continues. Back closes the top dialog or disclosure first, then returns to the Player tab. From Player, webOS handles leaving the app. Verify the focus indicator, Settings focus restoration, and directional navigation with both five-way and pointer input. The browser regression uses the webOS history path and a local tone. A physical Developer Mode run is required to settle compatibility for the target firmware and to verify the actual remote and audio output. [LG Back behavior](https://webostv.developer.lge.com/develop/guides/back-button)
 
 ## Relay release
 

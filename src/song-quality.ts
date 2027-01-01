@@ -99,6 +99,10 @@ export function mountSongQuality(options: Options) {
     const cancel = document.querySelector<HTMLButtonElement>('#qa-cancel')!;
     const wav = document.querySelector<HTMLInputElement>('#qa-wav')!;
     const preview = document.querySelector<HTMLAudioElement>('#qa-preview')!;
+    const share = document.querySelector<HTMLButtonElement>('#qa-share-summary')!;
+    const sharePreview = document.getElementById('qa-share-preview')!;
+    const shareText = document.querySelector<HTMLTextAreaElement>('#qa-share-text')!;
+    let shareSummary = '';
     let snapshot: Snapshot | undefined;
     let scoreRequest: AbortController | undefined;
     let checkedRevision: Snapshot | undefined;
@@ -167,6 +171,23 @@ export function mountSongQuality(options: Options) {
         if (pending) status.textContent = 'Audio check cancelled.';
     }
 
+    function resetShareSummary() {
+        shareSummary = '';
+        sharePreview.hidden = true;
+        share.hidden = true;
+        shareText.value = '';
+        share.setAttribute('aria-expanded', 'false');
+    }
+
+    share.onclick = () => {
+        if (!shareSummary) return;
+        shareText.value = shareSummary;
+        sharePreview.hidden = false;
+        share.setAttribute('aria-expanded', 'true');
+        shareText.focus();
+        shareText.select();
+    };
+
     function clearPreview() {
         preview.pause();
         if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -181,6 +202,7 @@ export function mountSongQuality(options: Options) {
         revision?: Snapshot,
     ) {
         cancelAudio();
+        resetShareSummary();
         const controller = new AbortController();
         audioSource = revision ? 'song' : 'local';
         audioRequest = controller;
@@ -204,6 +226,18 @@ export function mountSongQuality(options: Options) {
                 revision ? coverage.pitch_comparisons + ' score-to-audio pitch comparisons.' : '',
                 coverage.truncated ? 'Partial report.' : '',
             ].filter(Boolean).join(' ');
+            if (revision) {
+                const findings = report.findings.slice(0, 4).map(finding =>
+                    (kinds[finding.kind] ?? finding.kind) + ' at ' + clock(finding.start_seconds));
+                shareSummary = [
+                    'Songwalker Audio QA',
+                    coverage.analyzed_seconds.toFixed(1) + ' seconds checked' + (coverage.truncated ? ' (partial).' : '.'),
+                    metric(report.integrated_lufs, 'LUFS'),
+                    metric(report.true_peak_dbtp, 'dBTP'),
+                    findings.length ? 'Listen at these markers: ' + findings.join(', ') + '.' : 'No findings in the checked range.',
+                ].filter(Boolean).join(' ');
+                share.hidden = false;
+            }
         } catch (error) {
             if (!controller.signal.aborted) status.textContent = 'Audio check failed. ' + String(error);
         } finally {
@@ -301,6 +335,7 @@ export function mountSongQuality(options: Options) {
         change(next: Snapshot | undefined) {
             if (snapshot === next) return;
             snapshot = next;
+            resetShareSummary();
             scoreRequest?.abort();
             scoreRequest = undefined;
             checkedRevision = undefined;

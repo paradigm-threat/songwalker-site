@@ -1,4 +1,4 @@
-type WorkspacePreference = 'tab' | 'studio-tab' | 'view' | 'visualizer-dock' | 'meter-idle' | 'meter-view' | 'meter-slide' | 'meter-height' | 'meter-width' | 'piano-dock' | 'examples-queue';
+type WorkspacePreference = 'tab' | 'studio-tab' | 'view' | 'visualizer-dock' | 'meter-idle' | 'meter-view' | 'meter-slide' | 'meter-height' | 'meter-width' | 'piano-dock' | 'examples-queue' | 'chat-enabled';
 
 function workspaceKey(preference: WorkspacePreference) {
     return `${import.meta.env.VITE_SONG_STORAGE_KEY}_workspace_${preference}`;
@@ -18,7 +18,7 @@ export function mountTabs(tablist: HTMLElement, prefix: string, changed?: (id: s
     const tabs = [...tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
 
     function activate(id: string, focus = false) {
-        if (!tabs.some(tab => tab.id === prefix + id)) return;
+        if (!tabs.some(tab => tab.id === prefix + id && !tab.hidden)) return;
         tablist.dispatchEvent(new Event('beforeworkspaceactivate'));
         for (const tab of tabs) {
             const active = tab.id === prefix + id;
@@ -37,21 +37,27 @@ export function mountTabs(tablist: HTMLElement, prefix: string, changed?: (id: s
         changed?.(id);
     }
 
-    tabs.forEach((tab, index) => {
+    tabs.forEach(tab => {
         tab.onclick = () => activate(tab.id.slice(prefix.length));
         tab.onkeydown = event => {
+            const available = tabs.filter(item => !item.hidden);
+            const position = available.indexOf(tab);
             const vertical = tablist.getAttribute('aria-orientation') === 'vertical';
-            let next: number;
+            let next: HTMLButtonElement;
             switch (event.key) {
-                case vertical ? 'ArrowUp' : 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
-                case vertical ? 'ArrowDown' : 'ArrowRight': next = (index + 1) % tabs.length; break;
-                case 'Home': next = 0; break;
-                case 'End': next = tabs.length - 1; break;
+                case vertical ? 'ArrowUp' : 'ArrowLeft': next = available[(position + available.length - 1) % available.length]; break;
+                case vertical ? 'ArrowDown' : 'ArrowRight': next = available[(position + 1) % available.length]; break;
+                case 'Home': next = available[0]; break;
+                case 'End': next = available[available.length - 1]; break;
                 default: return;
             }
             event.preventDefault();
             event.stopPropagation();
-            activate(tabs[next].id.slice(prefix.length), true);
+            if (next.id === prefix + 'chat') {
+                for (const item of available) item.tabIndex = item === next ? 0 : -1;
+                next.focus({ preventScroll: true });
+                next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            } else activate(next.id.slice(prefix.length), true);
         };
     });
     return activate;
@@ -161,12 +167,19 @@ export function mountWorkspaceTabs() {
         restore() {
             const saved = readWorkspacePreference('tab');
             const query = new URLSearchParams(location.search);
+            if (!query.has('example') && query.get('tab') === 'chat' &&
+                !document.getElementById('tab-chat')?.hidden) {
+                activateTab('chat');
+                return;
+            }
             const view = readWorkspacePreference('view');
             if (view === 'instruments' || view === 'visualizer') saveWorkspacePreference('view', '');
-            const remembered = saved ?? readWorkspacePreference('studio-tab');
+            const prior = saved ?? readWorkspacePreference('studio-tab');
+            const priorTab = prior && document.getElementById('tab-' + prior);
+            const remembered = prior !== 'chat' && priorTab && !priorTab.hidden && tablist.contains(priorTab) ? prior : null;
             const initial = query.has('example') ? 'editor'
                 : view === 'instruments' && (!remembered || remembered === 'editor') ? 'instruments'
-                : remembered && tablist.contains(document.getElementById('tab-' + remembered)) ? remembered
+                : remembered ? remembered
                 : document.body.dataset.siteWorkspace === 'player' ? 'player' : 'editor';
             activateTab(initial);
         },

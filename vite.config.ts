@@ -85,12 +85,37 @@ async function examplePlugin(build: boolean) {
 }
 
 const isSnesology = process.env.VITE_SITE_VARIANT === 'snesology';
-const chatBase = 'https://api.clevertree.chat/fronts/room/';
+const siteArticle = isSnesology ? `
+    <article class="publication-article site-chrome" id="about" aria-labelledby="about-title">
+        <h2 id="about-title">About SNESology</h2>
+        <p>Explore retro instruments, listen to playable examples, and compose with the Songwalker engine in your browser.</p>
+        <div class="publication-features">
+            <section><h3>Retro presets</h3><p>Browse the SNESology preset library from Instruments and audition sounds with the piano keyboard.</p></section>
+            <section><h3>Composer</h3><p>Switch between the piano roll, tracker, and source while you work on the same song.</p></section>
+            <section><h3>WAV export</h3><p>Render a composition locally using the same engine that plays it in Studio.</p></section>
+        </div>
+        <p><a href="/keyboard.html">Keyboard reference</a> · <a href="https://songwalker.net/">Songwalker</a></p>
+    </article>` : `
+    <article class="publication-article site-chrome" id="about" aria-labelledby="about-title">
+        <h2 id="about-title">About Songwalker</h2>
+        <p>Songwalker is a music language and a browser Studio. Start with an example, sketch notes visually, or write a track in code.</p>
+        <div class="publication-features">
+            <section><h3>Notation and code</h3><p>See authored notes in the piano roll or tracker and edit the underlying Songwalker source.</p></section>
+            <section><h3>Tracks and loops</h3><p>Reuse track functions, play several parts together, and audition sections with the full song available.</p></section>
+            <section><h3>Local playback and export</h3><p>Rust and WebAssembly render the song in your browser. Export audio, MIDI, or an editable Songwalker project.</p></section>
+        </div>
+        <p><a href="/about.html">Learn Songwalker</a> · <a href="/keyboard.html">Keyboard reference</a> · <a href="/vsti.html">Downloads</a></p>
+    </article>`;
 
 function siteBranding(): Plugin {
     const app = JSON.parse(readFileSync(resolve(rootDirectory, 'public/songwalker.webmanifest'), 'utf8'));
     const values = {
         NAME: isSnesology ? 'SNESology' : app.short_name,
+        BRAND: isSnesology ? 'snesology' : 'songwalker',
+        LOGO: isSnesology ? '/logos/logo-text.png' : '/logo-text.png',
+        CHAT_CHANNEL: isSnesology ? '#snesology' : '#songwalker',
+        INTRO: isSnesology ? 'A browser player and composer for retro sounds.' :
+            'Play, edit, and write songs in your browser with Songwalker Studio.',
         WORKSPACE: isSnesology ? 'Editor' : 'Studio',
         WORKSPACE_MODE: isSnesology ? 'studio' : 'player',
         TITLE: isSnesology ? 'SNESology — Retro Music Composer' : `${app.name} — Media Player and DAW`,
@@ -107,7 +132,7 @@ function siteBranding(): Plugin {
             order: 'pre',
             handler(html, context) {
                 if (context.path !== '/index.html' && context.path !== '/') return html;
-                return html.replace(/%SITE_(NAME|TITLE|DESCRIPTION|URL|ICON|WORKSPACE|WORKSPACE_MODE)%/g,
+                return html.replace(/%SITE_(NAME|TITLE|DESCRIPTION|URL|ICON|WORKSPACE|WORKSPACE_MODE|BRAND|LOGO|CHAT_CHANNEL|INTRO)%/g,
                     (_, field: keyof typeof values) => values[field])
                     .replace('<!-- site-wordmark -->', isSnesology ? values.NAME :
                         `<img class="site-wordmark" src="/songwalker-wordmark.png" width="503" height="75" alt="${values.NAME}">`)
@@ -115,27 +140,14 @@ function siteBranding(): Plugin {
                         `<option value="${slug}">${name}</option>`).join(''))
                     .replace('<!-- site-app-links -->', isSnesology ? '' :
                         '<link rel="manifest" href="/songwalker.webmanifest"><link rel="apple-touch-icon" href="/app-icon-192.png">')
-                    .replace('<!-- site-learn-link -->',
+                    .replaceAll('<!-- site-learn-link -->',
                         `<a href="${isSnesology ? 'https://songwalker.net' : ''}/about.html" class="nav-link">Learn</a>`)
-                    .replace('<!-- site-downloads-link -->', isSnesology ? '' :
+                    .replaceAll('<!-- site-downloads-link -->', isSnesology ? '' :
                         '<a href="/vsti.html" class="nav-link">Downloads</a>')
                     .replace('<!-- site-footer-link -->', isSnesology
                         ? 'Powered by <a href="https://songwalker.net/">SongWalker</a>'
                         : '<a href="https://songwalker.net/">songwalker.net</a>')
-                    .replace('<!-- site-integrations -->', isSnesology ? [
-                        ...['tokens.css', 'themes/index.css', 'clevertree-room.css?v=chatif2']
-                            .map(file => `<link rel="stylesheet" href="${chatBase}${file}" media="print" onload="this.media='all'">`),
-                        ...['context-tags.js', 'channel-route.js', 'clevertree-room.js?v=chatif2', 'chat-launcher.js?v=chatif2']
-                            .map(file => `<script src="${chatBase}${file}" defer></script>`),
-                        `<script>
-                            document.addEventListener('DOMContentLoaded', () => {
-                                window.ClevertreeChatLauncher?.mountButton(null, {
-                                    channel: '#snesology', title: 'SNESology',
-                                    apiBase: 'https://api.clevertree.chat', dock: 'fullscreen'
-                                });
-                            }, { once: true });
-                        </script>`,
-                    ].join('\n') : '');
+                    .replace('<!-- site-article -->', siteArticle);
             },
         },
     };

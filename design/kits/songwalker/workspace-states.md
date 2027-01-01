@@ -47,7 +47,7 @@ Visualizer is a dedicated editor view. Playback and Commands can also open a com
 
 ## Player and Studio
 
-The SongWalker web workspace uses one tab bar above Player, Editor, Instruments, Audio QA, Settings, Commands, and Help. Player fills the workspace and puts Edit current song in the upper-right corner of Now Playing. Queue and Library sit beside Now Playing at wide widths and below it on phones. Open the Visualizer dock in Player or Editor. Player uses the same dock for the spectrum of regular media when the audio source provides analyser data.
+The SongWalker web workspace uses one tab bar above Player, Editor, Instruments, Audio QA, Settings, Commands, Chat, and Help. Chat loads when its enabled tab is opened. The public site article follows the viewport-height workspace. Player fills the workspace and puts Edit current song in the upper-right corner of Now Playing. Queue and Library sit beside Now Playing at wide widths and below it on phones. Open the Visualizer dock in Player or Editor. Player uses the same dock for the spectrum of regular media when the audio source provides analyser data.
 
 The Player Library offers SongWalker Examples, and the Editor's Song files also lists them. A fresh queue starts paused with the bundled examples. Switching tabs preserves the audio session, queue, and draft. At 760 CSS pixels or narrower, a single Menu opens the destinations. On webOS, Back closes an open control, returns from the Editor to Player, and hands off to the launcher at Player.
 

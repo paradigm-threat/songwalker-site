@@ -6,7 +6,7 @@ Use the [track editor board](boards/track-editor.svg) and the [workspace states]
 
 | Area | Layout and behavior |
 | --- | --- |
-| Workspace | Player and Editor share one workspace and audio session. Player contains Queue, Library, and an Edit button in Now Playing. Editor contains Piano Roll, Arrange, Tracker, and Event List. Instruments, Audio QA, Settings, Commands, and Help use the same tabs. The Visualizer dock is available in Player and Editor. |
+| Workspace | Player and Editor share one workspace and audio session. Player contains Queue, Library, and an Edit button in Now Playing. Editor contains Piano Roll, Arrange, Tracker, and Event List. Instruments, Audio QA, Settings, Commands, Chat, and Help use the same tabs. The Visualizer dock is available in Player and Editor. |
 | Arrange | The song timeline shows when each track function is called. Expand a parent to see its child calls. Selecting a call focuses the view. Copy call copies its source. Make Unique duplicates and retargets the selected call path. |
 | Tracker | Vertical beats and one column per instrument and callback pairing. Overlapping calls use adjacent numbered columns. A cell shows a note or compact chord with length when it differs from the next onset. Open cell details for the call’s starting beat, pitch, length, velocity, and source. Opening from Arrange retains the song position and highlights the relevant column. |
 | Piano Roll and Event List | Piano Roll shows pitch and duration. Event List gives explicit beat, length and velocity values, including off-grid notes. Both use the same compiled song and source edit history. |

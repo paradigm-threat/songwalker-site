@@ -353,7 +353,10 @@ test('all published examples use individual notes and named instruments in playa
         return [name, generatedSource ? generatedSource.toString('utf8') : await readFile(new URL(name, folder), 'utf8')];
     }));
     for (const [name, source] of sources) {
-        const inspection = inspect_song(source);
+        // Release builds replace these template values after analyzing the bundled samples.
+        const materialized = source.replaceAll(/@[A-Z_]+_SHA256@/g, '0'.repeat(64))
+            .replaceAll(/@(TAKE|TAIL)_SECONDS@/g, '2');
+        const inspection = inspect_song(materialized);
         const notes = plottedNotes(inspection);
         assert.ok(notes.length > 0, name);
         assert.ok(notes.every(note => instrumentKey(inspection, note).startsWith('const:')), name);
@@ -363,13 +366,10 @@ test('all published examples use individual notes and named instruments in playa
             if (!track) continue;
             assert.deepEqual(track.params, [], name + ' · ' + track.name);
             assert.ok(!track.body.some(item => item.Chord), name + ' · ' + track.name);
-            if (notes.some(note => note.track === track.name)) {
-                // Reusable phrases may inherit their named instrument from the caller.
-                const assignment = track.body.find(item => item.Assignment?.target === 'track.instrument');
-                if (assignment) {
-                    assert.equal(track.body.find(item => !('Comment' in item)), assignment, name + ' · ' + track.name);
-                    assert.ok(assignment.Assignment.value.Identifier, name + ' · ' + track.name);
-                }
+            const settings = track.body.find(item => item.Assignment?.target === 'track.instrument');
+            if (settings && notes.some(note => note.track === track.name)) {
+                assert.equal(settings, track.body.find(item => !('Comment' in item)), name + ' · ' + track.name);
+                assert.ok(settings.Assignment.value.Identifier, name + ' · ' + track.name);
             }
         }
     }

@@ -82,7 +82,7 @@ const chrome = spawn(process.env.CHROME_BIN || '/Applications/Google Chrome.app/
     '--headless', '--mute-audio',
     ...(process.env.SONGWALKER_INSTRUMENTS_ONLY === '1' ? [] : ['--autoplay-policy=no-user-gesture-required']),
     '--no-first-run', '--disable-background-networking', '--remote-debugging-port=0',
-    ...(process.env.SONGWALKER_LIVE_URL ? [] : ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']),
+    ...((process.env.SONGWALKER_LIVE_URL || process.env.SONGWALKER_REAL_CHAT_ONLY) ? [] : ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']),
     '--user-data-dir=' + profile, 'about:blank',
 ], { stdio: 'ignore' });
 
@@ -109,6 +109,27 @@ browserSuite: try {
     socket.onmessage = ({ data }) => {
         const reply = JSON.parse(data);
         if (reply.method === 'Network.requestWillBeSent') networkRequests.push(reply.params.request.url);
+        if (reply.method === 'Fetch.requestPaused') {
+            const { requestId, request } = reply.params;
+            const filename = new URL(request.url).pathname.split('/').at(-1);
+            const source = filename === 'clevertree-room.js' ? `
+                window.CleverTreeRoom = { mount(host, { channel }) {
+                    (window.chatMounts ??= []).push(channel);
+                    host.innerHTML = '<textarea aria-label="Test message draft"></textarea>';
+                    const draft = host.querySelector('textarea');
+                    draft.value = sessionStorage.getItem('room-fixture-draft') ?? '';
+                    return { destroy() {
+                        sessionStorage.setItem('room-fixture-draft', draft.value);
+                        window.chatCloses = (window.chatCloses ?? 0) + 1;
+                    } };
+                } };
+            ` : '';
+            void send('Fetch.fulfillRequest', {
+                requestId, responseCode: 200,
+                responseHeaders: [{ name: 'Content-Type', value: filename.endsWith('.css') ? 'text/css' : 'text/javascript' }],
+                body: Buffer.from(source).toString('base64'),
+            });
+        }
         if (reply.method === 'Runtime.exceptionThrown') {
             pageErrors.push(reply.params.exceptionDetails.exception?.description ?? reply.params.exceptionDetails.text);
         }
@@ -251,6 +272,79 @@ browserSuite: try {
           };`,
     });
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+    if (process.env.SONGWALKER_REAL_CHAT_ONLY === '1') {
+        const base = process.env.SONGWALKER_LIVE_URL || 'http://127.0.0.1:' + server.address().port;
+        await send('Page.navigate', { url: base + '/?keep=1' });
+        await until(() => evalJs('window.musicPlayAttached && document.getElementById("tab-chat")'), 'This release has no Chat tab');
+        assert.equal(networkRequests.some(url => url.includes('/fronts/room/')), false);
+        assert.equal(await evalJs('document.getElementById("about").getBoundingClientRect().top >= innerHeight'), true);
+        await click('tab-chat');
+        await until(() => evalJs('document.querySelector("#song-chat-room [data-role=history][role=log]") !== null'),
+            'The real shared room transcript did not render');
+        const room = isSnesology ? '#snesology' : '#songwalker';
+        assert.equal(await evalJs('document.body.dataset.chatChannel'), room);
+        assert.equal(await evalJs('document.querySelector("#song-chat-room textarea") !== null'), true);
+        assert.equal(await evalJs('document.querySelector("#song-chat-room .ct-room-host").scrollWidth <= innerWidth'), true);
+        assert.equal(await evalJs(`[...document.querySelectorAll('#song-chat-room [data-role="chrome-fullscreen"]')]
+            .every(button => !button.getClientRects().length)`), true, 'Studio must own the full-window action');
+        await click('tab-editor');
+        assert.equal(await evalJs('document.querySelector("#song-chat-room").childElementCount'), 0, 'The room must unmount');
+        console.log('Chrome verified the shared room rendered on demand for ' + room + ', then unmounted. No public message was sent.');
+        break browserSuite;
+    }
+    if (process.env.SONGWALKER_SITE_SHELL_ONLY === '1') {
+        await send('Fetch.enable', { patterns: [{ urlPattern: '*://api.clevertree.chat/fronts/room/*' }] });
+        const base = 'http://127.0.0.1:' + server.address().port;
+        const room = isSnesology ? '#snesology' : '#songwalker';
+        const chatRequests = () => networkRequests.filter(url => url.startsWith('https://api.clevertree.chat/fronts/room/')).length;
+        await send('Page.navigate', { url: base + '/?mode=studio&keep=1' });
+        await until(() => evalJs('window.musicPlayAttached && document.querySelector("ct-music")'), 'Studio did not load');
+        assert.equal(await evalJs('document.querySelectorAll("ct-music").length'), 1);
+        assert.equal(await evalJs('document.documentElement.scrollHeight > innerHeight'), true);
+        assert.equal(chatRequests(), 0);
+        assert.equal(await evalJs(`Math.abs(document.querySelector('.studio-shell').getBoundingClientRect().bottom - innerHeight) < 2`), true);
+        assert.equal(await evalJs('document.getElementById("about").getBoundingClientRect().top >= innerHeight'), true);
+        assert.equal(await evalJs('document.getElementById("full-window-btn")'), null);
+        await evalJs("window.sharedPlayer = document.querySelector('ct-music')");
+        await evalJs("document.querySelector('#tab-commands').focus()");
+        await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+        assert.equal(await evalJs('document.activeElement.id'), 'tab-chat');
+        assert.equal(chatRequests(), 0, 'Focusing Chat must not load network assets');
+        await evalJs('document.getElementById("tab-chat").scrollIntoView({ block: "center" });');
+        await click('tab-chat');
+        await until(() => evalJs('window.chatMounts?.length === 1'), 'Chat did not open when selected');
+        assert.deepEqual(await evalJs('window.chatMounts'), [room]);
+        await evalJs(`document.querySelector('#song-chat-room textarea').value = 'Draft for fixture only';
+            document.querySelector('#song-chat-room textarea').focus();`);
+        assert.equal(await evalJs('window.chatCloses ?? 0'), 0);
+        await click('tab-editor');
+        assert.equal(await evalJs('window.chatCloses'), 1);
+        assert.equal(await evalJs('window.sharedPlayer === document.querySelector("ct-music")'), true);
+        await click('tab-chat');
+        await until(() => evalJs('window.chatMounts.length === 2'), 'Chat did not reconnect');
+        assert.equal(await evalJs('document.querySelector("#song-chat-room textarea").value'), 'Draft for fixture only');
+        await click('song-private-review');
+        await until(() => evalJs('!document.getElementById("qa-share-summary").hidden'),
+            'Private review did not finish');
+        assert.equal(await evalJs('document.getElementById("qa-share-preview").hidden'), true);
+        await click('qa-share-summary');
+        assert.match(await evalJs('document.getElementById("qa-share-text").value'), /^Songwalker Audio QA/);
+        assert.equal(await evalJs('document.activeElement.id'), 'qa-share-text');
+        await click('tab-settings');
+        await click('song-chat-enabled');
+        assert.equal(await evalJs('document.getElementById("tab-chat").hidden'), true);
+        const priorRequests = chatRequests();
+        await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
+        await send('Page.navigate', { url: base + '/?tab=chat' });
+        await until(() => evalJs('window.musicPlayAttached && document.querySelector("#workspace-menu-toggle").getClientRects().length'),
+            'The phone workspace did not initialize');
+        assert.equal(await evalJs('document.getElementById("tab-chat").hidden && document.getElementById("panel-chat").hidden'), true);
+        assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth + 1'), true);
+        assert.equal(chatRequests(), priorRequests);
+        console.log('Chrome verified the article below a full-height workspace, one shared player, lazy Chat, draft restore, private QA, and the disabled Chat deep link on mobile.');
+        break browserSuite;
+    }
     if (process.env.SONGWALKER_NOTE_DETECTION_ONLY === '1') {
         const address = 'http://127.0.0.1:' + server.address().port + '/?notes#song-editor';
         await send('Page.addScriptToEvaluateOnNewDocument', { source: `
@@ -558,11 +652,11 @@ browserSuite: try {
         const vocalBase = process.env.SONGWALKER_LIVE_URL || 'http://127.0.0.1:' + server.address().port;
         for (const demo of [
             { slug: 'silver-moon-vocal', take: '/songwalker-vocal/v1/take.wav', times: [0, 5, 10, 15],
-                start: .1, end: 3, exportKey: 'SONGWALKER_VOCAL_EXPORT' },
+                start: .1, end: 3, bandStart: 19, minimumDuration: 26, exportKey: 'SONGWALKER_VOCAL_EXPORT' },
             { slug: 'feel-the-rhythm-vocal', take: '/songwalker-human-vocal/v1/take.wav', times: [0, 2.5, 5],
-                start: .06, end: 1.75, exportKey: 'SONGWALKER_HUMAN_VOCAL_EXPORT' },
+                start: .06, end: 1.75, bandStart: 8, minimumDuration: 15, exportKey: 'SONGWALKER_HUMAN_VOCAL_EXPORT' },
             { slug: 'slow-vocal-melodies', take: '/songwalker-slow-vocal/v1/take.wav', times: [0, 4.5, 9],
-                start: .15, end: 3.45, exportKey: 'SONGWALKER_SLOW_VOCAL_EXPORT',
+                start: .15, end: 3.45, bandStart: 14, minimumDuration: 49, exportKey: 'SONGWALKER_SLOW_VOCAL_EXPORT',
                 targets: [[80, 80, 80, 80], [76, 81, 78, 76], [73, 80, 75, 83]] },
         ]) {
             await send('Page.navigate', { url: vocalBase + '/?example=' + demo.slug });
@@ -592,6 +686,10 @@ browserSuite: try {
                     const expected = raw.getChannelData(0).slice(Math.round(demo.start * raw.sampleRate), Math.round(demo.end * raw.sampleRate));
                     const cross = sections[0].reduce((value, sample, index) => value + sample * expected[index], 0);
                     const energy = samples => samples.reduce((value, sample) => value + sample * sample, 0);
+                    const band = channel.slice(demo.bandStart * output.sampleRate, (demo.bandStart + 2) * output.sampleRate);
+                    let low = 0;
+                    const bass = band.map(sample => { low += .035 * (sample - low); return low; });
+                    const bandBass = Math.sqrt(energy(bass) / bass.length);
                     let pitches;
                     if (demo.targets) {
                         const detector = await import('/_note-engine/songwalker_note_engine.js');
@@ -608,13 +706,15 @@ browserSuite: try {
                             });
                         });
                     }
-                    return { pitches, peaks: sections.map(peak), dryMatch: cross / Math.sqrt(energy(sections[0]) * energy(expected)),
+                    return { pitches, bandBass, duration: output.duration, maximum: peak(channel), peaks: sections.map(peak), dryMatch: cross / Math.sqrt(energy(sections[0]) * energy(expected)),
                         naturalChange: difference(sections[0], sections[1]), hardChange: difference(sections[1], sections[2]),
                         ...(sections[3] && { robotChange: difference(sections[2], sections[3]) }) };
                 } finally { await context.close(); }
             })()`);
             assert.ok(vocal.peaks.every(peak => peak > 0.015) && vocal.dryMatch > .92 && vocal.naturalChange > .025 &&
                 vocal.hardChange > .025 && (vocal.robotChange === undefined || vocal.robotChange > .025), 'Vocal A/B export did not preserve dry audio or distinguish treatments: ' + JSON.stringify(vocal));
+            assert.ok(vocal.bandBass > .008 && vocal.duration >= demo.minimumDuration && vocal.maximum < .9,
+                'Band section should render with bass, full duration, and clean peak levels: ' + JSON.stringify(vocal));
             if (demo.targets) {
                 for (const [pass, expected] of demo.targets.entries()) {
                     for (const [index, note] of expected.entries()) {
@@ -891,8 +991,8 @@ browserSuite: try {
         await click('workspace-menu-toggle');
         assert.equal(await evalJs(`(() => {
             const menu = document.querySelector('#workspace-menu-items').getBoundingClientRect();
-            const tabs = document.querySelectorAll('#workspace-menu-items [role="tab"]');
-            return tabs.length === 7 && menu.left >= 0 && menu.right <= innerWidth &&
+            const tabs = document.querySelectorAll('#workspace-menu-items [role="tab"]:not([hidden])');
+            return tabs.length === 8 && menu.left >= 0 && menu.right <= innerWidth &&
                 [...tabs].every(tab => tab.getBoundingClientRect().height >= 44);
         })()`), true);
         await captureLayout('studio-menu-narrow');
@@ -2078,7 +2178,8 @@ browserSuite: try {
                 view, editorToolsHidden: tab !== 'editor'
             });
         };
-        await check('editor', 'piano');
+        await check(isSnesology ? 'editor' : 'player', 'piano');
+        await click('tab-editor');
         await evalJs(`const view = document.querySelector('#song-view');
             view.value = 'tracker'; view.dispatchEvent(new Event('change'));
             document.querySelector('#tab-editor').focus();`);
@@ -2101,6 +2202,10 @@ browserSuite: try {
         await check('help', 'tracker');
         await evalJs('document.querySelector("#tab-help").focus()');
         await key('ArrowLeft', 'ArrowLeft', 37);
+        assert.equal(await evalJs('document.activeElement.id'), 'tab-chat');
+        assert.equal(await evalJs('document.querySelector("#tab-help").getAttribute("aria-selected")'), 'true');
+        assert.equal(await evalJs('document.querySelector("#song-chat-room").childElementCount'), 0);
+        await key('ArrowLeft', 'ArrowLeft', 37);
         assert.equal(await evalJs('document.activeElement.id'), 'tab-commands');
         await key('ArrowLeft', 'ArrowLeft', 37);
         assert.equal(await evalJs('document.activeElement.id'), 'tab-settings');
@@ -2117,12 +2222,12 @@ browserSuite: try {
         await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
         assert.equal(await evalJs(`(() => {
             const tabs = document.querySelector('.site-header .workspace-tabs').getBoundingClientRect();
-            const title = document.querySelector('.site-header h1').getBoundingClientRect();
+            const title = document.querySelector('#publication-title').getBoundingClientRect();
             const toolbar = document.querySelector('.toolbar').getBoundingClientRect();
-            return tabs.top < title.bottom && title.top < tabs.bottom && tabs.bottom <= toolbar.top;
-        })()`), true, 'The tabs must share the top bar with the brand, above playback');
+            return tabs.bottom <= toolbar.top && title.top >= innerHeight;
+        })()`), true, 'The workspace must precede the article and keep tabs above playback');
         const cards = await settingsCards();
-        assert.deepEqual(cards.map(card => card.title), ['Audio output', 'Editor', 'Playback', 'MIDI', 'Visualizer size', 'Piano keyboard']);
+        assert.deepEqual(cards.map(card => card.title), ['Community', 'Audio output', 'Editor', 'Playback', 'MIDI', 'Visualizer size', 'Piano keyboard']);
         assert.ok(cards.every(card => card.labelSize <= 14 && card.border === '1px'));
         assert.ok(cards[0].right < cards[1].left && cards[0].top === cards[1].top, 'Desktop fieldsets should form columns');
         const unlabeled = await evalJs(`[...document.querySelectorAll('#panel-settings :is(input, select)')]
@@ -2155,12 +2260,12 @@ browserSuite: try {
         await reload();
         await check('editor', 'piano');
         await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
-        assert.equal(await evalJs(`(() => {
+        await until(() => evalJs(`(() => {
             const header = document.querySelector('.site-header').getBoundingClientRect();
             const menu = document.querySelector('#workspace-menu-toggle').getBoundingClientRect();
             return menu.height >= 44 && header.height <= 48 && menu.right <= innerWidth &&
                 document.querySelector('#tab-editor').getClientRects().length === 0;
-        })()`), true, 'Studio navigation collapses to one menu in the phone header');
+        })()`), 'Studio navigation collapses to one menu in the phone header');
         await evalJs('document.querySelector("#tab-help").click(); document.querySelector("#help-tracker summary").click()');
         assert.match(await evalJs('document.querySelector("#tracker-shortcuts").textContent'), /ModPlug \/ OpenMPT shortcuts/);
         assert.equal(await evalJs(`document.querySelector('#panel-help').scrollWidth <=
@@ -2179,15 +2284,16 @@ browserSuite: try {
         assert.equal(await evalJs(`document.querySelector('${automation}').open`), true);
         assert.equal(await evalJs(`document.querySelector('#panel-settings').scrollWidth <=
             document.querySelector('#panel-settings').clientWidth + 1`), true, 'Opening MIDI Automation must preserve one-axis scroll');
-        await evalJs(`localStorage.setItem(${storageKey} + '_workspace_studio-tab', 'removed-tab');
+        await evalJs(`localStorage.setItem(${storageKey} + '_workspace_tab', 'removed-tab');
             localStorage.setItem(${storageKey} + '_workspace_view', 'removed-view');`);
         await reload();
-        await check('editor', 'piano');
+        await check(isSnesology ? 'editor' : 'player', 'piano');
         assert.deepEqual(pageErrors, []);
         const tvNavigation = await evalJs('window.workspaceNavigation');
+        await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
         await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?tv' });
         await ready(tvNavigation);
-        await evalJs('document.querySelector("#play-btn").focus()');
+        await evalJs('document.querySelector("#tab-editor").click(); document.querySelector("#play-btn").focus()');
         await key('ArrowUp', 'ArrowUp', 38);
         assert.equal(await evalJs('document.activeElement.id'), 'tab-editor', 'The remote should reach the relocated tabs from playback');
         await key('ArrowRight', 'ArrowRight', 39);
