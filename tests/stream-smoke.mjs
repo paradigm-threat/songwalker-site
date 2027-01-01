@@ -4792,9 +4792,14 @@ browserSuite: try {
     assert.equal(await evalJs('document.activeElement.id'), 'tab-help');
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
+    assert.equal(await evalJs('document.activeElement.id'), 'tab-chat');
+    assert.equal(await evalJs('document.querySelector("#tab-help").getAttribute("aria-selected")'), 'true');
+    assert.equal(await evalJs('document.querySelector("#panel-chat").hidden'), true);
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
     assert.equal(await evalJs('document.activeElement.id'), 'tab-commands');
     assert.equal(await evalJs('document.activeElement.getAttribute("aria-selected")'), 'true');
-    assert.equal(await evalJs('document.querySelectorAll(".workspace-navigation [role=tab]").length'), 7);
+    assert.equal(await evalJs('document.querySelectorAll(".workspace-navigation [role=tab]").length'), 8);
     assert.ok(await evalJs('document.querySelector("#tab-player").matches("[aria-controls=panel-player]")'));
     assert.equal(await evalJs('document.querySelector("#song-midi-settings")'), null);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
@@ -4805,7 +4810,7 @@ browserSuite: try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await until(() => evalJs('document.querySelector("#panel-commands").hidden && document.activeElement.id === "tab-help"'),
         'Escape should return to the previous workspace');
-    for (const id of ['play-btn']) {
+    for (const id of ['full-window-btn', 'play-btn']) {
         await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
         await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
         assert.equal(await evalJs('document.activeElement.id'), id, 'Studio tab order should reach ' + id);
