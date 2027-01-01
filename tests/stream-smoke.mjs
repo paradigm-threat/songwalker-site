@@ -342,7 +342,11 @@ browserSuite: try {
         const wav = await readFile(join(fixtureRoot, 'solo.wav'));
         assert.equal(manifest.files.find(file => file.path.endsWith('.wav')).sha256, createHash('sha256').update(wav).digest('hex'));
         await writeFile(join(fixtureRoot, 'studio-reference.swa'), archive);
-        console.log('Chrome verified picker filtering, invalid input, cancellation, MP3/FLAC/WAV analysis, review, archive reopen and the original WAV digest.');
+        await evalJs('window.checkChoirSignal = true; window.choirPeak = 0');
+        await click('play-btn');
+        await until(() => evalJs('window.choirPeak > 0.025'), 'The Source Audio sampler did not render the embedded recording');
+        await click('stop-btn');
+        console.log('Chrome verified picker filtering, invalid input, cancellation, MP3/FLAC/WAV analysis, review, archive reopen, the original WAV digest and audible source playback.');
         break browserSuite;
     }
     if (process.env.SONGWALKER_FORMAT_ONLY === '1') {
