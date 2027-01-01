@@ -1,5 +1,7 @@
+import { inspectSongMetadata, type SongCatalog } from 'songwalker-js';
+
 export type SongContent = { source: string } | { archive: Uint8Array };
-export type SavedSong = SongContent & { id: string; name: string; created?: number; autosaved?: boolean };
+export type SavedSong = SongContent & { id: string; name: string; created?: number; autosaved?: boolean; catalog?: SongCatalog | null };
 const legacyKey = 'songwalker.projects.v1';
 const storeName = 'songs';
 
@@ -37,21 +39,38 @@ async function withLibrary<T>(mode: IDBTransactionMode, operation: (store: IDBOb
     }
 }
 
+const indexedCatalogs = new Map<string, SongCatalog | null>();
+
+function songCatalog(content: SongContent): SongCatalog | null {
+    try { return inspectSongMetadata('source' in content ? content.source : content.archive).catalog; }
+    catch { return null; }
+}
+
+function indexSong(song: SavedSong): SavedSong {
+    if (song.catalog !== undefined) return song;
+    const key = song.created === undefined && 'source' in song ? song.id + ':' + song.source : song.id + ':' + song.created;
+    if (!indexedCatalogs.has(key)) {
+        if (indexedCatalogs.size >= 100) indexedCatalogs.clear();
+        indexedCatalogs.set(key, songCatalog(song));
+    }
+    return { ...song, catalog: indexedCatalogs.get(key) ?? null };
+}
+
 async function readSongs() {
     try {
         const saved = await withLibrary<SavedSong[]>('readonly', store => store.getAll());
         saved.sort((a, b) => (b.created ?? 0) - (a.created ?? 0));
-        return [...saved, ...legacySongs()];
+        return [...saved, ...legacySongs()].map(indexSong);
     } catch (error) {
         const legacy = legacySongs();
         if (!legacy.length) throw error;
-        return legacy;
+        return legacy.map(indexSong);
     }
 }
 
 export function saveLocalDraft(id: string, name: string, content: SongContent) {
     return withLibrary('readwrite', store => store.put({
-        ...content, id, name, created: Date.now(), autosaved: true,
+        ...content, id, name, created: Date.now(), autosaved: true, catalog: songCatalog(content),
     } satisfies SavedSong));
 }
 
@@ -83,9 +102,11 @@ export function mountLocalLibrary(readContent: () => { content: SongContent; per
 
     function render() {
         const query = search.value.trim().toLocaleLowerCase();
-        const matches = songs.filter(song => song.name.toLocaleLowerCase().includes(query));
+        const matches = songs.filter(song => [
+            song.name, song.catalog?.title, song.catalog?.artist, song.catalog?.description, ...song.catalog?.tags ?? [],
+        ].some(value => value?.toLocaleLowerCase().includes(query)));
         const scroll = picker.scrollTop;
-        picker.replaceChildren(...matches.map(song => new Option(song.name + (song.autosaved ? ' (Autosaved)' : ''), song.id)));
+        picker.replaceChildren(...matches.map(song => new Option((song.catalog?.title || song.name) + (song.autosaved ? ' (Autosaved)' : ''), song.id)));
         picker.value = selected;
         picker.scrollTop = scroll;
         updateButtons();
@@ -132,7 +153,7 @@ export function mountLocalLibrary(readContent: () => { content: SongContent; per
             let value = base;
             for (let suffix = 2; names.has(value); suffix++) value = base + ' (' + suffix + ')';
             const id = localSongId();
-            const song = { id, name: value, created: Date.now(), ...content };
+            const song = { id, name: value, created: Date.now(), ...content, catalog: songCatalog(content) };
             await withLibrary('readwrite', store => store.add(song));
             persisted();
             selected = id;

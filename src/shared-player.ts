@@ -1,6 +1,10 @@
+import type { SongCatalog, SongDisplay } from 'songwalker-js';
+
 export type ProjectTrack = {
     id: string;
     title: string;
+    artist?: string;
+    tags?: string[];
     url: string;
     playlists?: string[];
     duration_ms?: number;
@@ -60,10 +64,10 @@ function hasSavedQueue() {
     try { return localStorage.getItem(queueStorageKey) !== null; }
     catch { return false; }
 }
-export function projectTrack(kind: string, id: string, title: string): ProjectTrack {
+export function projectTrack(kind: string, id: string, title: string, catalog?: SongCatalog): ProjectTrack {
     const url = prefix + kind + '/' + encodeURIComponent(id);
     return {
-        id: url, title, url,
+        id: url, title: catalog?.title || title, artist: catalog?.artist, tags: catalog?.tags, url,
         playlists: [kind === 'example' ? 'SongWalker Examples' : 'My Songs'],
     };
 }
@@ -103,7 +107,9 @@ export async function mountSharedPlayer(host: HTMLElement, engine: ProjectEngine
     let active: { url: string; options: StartOptions } | undefined;
     let request = 0;
     let level = media.getVolume();
-    let now = { playing: false, position: 0, duration: 0 };
+    let now: { playing: boolean; position: number; duration: number; display?: SongDisplay } =
+        { playing: false, position: 0, duration: 0 };
+    let publishedDisplay = '';
     const notify = () => {
         for (const listener of listeners) listener();
         options.change(controller.getState());
@@ -218,6 +224,29 @@ export async function mountSharedPlayer(host: HTMLElement, engine: ProjectEngine
     edit.innerHTML = '<svg aria-hidden="true"><use href="/editor-icons.svg#edit"></use></svg>';
     edit.onclick = options.editCurrent;
     player.querySelector('.ct-music-top')?.append(edit);
+    function updateDisplay() {
+        if (!active || !now.display) {
+            publishedDisplay = '';
+            return;
+        }
+        const track = player.currentTrack();
+        const title = now.display.title || track?.title || '';
+        const artist = now.display.artist ?? track?.artist ?? '';
+        const details = now.display.description ?? '';
+        const titleNode = player.querySelector<HTMLElement>('[data-ct="now"]:not(.is-error):not(.is-status)');
+        const artistNode = player.querySelector<HTMLElement>('[data-ct="artist"]');
+        if (titleNode && title && titleNode.textContent !== title) titleNode.textContent = title;
+        if (artistNode && artistNode.textContent !== artist) artistNode.textContent = artist;
+        if (titleNode && titleNode.title !== details) titleNode.title = details;
+        const key = JSON.stringify([active.url, title, artist, details]);
+        if (publishedDisplay !== key && 'mediaSession' in navigator && typeof MediaMetadata === 'function') {
+            navigator.mediaSession.metadata = new MediaMetadata({
+                title, artist, artwork: navigator.mediaSession.metadata?.artwork ?? [],
+            });
+            publishedDisplay = key;
+        }
+    }
+
     if (options.initialQueue?.length && !player.currentTrack() && !hasSavedQueue()) {
         player.addTracks(options.initialQueue);
     }
@@ -230,6 +259,7 @@ export async function mountSharedPlayer(host: HTMLElement, engine: ProjectEngine
             const finished = active;
             now = state;
             notify();
+            updateDisplay();
             if (ended && active === finished) finished.options.onended?.();
         },
     };

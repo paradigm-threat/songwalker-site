@@ -6,7 +6,7 @@ if [[ -n "${SONGWALKER_JS_DIST:-}" ]]; then
     exec "$@"
 fi
 
-revision=a52601c7f1851793db5b4e0163307af375bcb105
+revision="$(cat scripts/core.rev)"
 workspace="$PWD/.songwalker-build"
 lock="$PWD/scripts/shared-core.Cargo.lock"
 wasm="$workspace/wasm-$revision-$(git hash-object "$lock")"

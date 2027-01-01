@@ -572,6 +572,34 @@ browserSuite: try {
         console.log('Chrome verified sampler mapping and audition, default retention, opt-in cleanup, shared recordings, Cancel, undo, and a keyboard-accessible preference that survives reload.');
         break browserSuite;
     }
+    if (process.env.SONGWALKER_COMPOSITE_ONLY === '1') {
+        const base = process.env.SONGWALKER_LIVE_URL || 'http://127.0.0.1:' + server.address().port;
+        await send('Page.navigate', { url: base + '/?keep=1' });
+        await until(() => evalJs("typeof document.querySelector('ct-music')?.playTrack === 'function'"),
+            'The shared Player did not initialize');
+        await evalJs(`(() => {
+            const search = document.querySelector('#song-library-search');
+            search.value = 'compact keyboard';
+            search.dispatchEvent(new Event('input'));
+        })()`);
+        await until(() => evalJs("document.querySelector('#song-select option[value=compact-named-kit]') !== null"),
+            'Stable catalog tags were not searchable');
+        assert.equal(await evalJs("document.querySelector('#song-select').length"), 1);
+        await evalJs(`void document.querySelector('ct-music').playTrack({
+            id: 'songwalker:example/three-way-split', url: 'songwalker:example/three-way-split', title: 'Three-Way Split'
+        });`);
+        await until(() => evalJs('window.audioChunks.length > 0'), 'The trackless example produced no PCM');
+        const displayed = () => evalJs("document.querySelector('ct-music [data-ct=now]')?.textContent");
+        await until(async () => await displayed() === 'Three-Way Split', 'Initial metadata did not appear');
+        await evalJs('void window.ClevertreeMediaController.seek(3100)');
+        await until(async () => await displayed() === 'Three-Way Split — return', 'Forward seek did not restore display metadata');
+        assert.equal(await evalJs("navigator.mediaSession.metadata?.title"), 'Three-Way Split — return');
+        assert.equal(await evalJs("document.querySelector('ct-music').currentTrack().id"), 'songwalker:example/three-way-split');
+        await evalJs('void window.ClevertreeMediaController.seek(150)');
+        await until(async () => await displayed() === 'Three-Way Split', 'Backward seek did not restore the catalog display');
+        console.log('Chrome verified catalog tag search, audible composite playback, timed metadata, seek restoration, stable queue identity, and OS media metadata.');
+        break browserSuite;
+    }
     if (process.env.SONGWALKER_DEFAULT_QUEUE_ONLY === '1') {
         const base = process.env.SONGWALKER_LIVE_URL || 'http://127.0.0.1:' + server.address().port;
         await send('Page.addScriptToEvaluateOnNewDocument', { source: `

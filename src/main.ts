@@ -17,7 +17,7 @@ import { mountWorkspaceWindow } from './workspace-window';
 import { factoryArchiveAssets, factoryLibrary, mountSoundBank } from './sound-bank';
 import { mountArchiveSampleControls } from './archive-sample-controls';
 import { addSampleInstrument, attachPhraseAnalysis, embeddedAnalysisSample, changeSampleMappings, copySampleInstrument, encodeSample, isEditableSampler, sampleZones, writeArchive, sourcePins, type SampleArchiveChange, type SampleMapping } from './archive-samples';
-import { NOTE_CONFIDENCE_THRESHOLD, initWasm, core_version, SongDocument, prepareChipRenders, inspectChipFile, SongPlayer, PresetLoader, PresetBrowser, SongPresetPreparation, openSongArchive, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback, type PresetDescriptor, type PresetNode, type SampleLibrary } from 'songwalker-js';
+import { NOTE_CONFIDENCE_THRESHOLD, initWasm, inspectSongMetadata, core_version, SongDocument, prepareChipRenders, inspectChipFile, SongPlayer, PresetLoader, PresetBrowser, SongPresetPreparation, openSongArchive, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback, type PresetDescriptor, type PresetNode, type SampleLibrary, type SongCatalog } from 'songwalker-js';
 import { LANGUAGE_ID } from 'songwalker-js/monaco';
 import { applySongSourceTheme, createSongSourceEditor } from './source-editor';
 import * as monaco from 'monaco-editor';
@@ -710,7 +710,8 @@ async function main() {
     const presetBtn = document.getElementById('preset-btn')!;
     const songSelect = document.getElementById('song-select') as HTMLSelectElement;
     const examples = [...songSelect.options];
-    const examplePlaylist = examples.map(option => projectTrack('example', option.value, option.text));
+    const exampleCatalog = __SW_EXAMPLE_CATALOG__ as Record<string, SongCatalog>;
+    const examplePlaylist = examples.map(option => projectTrack('example', option.value, option.text, exampleCatalog[option.value]));
     const exampleOpen = document.querySelector<HTMLButtonElement>('#song-example-open')!;
     const exampleQueue = document.querySelector<HTMLButtonElement>('#song-example-queue')!;
     const exampleStatus = document.querySelector<HTMLElement>('#song-example-status')!;
@@ -719,7 +720,11 @@ async function main() {
     let selectedExample = '';
     function filterExamples() {
         const query = librarySearch.value.trim().toLocaleLowerCase();
-        const matches = examples.filter(option => option.text.toLocaleLowerCase().includes(query));
+        const matches = examples.filter(option => {
+            const catalog = exampleCatalog[option.value];
+            return [option.text, catalog?.title, catalog?.artist, catalog?.description, ...catalog?.tags ?? []]
+                .some(value => value?.toLocaleLowerCase().includes(query));
+        });
         songSelect.replaceChildren(...matches);
         songSelect.value = selectedExample;
         exampleEmpty.hidden = matches.length > 0;
@@ -2105,7 +2110,8 @@ async function main() {
 
     function openSource(source: string, name: string, id?: string) {
         new SongDocument(source).free();
-        replaceSource(source, { name, id });
+        const metadata = inspectSongMetadata(source);
+        replaceSource(source, { name: metadata.catalog?.title || name, id });
     }
 
     function openArchive(buffer: ArrayBuffer | Uint8Array, name: string, builtIn = false, id?: string) {
@@ -2123,7 +2129,8 @@ async function main() {
             archive.free();
             throw error;
         }
-        replaceSource(source, { name, id, archive, bytes, builtIn });
+        const metadata = inspectSongMetadata(source);
+        replaceSource(source, { name: metadata.catalog?.title || name, id, archive, bytes, builtIn });
     }
 
     async function readSongFile(file: File): Promise<string | ArrayBuffer> {
@@ -2466,7 +2473,7 @@ async function main() {
         if (!shared) return;
         shared.player.setProjectTracks([
             ...examplePlaylist,
-            ...localLibrary.tracks().map(song => projectTrack('saved', song.id, song.name)),
+            ...localLibrary.tracks().map(song => projectTrack('saved', song.id, song.name, song.catalog ?? undefined)),
         ]);
     }
     localLibrary.picker.addEventListener('saved-songs-change', syncProjectLibrary);
@@ -2896,6 +2903,7 @@ async function main() {
             playing: state.playing,
             position: state.currentBeat * 60 / state.bpm,
             duration: state.totalBeats * 60 / state.bpm,
+            display: state.display,
         }, ended);
     });
     restoreWorkspaceTab();
