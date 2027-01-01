@@ -32,10 +32,38 @@ through the destinations, and Escape to close it.
 
 For a site build, check out ClevOS Home at the revision in `scripts/music-ui.rev`.
 Run `bash scripts/stage-shared-player.sh /path/to/clevos-home`, then
-`npm run build:instrument-hooks` and `npm run build:site`. The site build checks
+`npm run build:instrument-hooks -- /path/to/relay-runtime` and `npm run build:site`.
+The site build checks
 the Music revision and required assets. The generated assets belong in deployment
 artifacts. For the shared playback regression, run
 `SONGWALKER_LIBRARY_ONLY=1 npm run test:browser` against that build.
+
+### Hosted site and webOS release
+
+The site build writes `dist/editor-release.json` with the Git source revision,
+shared Music revision, and checksums of the app runtime. Keep the compiled site
+and webOS IPK as release artifacts. The webOS package opens the hosted website
+with `tv=1`. A new GitLab source merge only reaches that package after the
+hosted site is updated.
+
+From the source checkout used to build the artifact, check the local build and
+then compare the hosted build with it after the Relay park publication.
+
+```sh
+revision="$(git rev-parse HEAD)"
+npm run verify:release -- dist "$revision"
+npm run verify:release -- 'https://songwalker.net/?tv=1' "$revision" dist
+npm run build:webos -- 'https://songwalker.net/' .songwalker-build/webos
+```
+
+For the public build, set `SONGWALKER_EXAMPLE_CATALOG` to the materialized
+local release catalog. Include the Modern Essentials bank in that directory
+or provide it through `SONGWALKER_MODERN_CATALOG`. These inputs preserve the
+complete example library when the default queue is seeded. The verification
+compares the homepage entry, example list, and app runtime with the built
+artifact without requesting audio assets. For a Developer
+Mode preview of a LAN-hosted build, add `--preview` after the output path. That
+uses the separate SongWalker Preview app ID.
 ## Detect Notes and Phrase Sampler
 
 Open **Detect Notes** in the Editor and select up to 30 seconds from a local
