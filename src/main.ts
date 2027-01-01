@@ -12,6 +12,7 @@ import { mountAuditionCalibration, type CalibrationResult } from './audition-cal
 import listeningLimiterUrl from './listening-limiter.ts?worker&url';
 import type { PeakFrame } from './monitor-plots';
 import { mountWorkspaceWindow } from './workspace-window';
+import { mountStudioChat } from './studio-chat';
 import { factoryArchiveAssets, factoryLibrary, mountSoundBank } from './sound-bank';
 import { mountArchiveSampleControls } from './archive-sample-controls';
 import { addSampleInstrument, attachPhraseAnalysis, embeddedAnalysisSample, changePhraseSettings, changeSampleMappings, copySampleInstrument, encodeSample, sampleZones, writeArchive, sourcePins, type SampleArchiveChange, type SampleMapping } from './archive-samples';
@@ -1259,6 +1260,10 @@ async function main() {
             workspace.revealSource({ start: offset(note.source_start), end: offset(note.source_end) });
         },
     });
+    mountStudioChat(() => {
+        showTab('quality', true);
+        document.getElementById('qa-render')?.click();
+    }, () => showTab('settings', true));
     editor.onDidChangeModelContent(() => quality.change(undefined));
     workspaceRevision = snapshot => {
         quality.change(snapshot);
