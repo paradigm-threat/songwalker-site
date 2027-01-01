@@ -5,6 +5,7 @@ import { configurationFoldDelimiters, inlineInstrumentFold, type SoundConfigurat
 
 type Session = { site: SoundConfiguration; source: SoundSource; text: string; libraries: SampleLibrary[]; panel: HTMLElement };
 type Host = {
+    openSampler?: (reference: string) => boolean;
     current: () => { source: SoundSource; libraries?: SampleLibrary[] } | undefined;
     showTab: (id: string) => void;
     setResizeVisible: (visible: boolean) => void;
@@ -140,6 +141,7 @@ export function mountConfigurationEditor(editor: monaco.IStandaloneCodeEditor, h
     document.addEventListener('workspacechange', onWorkspaceChange);
 
     function open(site: SoundConfiguration) {
+        if (site.kind === 'preset' && site.binding?.preset && host.openSampler?.(site.binding.preset)) return;
         const current = host.current();
         if (!current) return;
         if (session) {

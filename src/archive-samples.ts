@@ -9,6 +9,15 @@ const decoder = new TextDecoder('utf-8', { fatal: true });
 
 export type ImportedSample = { label: string; bytes: Uint8Array; rate: number };
 export type SampleMapping = { low: number; high: number; root: number; cents: number; fixedPitch: boolean };
+export type SampleZoneEdit = {
+    original?: number;
+    sample?: ImportedSample;
+    analysis?: { analysis: PhraseAnalysis; frames: number };
+    mapping: SampleMapping;
+    velocity?: { low: number; high: number };
+    loop?: { start: number; end: number };
+    editLoop?: boolean;
+};
 type Asset = { path: string; reference: string; bytes: Uint8Array };
 type ProjectIndex = {
     format: string; version: number; name: string;
@@ -18,6 +27,8 @@ type ProjectIndex = {
 type Zone = {
     keyRange?: { low: number; high: number };
     velocityRange?: { low: number; high: number };
+    loopPoints?: { start: number; end: number };
+    loop?: { start: number; end: number };
     pitch: { rootNote: number; fineTuneCents: number; fixedPitch?: boolean };
     sampleRate: number;
     analysis?: PhrasePlayback['analysis'];
@@ -31,7 +42,7 @@ const midiNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', '
 
 export const noteName = (note: number) => midiNames[note % 12] + (Math.floor(note / 12) - 1);
 
-export async function importSample(file: File, context: AudioContext): Promise<ImportedSample> {
+export async function importSample(file: File, context: BaseAudioContext): Promise<ImportedSample> {
     if (!file.size || file.size > 16 * 1024 * 1024) throw Error('Choose an audio sample under 16 MiB.');
     const audio = await context.decodeAudioData(await file.arrayBuffer()).catch(() => {
         throw Error('This audio file could not be decoded. Try a WAV file.');
@@ -139,6 +150,11 @@ export function mappingError(mappings: readonly SampleMapping[], velocity: reado
         }
         if (!Number.isFinite(value.cents) || Math.abs(value.cents) > 1200) return 'Enter fine tuning from −1200 to 1200 cents.';
         if (value.low > value.high) return 'The first note must be at or below the last note.';
+        const layer = velocity[index];
+        if (layer && (!Number.isInteger(layer.low) || !Number.isInteger(layer.high) ||
+            layer.low < 0 || layer.high > 127 || layer.low > layer.high)) {
+            return 'Enter a velocity range from 0 to 127 for zone ' + (index + 1) + '.';
+        }
         for (let other = 0; other < index; other++) {
             const low = Math.max(value.low, mappings[other].low);
             const high = Math.min(value.high, mappings[other].high);
@@ -156,6 +172,10 @@ function setMapping(zone: Zone, mapping: SampleMapping) {
         ...(mapping.fixedPitch ? { fixedPitch: true } : {}) };
 }
 
+export function isEditableSampler(archive: OpenSongArchive | undefined, libraries: SampleLibrary[], reference?: string) {
+    return embeddedSampler(archive, libraries, reference) !== undefined;
+}
+
 export function sampleZones(archive: OpenSongArchive | undefined, libraries: SampleLibrary[], reference?: string) {
     const sampler = embeddedSampler(archive, libraries, reference);
     if (!sampler || !archive) return [];
@@ -166,6 +186,7 @@ export function sampleZones(archive: OpenSongArchive | undefined, libraries: Sam
         const mapping = mappingOf(zone);
         const hit = sampler.preset.kitVoices?.find(voice => voice.note === mapping.low && mapping.low === mapping.high);
         return { label: hit?.id ?? `Zone ${index + 1}`, mapping, velocity: zone.velocityRange, oneKey: Boolean(hit),
+            asset: sources[index]!.path, loop: zone.loopPoints ?? zone.loop, rate: zone.sampleRate,
             sample: () => ({
                 label: hit?.id ?? sampler.preset.name, rate: zone.sampleRate,
                 bytes: archive.embeddedFile(sources[index]!.path),
@@ -237,20 +258,93 @@ export async function changeSampleMappings(source: string, archive: OpenSongArch
     reference: string, mappings: SampleMapping[]): Promise<SampleArchiveChange> {
     const target = embeddedSampler(archive, libraries, reference);
     if (!target || target.graph.config.zones.length !== mappings.length) throw Error('The sampler changed. Open it again.');
-    const error = mappingError(mappings, target.graph.config.zones.map(zone => zone.velocityRange));
-    if (error) throw Error(error);
+    return changeSampleZones(source, archive, libraries, reference, mappings.map((mapping, original) =>
+        ({ original, mapping, velocity: target.graph.config.zones[original].velocityRange })));
+}
+
+export async function changeSampleZones(source: string, archive: OpenSongArchive, libraries: SampleLibrary[],
+    reference: string, edits: SampleZoneEdit[], phraseSettings?: PhraseSettings): Promise<SampleArchiveChange> {
+    const target = embeddedSampler(archive, libraries, reference);
+    if (!target) throw Error('The sampler changed. Open it again.');
+    if (edits.length > 128) throw Error('A sampler can have up to 128 zones.');
+    const problem = mappingError(edits.map(edit => edit.mapping), edits.map(edit => edit.velocity));
+    if (problem) throw Error(problem);
+
+    const originals = target.graph.config.zones;
     for (const voice of target.preset.kitVoices ?? []) {
-        const index = target.graph.config.zones.findIndex(zone => {
+        const original = originals.findIndex(zone => {
             const map = mappingOf(zone);
             return map.low === voice.note && map.high === voice.note;
         });
-        if (index < 0) continue;
-        const next = mappings[index];
+        if (original < 0) continue;
+        const next = edits.find(edit => edit.original === original)?.mapping;
+        if (!next) throw Error('Remove the named hit from the kit before removing its zone.');
         if (next.low !== next.high) throw Error('Assign one note to each named drum hit.');
         voice.note = next.low;
     }
-    target.graph.config.zones.forEach((zone, i) => setMapping(zone, mappings[i]));
-    return saveSampler(source, archive, target);
+    if (phraseSettings && target.graph.config.phrase) target.graph.config.phrase.config = phraseSettings;
+    const assets = new Map<string, Asset>();
+    const seen = new Set<number>();
+    const phrase = target.graph.config.playbackMode === 'phrase' ? target.graph.config.phrase : undefined;
+    const zones: Zone[] = [];
+    for (const edit of edits) {
+        const original = edit.original === undefined ? undefined : originals[edit.original];
+        if (edit.original !== undefined) {
+            if (!original || seen.has(edit.original)) throw Error('The sampler zones changed. Open it again.');
+            seen.add(edit.original);
+        }
+        if (!original && !edit.sample) throw Error('Choose a recording for the new zone.');
+        const sample = edit.sample;
+        let zone: Zone;
+        if (sample) {
+            const digest = await hash(sample.bytes);
+            const name = 'sample-' + digest + '.wav';
+            const url = new URL(name, target.presetAsset.url);
+            const dir = new URL('.', target.indexAsset.url).href;
+            if (!url.href.startsWith(dir)) throw Error('The recording must be inside its library.');
+            const path = target.presetAsset.path.replace(/[^/]+$/, name);
+            assets.set(path, { path, reference: url.href.startsWith(stageBase) ? './' + url.href.slice(stageBase.length) : url.href, bytes: sample.bytes });
+            target.index.integrity[url.href.slice(dir.length)] = digest;
+            zone = { ...original, sampleRate: sample.rate,
+                pitch: { rootNote: edit.mapping.root, fineTuneCents: edit.mapping.cents },
+                audio: { type: 'external', path: name, codec: 'wav', sha256: digest } };
+            delete zone.analysis;
+            delete zone.loop;
+            delete zone.loopPoints;
+            if (phrase) {
+                if (!edit.analysis?.analysis.contour.length) throw Error('Analyze the replacement before saving Phrase playback.');
+                const directory = target.presetAsset.path.replace(/\/[^/]+$/, '');
+                const packed = await analysisAsset(directory, edit.analysis.analysis, digest, edit.analysis.frames);
+                zone.analysis = packed.link;
+                phrase.analysis = packed.link;
+                phrase.contour = [];
+                delete phrase.config.reviewBends;
+                target.index.integrity[packed.filename] = packed.digest;
+                assets.set(packed.file.path, packed.file);
+            }
+        } else {
+            zone = { ...original! };
+        }
+        if (edit.editLoop) {
+            delete zone.loop;
+            delete zone.loopPoints;
+            if (edit.loop) {
+                const { start, end } = edit.loop;
+                if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start ||
+                    (sample && end > (sample.bytes.length - 44) / 2)) {
+                    throw Error('Choose a valid loop start and end inside the recording.');
+                }
+                zone.loopPoints = edit.loop;
+            }
+        }
+        if (edit.velocity) zone.velocityRange = edit.velocity;
+        else delete zone.velocityRange;
+        setMapping(zone, edit.mapping);
+        zones.push(zone);
+    }
+    if (phrase && zones.length !== 1) throw Error('Phrase playback uses one analyzed recording.');
+    target.graph.config.zones = zones;
+    return saveSampler(source, archive, target, [...assets.values()]);
 }
 
 async function saveSampler(source: string, archive: OpenSongArchive,

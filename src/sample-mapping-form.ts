@@ -11,7 +11,8 @@ export function mountSampleMappingForm(root: HTMLElement, changed: (mapping: Sam
     const detect = element<HTMLButtonElement>('detect');
     const use = element<HTMLButtonElement>('use-pitch');
     const details = element('detected');
-    let decoded: AudioBuffer | undefined;
+    let decoded: Promise<AudioBuffer> | undefined;
+    let recording = 0;
     let rootSuggestion: { rootNote: number; fineTuneCents: number } | undefined;
     let job: AbortController | undefined;
     let version = 0;
@@ -82,9 +83,8 @@ export function mountSampleMappingForm(root: HTMLElement, changed: (mapping: Sam
         details.textContent = '';
         use.hidden = true;
         try {
-            const audio = decoded ?? await load();
+            const audio = await (decoded ??= load());
             if (request.signal.aborted) return;
-            decoded = audio;
             draw(audio);
             const channels = Array.from({length: audio.numberOfChannels}, (_, channel) => audio.getChannelData(channel));
             const mono = new Float32Array(audio.length);
@@ -144,10 +144,21 @@ export function mountSampleMappingForm(root: HTMLElement, changed: (mapping: Sam
             detect.disabled = false;
             readout.textContent = '';
             details.textContent = '';
+            const shown = ++recording;
+            decoded = decode();
+            void decoded.then(audio => {
+                if (shown === recording) draw(audio);
+            }).catch(error => {
+                if (shown === recording) {
+                    decoded = undefined;
+                    readout.textContent = error instanceof Error ? error.message : 'Recording preview unavailable.';
+                }
+            });
             if (options.prefill) void analyze(true);
         },
-        reset() { job?.abort(); load = undefined; decoded = undefined; waveform.hidden = true; },
+        reset() { ++recording; job?.abort(); load = undefined; decoded = undefined; waveform.hidden = true; },
         destroy() {
+            ++recording;
             job?.abort();
             Object.values(fields).forEach(field => field.removeEventListener('input', input));
             fixed.onchange = detect.onclick = use.onclick = null;

@@ -91,6 +91,7 @@ function compile(source: string, playbackSource = source): Snapshot {
 }
 
 type WorkspaceOptions = {
+    openSampler?: (reference: string) => boolean;
     showTab: (tab: string, focus?: boolean) => void;
     arrangeSeek: (beat: number) => void;
     arrangeLoop: (range?: LoopRange) => void;
@@ -1792,6 +1793,7 @@ export function mountSongWorkspace(editor: monacoEditor.IStandaloneCodeEditor, o
         setResizeVisible,
         narrow,
         soundChanged: () => inspector.refresh(),
+        openSampler: options.openSampler,
         restoreLayout: showCode,
         soundEdits: inspector.draftEdits,
         apply: (edits, message, renamedLibrary) => run(() => edits, message, undefined, undefined, (_before, after) => {
