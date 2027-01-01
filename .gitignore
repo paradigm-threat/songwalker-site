@@ -13,3 +13,6 @@ dist/
 /.songwalker-build/
 
 /.wave-qa/
+
+/desktop/target/
+/desktop/gen/

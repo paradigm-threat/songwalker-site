@@ -1,0 +1,6 @@
+{
+  "identifier": "editor",
+  "description": "The local Songwalker workspace listens for native menu commands.",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "core:window:allow-start-dragging"]
+}
