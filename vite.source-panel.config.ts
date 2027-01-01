@@ -25,11 +25,14 @@ export default defineConfig({
         assetsInlineLimit: 0,
         cssCodeSplit: false,
         rollupOptions: {
-            input: { 'source-panel': 'src/source-panel.ts' },
+            input: {
+                'source-panel': 'src/source-panel.ts',
+                'source-panel-launcher': 'src/source-panel-launcher.ts',
+            },
             // The desktop loads this entry point directly, without an HTML entry.
             preserveEntrySignatures: 'strict',
             output: {
-                entryFileNames: 'source-panel.js',
+                entryFileNames: '[name].js',
                 assetFileNames: info => info.name?.endsWith('.css') ? 'source-panel.css' : 'assets/[name]-[hash][extname]',
             },
         },
