@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+key=${1:?Pass the path to the existing relay-catalog-signing key on this Ubuntu host}
+fingerprint='SHA256:GRLKRlL6d7oYVIPNwVIYW96qc/ctv5CVwxk3y1n7FNE'
+candidate='7ce7d126172f520545df6bede592950bc2bc7d49'
+tree='b3ca4325e3ca34a04377f41d50f187685fc05fe2'
+gitlab_parent='a12b94d1116f7bb41b7774079c81adbd69463bba'
+relay_parent='7f9d10b5d981df0e5fbac1a761bfe2bc35529d1e'
+
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+if [[ $key != /* ]]; then key="$PWD/$key"; fi
+
+ssh-keygen -y -f "$key" > "$work/signer.pub"
+actual=$(ssh-keygen -lf "$work/signer.pub" | awk '{print $2}')
+if [[ "$actual" != "$fingerprint" ]]; then
+    printf 'The selected key is %s. Expected %s.\n' "$actual" "$fingerprint" >&2
+    exit 1
+fi
+printf 'relay-catalog-signing namespaces="git" %s\n' "$(cut -d' ' -f1,2 "$work/signer.pub")" > "$work/allowed_signers"
+
+git -C "$work" init -q
+git -C "$work" remote add origin git@gitlab.com:clevertree/songwalker-web.git
+git -C "$work" fetch origin \
+    refs/heads/release/phrase-sampler-harmony-candidate:refs/remotes/origin/candidate \
+    refs/heads/park:refs/remotes/origin/park
+git -C "$work" fetch git://pub1.relaygateway.net:9418/songwalker-web.git refs/heads/park:refs/remotes/pub1/park
+test "$(git -C "$work" rev-parse refs/remotes/origin/candidate)" = "$candidate"
+test "$(git -C "$work" rev-parse "${candidate}^{tree}")" = "$tree"
+test "$(git -C "$work" rev-parse refs/remotes/origin/park)" = "$gitlab_parent"
+test "$(git -C "$work" rev-parse refs/remotes/pub1/park)" = "$relay_parent"
+
+author=$(git -C "$work" show -s --format=%an "$candidate")
+email=$(git -C "$work" show -s --format=%ae "$candidate")
+create_release() {
+    local parent=$1
+    local commit
+    commit=$(git -C "$work" -c user.name="$author" -c user.email="$email" \
+        -c gpg.format=ssh -c user.signingkey="$key" \
+        commit-tree -S "$tree" -p "$parent" -m 'build(studio): publish Phrase Sampler Harmony')
+    git -C "$work" -c gpg.ssh.allowedSignersFile="$work/allowed_signers" verify-commit "$commit"
+    printf '%s\n' "$commit"
+}
+gitlab_signed=$(create_release "$gitlab_parent")
+relay_signed=$(create_release "$relay_parent")
+git -C "$work" push --atomic origin \
+    "$gitlab_signed:refs/heads/release/phrase-sampler-harmony-signed-gitlab" \
+    "$relay_signed:refs/heads/release/phrase-sampler-harmony-signed-pub1"
+printf 'GitLab release signature: %s\nRelay release signature: %s\n' "$gitlab_signed" "$relay_signed"
