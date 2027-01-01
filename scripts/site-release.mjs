@@ -11,7 +11,9 @@ const runtimeFiles = [
     'shared-music/ct-music.js',
     'shared-music/media-controller.js',
     'shared-music/music-studio.js',
+    'shared-music/music-vgm.js',
     'shared-music/wasm/ct_music_core_bg.wasm',
+    'shared-music/wasm/ct_vgm.wasm',
 ];
 
 const runtimeDirectories = [
@@ -23,6 +25,7 @@ const runtimeDirectories = [
     'shared-music',
     'shared-music/wasm',
 ];
+const studioChipDecoder = /^assets\/songwalker_chip-[\w-]+\.wasm$/;
 const runtimeFilename = /^[\w.-]+\.(css|js|wasm)$/;
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -54,6 +57,7 @@ export async function writeSiteRelease(root, output, site, sharedPlayerRevision,
         });
         return names.filter(file => runtimeFilename.test(file)).map(file => directory + '/' + file);
     }))).flat();
+    if (!chunks.some(file => studioChipDecoder.test(file))) throw Error('The Studio chip decoder is missing.');
     const files = [...new Set([entry, ...chunks, ...runtimeFiles])].sort();
     const assets = Object.fromEntries(await Promise.all(files.map(async file => [file, digest(await read(file))])));
     const source = {
@@ -110,7 +114,8 @@ export async function verifySiteRelease(target, expectedCommit, expectedArtifact
         }
     }
     const required = [entry, ...runtimeFiles];
-    if (required.some(file => !Object.hasOwn(release.assets, file))) {
+    if (required.some(file => !Object.hasOwn(release.assets, file)) ||
+        !Object.keys(release.assets).some(file => studioChipDecoder.test(file))) {
         throw Error('The runtime manifest is incomplete.');
     }
     for (const [path, hash] of Object.entries(release.assets)) {
