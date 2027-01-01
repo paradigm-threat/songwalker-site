@@ -2423,6 +2423,7 @@ async function main() {
             } else if (!alreadyOpen && kind !== 'current') return false;
             if (!stillCurrent()) return false;
             loadedProject = { url, project };
+            showTab('editor', true);
             await compileAndPlay();
             return player.isPlaying;
         } finally {
