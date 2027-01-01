@@ -1,10 +1,11 @@
 import { analyzeEmbeddedSample, autoAnalyzeNewSamples, phraseFields } from './note-detection';
 import type { OpenSongArchive, PhraseSettings, SampleLibrary } from 'songwalker-js';
 import { addSampleInstrument, appendKitSample, changeSampleZones, findKit, importSample, isEditableSampler, mappingError, noteName,
-    projectInstruments, projectSample, phraseSettings, sampleZones, type ImportedSample, type SampleArchiveChange, type SampleMapping, type SampleZoneEdit } from './archive-samples';
+    projectInstruments, projectSample, phraseSettings, sampleZones, unusedProjectRecordings, type ImportedSample, type SampleArchiveChange, type SampleMapping, type SampleZoneEdit } from './archive-samples';
 import { mountSampleMappingForm } from './sample-mapping-form';
 import type { PianoZone } from './piano-dock';
 import { availableSampleRange, mountSampleKeyMap } from './sample-key-map';
+import { readWorkspacePreference, saveWorkspacePreference } from './workspace-tabs';
 
 type Context = { source: string; archive?: OpenSongArchive; libraries: SampleLibrary[]; references: string[]; instrument?: string; assignedTrack: boolean };
 type Hooks = {
@@ -32,7 +33,7 @@ type ZoneDraft = Omit<SampleZoneEdit, 'mapping'> & {
 };
 type Draft = { context: Context; index: number; mappings: SampleMapping[]; title: string } & (
     { kind: 'new'; sample: ImportedSample } | { kind: 'append'; sample: ImportedSample } |
-    { kind: 'edit'; reference: string; zones: ZoneDraft[]; phrase?: PhraseSettings }
+    { kind: 'edit'; reference: string; zones: ZoneDraft[]; removedEmbeddedZone?: boolean; phrase?: PhraseSettings }
 );
 
 const dragType = 'application/x-songwalker-sample';
@@ -53,6 +54,13 @@ export function mountArchiveSampleControls(root: HTMLElement, hooks: Hooks) {
     const staged = el('staged');
     const confirm = btn('confirm');
     const cancel = btn('cancel');
+    const cleanup = el('cleanup');
+    const cleanupSetting = document.querySelector<HTMLInputElement>('#song-remove-unused-recordings')!;
+    cleanupSetting.checked = readWorkspacePreference('sampler-remove-unused') === 'on';
+    cleanupSetting.onchange = () => {
+        saveWorkspacePreference('sampler-remove-unused', cleanupSetting.checked ? 'on' : 'off');
+        refreshCleanup();
+    };
     const chooseKit = btn('kit-import');
     const handle = btn('drag');
     const importButton = btn('import');
@@ -149,7 +157,8 @@ export function mountArchiveSampleControls(root: HTMLElement, hooks: Hooks) {
     function updateDraft() {
         const conflict = pending ? validation(pending) : '';
         error.textContent = conflict;
-        confirm.disabled = previewDraft.disabled = working || !pending || Boolean(conflict);
+        confirm.disabled = working || !pending || Boolean(conflict);
+        previewDraft.disabled = confirm.disabled || !pending?.mappings.length;
         if (pending?.kind === 'append') {
             const {low} = pending.mappings[0];
             message.textContent = `Add ${pending.sample.label} to ${kit?.preset.name ?? 'sampler'} at ${noteName(low)} (MIDI ${low})`;
@@ -175,6 +184,21 @@ export function mountArchiveSampleControls(root: HTMLElement, hooks: Hooks) {
             el('replace-summary').textContent = 'Affected zones: ' + matches.map(zone => zone.label).join(', ') + '.';
         }
         hooks.keyboardChanged();
+    }
+
+    function refreshCleanup() {
+        const draft = pending;
+        cleanup.hidden = !cleanupSetting.checked || draft?.kind !== 'edit' || !draft.removedEmbeddedZone;
+        if (cleanup.hidden || draft?.kind !== 'edit' || !draft.context.archive) {
+            cleanup.textContent = '';
+            return;
+        }
+        const { archive, libraries, source } = draft.context;
+        const unused = unusedProjectRecordings(source, archive, libraries, draft.reference, draft.zones);
+        cleanup.textContent = unused.length
+            ? 'Apply will also remove unused recordings for the removed zones at ' +
+                unused.flatMap(recording => recording.notes).join(', ') + '.'
+            : 'The archive will keep the recordings from the removed zones.';
     }
 
     function state() {
@@ -236,6 +260,7 @@ export function mountArchiveSampleControls(root: HTMLElement, hooks: Hooks) {
         form.reset();
         cancelPreview();
         staged.hidden = true;
+        refreshCleanup();
     }
 
     async function run(action: () => Promise<void>) {
@@ -351,6 +376,7 @@ export function mountArchiveSampleControls(root: HTMLElement, hooks: Hooks) {
         message.textContent = draft.title;
         refreshZones(draft);
         renderPhrase(draft);
+        refreshCleanup();
         displayZone(draft);
         updateDraft();
         state();
@@ -484,7 +510,8 @@ export function mountArchiveSampleControls(root: HTMLElement, hooks: Hooks) {
         });
         const source = mappingOnly || !moves.size ? context.source : hooks.rekeyAliases(draft.reference, moves);
         return changeSampleZones(source, context.archive, context.libraries, draft.reference,
-            draft.zones.map((zone, i) => ({ ...zone, mapping: mappings[i] })), draft.phrase);
+            draft.zones.map((zone, i) => ({ ...zone, mapping: mappings[i] })), draft.phrase,
+            !mappingOnly && cleanupSetting.checked && Boolean(draft.removedEmbeddedZone));
     }
 
     importButton.onclick = () => picker.click();
@@ -590,6 +617,7 @@ export function mountArchiveSampleControls(root: HTMLElement, hooks: Hooks) {
             cancelPreview();
             displayZone(draft);
             if (all) replaceAll.open = false;
+            refreshCleanup();
             output.textContent = 'Replacement ready for ' + affected.length + (affected.length === 1 ? ' zone.' : ' zones.');
         }).then(() => { if (all) replaceAll.querySelector('summary')?.focus(); else btn('replace').focus(); });
     };
@@ -599,6 +627,8 @@ export function mountArchiveSampleControls(root: HTMLElement, hooks: Hooks) {
         cancelPreview();
         const [row] = draft.zones.splice(draft.index, 1);
         draft.mappings.splice(draft.index, 1);
+        draft.removedEmbeddedZone ||= row.original !== undefined;
+        refreshCleanup();
         const count = draft.zones.filter(zone => row.sample ? zone.sample === row.sample
             : !zone.sample && row.zone?.asset !== undefined && row.zone.asset === zone.zone?.asset).length;
         draft.index = Math.max(0, Math.min(draft.index, draft.zones.length - 1));
@@ -707,8 +737,11 @@ export function mountArchiveSampleControls(root: HTMLElement, hooks: Hooks) {
             selectedReference = draft.kind === 'append' ? selectedReference : candidate.reference;
             clearPending();
             previous = undefined;
-            output.textContent = draft.kind === 'edit' ? 'Sample mapping updated.' : draft.kind === 'new'
-                ? `Created ${draft.sample.label} as a sample instrument.` : `Added ${draft.sample.label} at ${noteName(draft.mappings[0].low)}.`;
+            const removed = candidate.removedRecordings ?? 0;
+            output.textContent = draft.kind === 'edit'
+                ? removed ? `Sample mapping updated. Removed ${removed} unused ${removed === 1 ? 'recording' : 'recordings'}.` : 'Sample mapping updated.'
+                : draft.kind === 'new' ? `Created ${draft.sample.label} as a sample instrument.`
+                : `Added ${draft.sample.label} at ${noteName(draft.mappings[0].low)}.`;
         }).then(() => { if (staged.hidden) returnFocus(draft); });
     };
     previewDraft.onclick = () => {
@@ -763,6 +796,7 @@ export function mountArchiveSampleControls(root: HTMLElement, hooks: Hooks) {
         reset() { clearPending(); selectedReference = ''; linkedReference = undefined; previous = undefined; state(); },
         destroy() {
             clearPending();
+            cleanupSetting.onchange = null;
             form.destroy();
             for (const target of dropTargets) {
                 target.removeEventListener('dragover', dragOver);

@@ -37,7 +37,8 @@ type Zone = {
 type Graph = { type: 'sampler'; config: { zones: Zone[]; oneShot?: boolean; isDrumKit?: boolean; playbackMode?: "classic" | "phrase"; phrase?: PhrasePlayback } };
 type Preset = { name: string; node?: Graph; graph?: Graph; kitVoices?: { id: string; note: number }[] };
 type Kit = NonNullable<ReturnType<typeof findKit>>;
-export type SampleArchiveChange = { source: string; bytes: Uint8Array; reference: string };
+type UnusedRecording = { path: string; filename: string; notes: string[] };
+export type SampleArchiveChange = { source: string; bytes: Uint8Array; reference: string; removedRecordings?: number };
 const midiNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
 export const noteName = (note: number) => midiNames[note % 12] + (Math.floor(note / 12) - 1);
@@ -262,13 +263,79 @@ export async function changeSampleMappings(source: string, archive: OpenSongArch
         ({ original, mapping, velocity: target.graph.config.zones[original].velocityRange })));
 }
 
+type ZoneRecordingEdit = Pick<SampleZoneEdit, 'original' | 'sample'>;
+type EmbeddedSampler = NonNullable<ReturnType<typeof embeddedSampler>>;
+
+function unusedRecordings(source: string, archive: OpenSongArchive, libraries: SampleLibrary[],
+    target: EmbeddedSampler, edits: readonly ZoneRecordingEdit[]): UnusedRecording[] {
+    // Only prune WAVs owned by the project importer, as part of removing zones. Mixed
+    // edits can introduce a recording again, so keep the bytes when they add or replace audio.
+    const { library, indexAsset, presetAsset, preset, graph, index } = target;
+    if (library.alias !== projectAlias || indexAsset.path !== 'project-samples/index.json' ||
+        graph.config.playbackMode === 'phrase' || edits.some(edit => edit.sample) ||
+        libraries.some(other => other !== library && new URL(other.index, stageBase).href === indexAsset.url)) return [];
+    const remaining = new Set(edits.map(edit => edit.original));
+    const candidates = new Map<string, UnusedRecording>();
+    for (const [i, zone] of graph.config.zones.entries()) {
+        if (remaining.has(i)) continue;
+        const file = embeddedAsset(archive, zone.audio.path ?? zone.audio.url, presetAsset.url);
+        const filename = file?.path.slice('project-samples/'.length);
+        if (!file || !file.path.startsWith('project-samples/') || !filename ||
+            !/^(?:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?:-[0-9]+)?|sample-[0-9a-f]{64})\.wav$/.test(filename) ||
+            file.sha256 !== index.integrity[filename] ||
+            new URL(file.reference!, stageBase).href !== new URL(filename, indexAsset.url).href) continue;
+        const recording = candidates.get(file.path) ?? { path: file.path, filename, notes: [] };
+        const { low, high } = mappingOf(zone);
+        recording.notes.push(low === high ? noteName(low) : noteName(low) + '–' + noteName(high));
+        candidates.set(file.path, recording);
+    }
+    if (!candidates.size) return [];
+
+    // Inspect the other files as well as the resulting preset. Treat opaque or linked
+    // documents as unknown rather than assuming they never use a project recording.
+    try {
+        const integrity = { ...index.integrity };
+        for (const candidate of candidates.values()) delete integrity[candidate.filename];
+        const nextGraph = { ...graph, config: {
+            ...graph.config, zones: graph.config.zones.filter((_, i) => remaining.has(i)),
+        } };
+        const nextPreset = preset.node ? { ...preset, node: nextGraph } : { ...preset, graph: nextGraph };
+        const documents = [source, JSON.stringify({ ...index, integrity }), JSON.stringify(nextPreset)];
+        for (const file of archive.manifest.files) {
+            if ([archive.manifest.entry, indexAsset.path, presetAsset.path].includes(file.path)) continue;
+            if (/\.(?:wav|mp3|ogg|flac|aiff?|png|jpe?g|webp)$/i.test(file.path)) continue;
+            if ('external' in file.storage) return [];
+            const content = decoder.decode(archive.embeddedFile(file.path));
+            if (/\.json$/i.test(file.path)) documents.push(JSON.stringify(JSON.parse(content)));
+            else if (/\.sw$/i.test(file.path)) documents.push(content);
+            else return [];
+        }
+        const references = documents.map(value => value
+            .replace(/%([\da-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+            .replace(/\\(?:u([\da-f]{4})|x([\da-f]{2}))/gi, (_, u, x) => String.fromCharCode(parseInt(u ?? x, 16)))
+            .toLowerCase());
+        return [...candidates.values()].filter(candidate =>
+            !references.some(document => document.includes(candidate.filename)));
+    } catch {
+        return [];
+    }
+}
+
+export function unusedProjectRecordings(source: string, archive: OpenSongArchive, libraries: SampleLibrary[],
+    reference: string, edits: readonly ZoneRecordingEdit[]): UnusedRecording[] {
+    const target = embeddedSampler(archive, libraries, reference);
+    return target ? unusedRecordings(source, archive, libraries, target, edits) : [];
+}
+
 export async function changeSampleZones(source: string, archive: OpenSongArchive, libraries: SampleLibrary[],
-    reference: string, edits: SampleZoneEdit[], phraseSettings?: PhraseSettings): Promise<SampleArchiveChange> {
+    reference: string, edits: SampleZoneEdit[], phraseSettings?: PhraseSettings,
+    removeUnusedRecordings = false): Promise<SampleArchiveChange> {
     const target = embeddedSampler(archive, libraries, reference);
     if (!target) throw Error('The sampler changed. Open it again.');
     if (edits.length > 128) throw Error('A sampler can have up to 128 zones.');
     const problem = mappingError(edits.map(edit => edit.mapping), edits.map(edit => edit.velocity));
     if (problem) throw Error(problem);
+    const unused = removeUnusedRecordings ? unusedRecordings(source, archive, libraries, target, edits) : [];
 
     const originals = target.graph.config.zones;
     for (const voice of target.preset.kitVoices ?? []) {
@@ -344,16 +411,18 @@ export async function changeSampleZones(source: string, archive: OpenSongArchive
     }
     if (phrase && zones.length !== 1) throw Error('Phrase playback uses one analyzed recording.');
     target.graph.config.zones = zones;
-    return saveSampler(source, archive, target, [...assets.values()]);
+    for (const recording of unused) delete target.index.integrity[recording.filename];
+    return saveSampler(source, archive, target, [...assets.values()], new Set(unused.map(recording => recording.path)));
 }
 
 async function saveSampler(source: string, archive: OpenSongArchive,
-    target: NonNullable<ReturnType<typeof embeddedSampler>>, extra: Asset[] = []): Promise<SampleArchiveChange> {
+    target: EmbeddedSampler, extra: Asset[] = [], removed = new Set<string>()): Promise<SampleArchiveChange> {
     const preset = { ...target.presetAsset, bytes: text.encode(JSON.stringify(target.preset)) };
     target.index.integrity[target.item.path] = await hash(preset.bytes);
     const index = { ...target.indexAsset, bytes: text.encode(JSON.stringify(target.index)) };
     const updatedSource = updatePin(source, target.library, await hash(index.bytes));
-    return { source: updatedSource, bytes: writeArchive(updatedSource, archive, [index, preset, ...extra]), reference: target.reference };
+    return { source: updatedSource, bytes: writeArchive(updatedSource, archive, [index, preset, ...extra], removed),
+        reference: target.reference, ...(removed.size && { removedRecordings: removed.size }) };
 }
 
 export function projectInstruments(archive: OpenSongArchive | undefined, libraries: SampleLibrary[] | undefined) {
@@ -383,14 +452,14 @@ export function projectSample(archive: OpenSongArchive, libraries: SampleLibrary
     return { label: item.name, bytes: assetAt(archive, zone.audio.path ?? zone.audio.url, presetAsset.url).bytes, rate: zone.sampleRate };
 }
 
-export function writeArchive(source: string, archive: OpenSongArchive | undefined, edited: Asset[]) {
+export function writeArchive(source: string, archive: OpenSongArchive | undefined, edited: Asset[], removed?: ReadonlySet<string>) {
     const entry = archive?.manifest.entry ?? 'song.sw';
     const builder = new SongArchiveBuilder(entry);
     try {
         const replaced = new Set(edited.map(file => file.path));
         builder.append(entry, text.encode(source));
         for (const file of archive?.manifest.files ?? []) {
-            if (file.path === entry || replaced.has(file.path)) continue;
+            if (file.path === entry || replaced.has(file.path) || removed?.has(file.path)) continue;
             if ('external' in file.storage) {
                 builder.link(file.path, file.reference!, file.storage.external.url, file.sha256, file.size);
             } else {

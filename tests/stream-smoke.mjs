@@ -353,7 +353,95 @@ browserSuite: try {
         await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
         assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth + 1'), true);
         assert.equal(await evalJs('document.getElementById("song-sample-keymap").scrollWidth > document.getElementById("song-sample-keymap").clientWidth'), true);
-        console.log('Chrome verified drop-to-key mapping, waveform audition, batch placement, zone-scoped replacement, keyboard moves, overlap checks, Cancel, and the phone layout.');
+        await send('Emulation.clearDeviceMetricsOverride');
+        const setting = '#song-remove-unused-recordings';
+        const cleanup = '#song-sample-cleanup';
+        const cleanupVisible = () => evalJs(`!document.querySelector('${cleanup}').hidden`);
+        const mappingText = () => evalJs(`document.querySelector('${cleanup}').textContent`);
+        const useSettings = () => click('tab-settings');
+        const editMapping = async () => {
+            await click('tab-instruments');
+            await click('sound-tab-samples');
+            await until(() => evalJs(`[...${list}.options].some(option => option.value === 'ProjectSamples/Mapped tone')`),
+                'The sampler picker did not restore the imported instrument');
+            await evalJs(`${list}.value = 'ProjectSamples/Mapped tone';
+                ${list}.dispatchEvent(new Event('change', { bubbles: true }));`);
+            await click('song-sample-edit');
+            await awaitDraft();
+        };
+        const exportWaveNames = async () => {
+            await click('tab-editor');
+            await evalJs(`window.exportedMap = undefined;
+                window.showSaveFilePicker = async () => ({ createWritable: async () => ({
+                    async write(data) { window.exportedMap = new Uint8Array(data); }, async close() {},
+                }) });
+                document.querySelector('#song-file-drawer').open = true;
+                document.querySelector('.song-file-tools').open = true;
+            `);
+            await click('save-btn');
+            await until(() => evalJs('window.exportedMap?.length > 0'), 'Sampler archive did not export');
+            return evalJs(`(() => {
+                const bytes = window.exportedMap;
+                const length = new DataView(bytes.buffer).getUint32(4, true);
+                return JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + length))).files
+                    .map(file => file.path).filter(path => path.startsWith('project-samples/') && path.endsWith('.wav')).sort();
+            })()`);
+        };
+
+        await click('song-sample-cancel');
+        const initialWaves = await exportWaveNames();
+        assert.equal(initialWaves.length, 2, 'Two recordings are mapped to three zones');
+        await useSettings();
+        assert.equal(await evalJs(`document.querySelector('${setting}').checked`), false);
+        await editMapping();
+        await click('song-sample-remove');
+        assert.equal(await cleanupVisible(), false);
+        await click('song-sample-confirm');
+        await until(() => evalJs(stage + '.hidden'), 'Default removal did not apply');
+        assert.deepEqual(await exportWaveNames(), initialWaves, 'The default must preserve the archive recording');
+        await click('song-undo');
+        await editMapping();
+        assert.equal((await bands()).length, 3);
+
+        await click('song-sample-cancel');
+        await useSettings();
+        await evalJs(`document.querySelector('${setting}').focus()`);
+        await send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+        assert.equal(await evalJs(`document.querySelector('${setting}').matches(':checked:focus-visible')`), true);
+        await editMapping();
+        await evalJs(`(() => {
+            const zones = document.querySelector('#song-sample-zones');
+            zones.value = '1';
+            zones.dispatchEvent(new Event('change'));
+        })()`);
+        await click('song-sample-remove');
+        assert.equal(await cleanupVisible(), true);
+        assert.match(await mappingText(), /archive will keep/);
+        await click('song-sample-confirm');
+        await until(() => evalJs(stage + '.hidden'), 'Removing one shared zone did not apply');
+        assert.deepEqual(await exportWaveNames(), initialWaves, 'The recording still needed by a shared zone must survive');
+
+        await editMapping();
+        await click('song-sample-remove');
+        assert.match(await mappingText(), /remove unused recordings.*E3/);
+        await click('song-sample-cancel');
+        assert.deepEqual(await exportWaveNames(), initialWaves, 'Cancel keeps the recording');
+        await editMapping();
+        await click('song-sample-remove');
+        await click('song-sample-confirm');
+        await until(() => evalJs(stage + '.hidden'), 'Opt-in removal did not apply');
+        const cleanedWaves = await exportWaveNames();
+        assert.equal(cleanedWaves.length, 1);
+        assert.match(cleanedWaves[0], /sample-[a-f0-9]{64}\.wav$/);
+        await click('song-undo');
+        assert.deepEqual(await exportWaveNames(), initialWaves, 'Undo restores the archive recording');
+
+        await send('Page.navigate', { url: base + '/?mode=studio&verify=cleanup-reload' });
+        await until(() => evalJs('window.musicPlayAttached'), 'Studio did not reload');
+        await useSettings();
+        assert.equal(await evalJs(`document.querySelector('${setting}').checked`), true, 'Opt-in preference must survive reload');
+        console.log('Chrome verified sampler mapping and audition, default retention, opt-in cleanup, shared recordings, Cancel, undo, and a keyboard-accessible preference that survives reload.');
         break browserSuite;
     }
     if (process.env.SONGWALKER_DEFAULT_QUEUE_ONLY === '1') {
