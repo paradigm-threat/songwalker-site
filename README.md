@@ -107,6 +107,8 @@ Check the implementation with `npm run test:note-engine`, `npm run test:source`,
 
 ## Website and Studio
 
+The desktop Songwalker Preview app (`desktop/`, `net.songwalker.desktop.preview`) is retired. Desktop installs use the combined SongWalker studio in `clevertree/clevertree-components` `apps/music-tauri`. The VST3/CLAP plugin download page remains [vsti.html](vsti.html).
+
 The shared Player and Editor open in one viewport-height Studio. The project
 article and site links follow the workspace. Use an `example` link to open
 Editor or `tab=chat` to open the enabled Chat tab directly.

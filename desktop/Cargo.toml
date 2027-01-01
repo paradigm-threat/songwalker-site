@@ -3,6 +3,8 @@ name = "songwalker-desktop"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
+description = "Retired Songwalker Preview desktop studio; sources kept for reference"
+publish = false
 
 [build-dependencies]
 tauri-build = "2"
