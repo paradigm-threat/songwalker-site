@@ -162,7 +162,8 @@ export function mountSongCommands(host: Host) {
         control('Sounds', 'Append track effect', 'song-track-effect-add'),
         library('Browse presets', 'preset-btn'),
         library('New song', 'new-btn'),
-        library('Open song file', 'open-btn'),
+        library('Open song or MIDI', 'open-btn'),
+        library('Analyze audio file…', 'analyze-wave-btn'),
         document.body.dataset.siteWorkspace === 'player'
             ? { label: 'Browse SongWalker Examples', group: 'Songs', run: () => host.browseSongProjects('SongWalker Examples') }
             : library('Choose an example song', 'song-select', focus('song-select')),

@@ -1293,7 +1293,7 @@ html[data-theme="light"] body[data-site-workspace="player"] { color-scheme: ligh
 .rack-preset-browser li button { max-inline-size: 100%; overflow-wrap: anywhere; }
 #song-rack-status:empty, .rack-preset-browser [role=status]:empty { margin: 0; }
 
-#note-detection-dialog {
+:is(#note-detection-dialog, #wave-import) {
     width: min(52rem, calc(100vw - 2rem));
     max-height: calc(100dvh - 2rem);
     padding: 1rem;
@@ -1302,7 +1302,7 @@ html[data-theme="light"] body[data-site-workspace="player"] { color-scheme: ligh
     border: 1px solid #a79dbf;
     border-radius: .5rem;
 }
-#note-detection-dialog::backdrop { background: rgb(10 8 16 / 75%); }
+:is(#note-detection-dialog, #wave-import)::backdrop { background: rgb(10 8 16 / 75%); }
 .note-detection-layout, #note-detection-source, #note-phrase-controls { display: grid; gap: .75rem; }
 .note-detection-layout h2, #note-phrase-title, #note-detection-status, #note-phrase-save-status { margin: 0; }
 .note-detection-row, #note-phrase-settings { display: flex; flex-wrap: wrap; gap: .55rem; align-items: end; }
@@ -1312,7 +1312,7 @@ html[data-theme="light"] body[data-site-workspace="player"] { color-scheme: ligh
 .note-detection-layout :focus-visible { outline: 2px solid #d1beff; outline-offset: 2px; }
 #note-detection-waveform { width: 100%; height: auto; background: #15121d; border: 1px solid #847996; }
 #note-phrase-save-status:empty { display: none; }
-#note-detection-dialog [hidden] { display: none !important; }
+:is(#note-detection-dialog, #wave-import) [hidden] { display: none !important; }
 #note-phrase-keys button { touch-action: none; }
 
 .sampler-workspace {
@@ -1467,3 +1467,8 @@ html[data-theme="light"] body[data-site-workspace="player"] { color-scheme: ligh
     .sampler-map-controls #song-sample-map-help { flex-basis: 100%; }
     .sampler-draft-header h3 { flex-basis: 100%; }
 }
+
+#wave-import-review { display: grid; gap: .75rem; }
+#wave-import-review :is(h3, p) { margin: 0; overflow-wrap: anywhere; }
+#wave-import-preview { inline-size: min(100%, 28rem); }
+#wave-import-section-list { max-block-size: 12rem; overflow: auto; }

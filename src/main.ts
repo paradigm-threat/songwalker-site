@@ -1,3 +1,4 @@
+import { mountWaveImport } from './wave-import';
 import { detectedPhrase } from './song-recording-edit';
 import { mountInstrumentRack, type RackRow } from './instrument-rack';
 import { mountRackPresets, type RackPreset } from './rack-presets';
@@ -2617,6 +2618,31 @@ async function main() {
             if (project === leaving) scheduleProjectSave();
             setMidiFileBusy(false);
         }
+    });
+
+    mountWaveImport({
+        snapshot: () => {
+            const opening = project;
+            const version = editVersion();
+            return () => project === opening && editVersion() === version && !workspace.recordingLocked();
+        },
+        busy: () => workspace.recordingLocked(),
+        async open(name, draft, current) {
+            // Validate the candidate before the current song is touched.
+            const archive = typeof draft === 'string' ? undefined : openSongArchive(draft);
+            try {
+                new SongDocument(typeof draft === 'string' ? draft : archive!.playbackSource()).free();
+            } finally {
+                archive?.free();
+            }
+            if (!current() || !await confirmSongChange(name) || !current()) return false;
+            finishExampleLoad();
+            shared?.controls.stop();
+            if (typeof draft === 'string') openSource(draft, name);
+            else openArchive(draft, name);
+            return true;
+        },
+        finish: () => showTab('editor', true),
     });
 
     exportMidiBtn.addEventListener('click', async () => {

@@ -11,3 +11,5 @@ dist/
 /public/_phrase-engine/
 
 /.songwalker-build/
+
+/.wave-qa/
