@@ -1,6 +1,8 @@
 # Songwalker on macOS
 
-The browser editor is the reference for Songwalker’s workspace. The macOS Tauri app packages those same components inside a native window. This page tracks the differences introduced by the Mac host. The Tauri column describes the pilot target. Tauri is the primary Mac target. egui is the simpler alternate interface, with the same set of supported controls. The current egui build has verified USB MIDI and stereo output and provides the performance baseline.
+The browser editor is the reference for Songwalker’s workspace. Desktop Mac installs use the combined SongWalker studio in `clevertree/clevertree-components` `apps/music-tauri`, with Player and Studio in one window.
+
+The separate macOS Tauri preview (`desktop/`, Songwalker Preview, `net.songwalker.desktop.preview`) and the egui alternate studio are retired. They are not SongWalker editions to install. The notes below are historical host differences from those retired pilots. The VST3/CLAP plugin remains a DAW plugin; see [vsti.html](../../../vsti.html).
 
 ## Window and editor layout
 
@@ -24,7 +26,7 @@ Reuse the [editor tokens](tokens.json), [transport icons](../../../public/editor
 
 ## Browser and Mac differences
 
-| Surface | Browser | macOS Tauri target | Verify on Mac |
+| Surface | Browser | Retired macOS Tauri preview | Verify on Mac |
 | --- | --- | --- | --- |
 | Window and workspace tabs | Site header and shared tabs | Native window controls and shared tabs | Resize across the shared layout breakpoint. Confirm the controls stay clear of the tabs and the active tab remains visible and focused. |
 | Menus and shortcuts | Commands and Settings tabs, with browser shortcuts | Native Songwalker, File, Edit, View, Window, and Help menus. Open uses Command+O, Save uses Command+S, and Settings uses Command+Comma. | Menus and in-editor controls dispatch the same commands. Undo applies once to the focused editor. Settings opens the existing Settings tab. |
@@ -35,9 +37,9 @@ Reuse the [editor tokens](tokens.json), [transport icons](../../../public/editor
 
 Native menus should use the system ordering and familiar action names. Keep keyboard shortcuts discoverable in the menu and the shared Commands tab. When the browser withholds MIDI access or lacks output selection, use the visible browser status and keep the on-screen piano available. [Apple menu bar guidance](https://developer.apple.com/design/human-interface-guidelines/the-menu-bar.md)
 
-## egui alternate interface
+## Retired egui alternate interface
 
-The egui layout can use fewer visible buttons and more menus or disclosures. Keep each action reachable by keyboard and give its controls the same names, available states, shortcut behavior, and results as Tauri. Use one command and document model so both renderers edit the same song format and share the same sound engine and preset data.
+The egui studio is retired and is not a Mac SongWalker edition. Historical notes: the egui layout could use fewer visible buttons and more menus or disclosures. The combined Tauri studio is the current desktop host.
 
 | Control group | Required in both Mac renderers | Compare with the same fixture |
 | --- | --- | --- |
@@ -46,7 +48,7 @@ The egui layout can use fewer visible buttons and more menus or disclosures. Kee
 | Visualizers and audio QA | Peak history, spectrum, display mode, collapse and resize, peak reset, scroll through silence, and the same audio QA results | Feed both views from the same native metering stream. Compare level readings, peak reset, and continuity through silence. |
 | Song files and workspace | Open and save, .sw and .swa, songs and presets, settings, keyboard commands, and accessible status | Save an archive in each renderer and reopen it in the other. Check source, samples, mappings, and saved parameter values. |
 
-Track a missing command, visualizer, setting, or editing behavior as a parity issue. Validate keyboard access and focus in both renderers, including disclosures, tabs, and the resizable visualizer. The current egui waveform and meters are the starting point for adding peak history and spectrum.
+Track a missing command, visualizer, setting, or editing behavior as a parity issue against the browser and the combined desktop studio. Do not treat the retired egui studio as a current Mac renderer.
 
 ## Keyboard and VoiceOver checks
 
@@ -56,4 +58,4 @@ Track a missing command, visualizer, setting, or editing behavior as a parity is
 
 ## How to track a difference
 
-When changing a shared workspace component, update its existing kit page and check it in the browser and both Mac renderers where the change applies. Add or revise a row here when the Mac host needs a different control, shortcut, permission flow, or layout. Record the tested macOS version, application revision, input device or fixture, and result with the pilot evidence. Treat the layout and row checks above as targets until verified in the relevant packaged Mac renderer.
+When changing a shared workspace component, update its existing kit page and check it in the browser and the combined desktop studio. Do not package or document the retired Tauri preview or egui studio as a Mac install.

@@ -82,4 +82,4 @@ The web and desktop Music editors load the same source and preset rack bundle on
 
 The webOS Music app opens the hosted editor in a focused dialog. The TV frame uses the Songwalker remote navigation and returns Back to Music. It can open the selected HTTPS Songwalker project or choose a file where the TV browser supports file picking. Real LG hardware verification remains pending.
 
-Native controls in the standalone, Android and Apple mobile hosts remain open, along with recorded nested automation and shared stereo processing for a polyphonic preset. The Voice, Chip, and kit editors remain available alongside the graph editor.
+Native controls in Android and Apple mobile hosts remain open, along with recorded nested automation and shared stereo processing for a polyphonic preset. The retired VSTI standalone studio is not a host to install. The Voice, Chip, and kit editors remain available alongside the graph editor.
