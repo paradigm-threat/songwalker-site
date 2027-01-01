@@ -24,4 +24,6 @@ export const bundledExamples = [
     ['ambient-drift', 'Ambient Drift', true],
     ['432hz-meditation', '432 Hz Meditation', true],
     ['composite-demo', 'Composite Demo'],
+    ['night-shift', 'Night Shift'],
+    ['signal-paths', 'Signal Paths'],
 ];
