@@ -256,8 +256,8 @@
     }
   },
   "demoLoudnessAuditEditor": "34eec863f54be7fc188a2c9b04d89a4dadafed1d",
-  "editor": "dab5b849935ebe9699cadbeefc48f77c005fb949",
-  "editorBundle": "assets/main-DDdWhn-7.js",
+  "editor": "d10b83b1dbfbc207862f7cab8e4f0bab47e2c0b5",
+  "editorBundle": "assets/main-Bv5piXp7.js",
   "editorDensityControls": true,
   "embeddedStudio": true,
   "exampleArchives": {
@@ -357,6 +357,7 @@
   "trackFirstCallAudition": true,
   "transportAudioOutput": true,
   "tvAdjacentFocus": 1,
+  "unusedRecordingCleanup": "opt-in",
   "versionedExampleArchives": {
     "432hz-meditation": "songs/432hz-meditation-cf625ed333d18b64.swa",
     "additive-keys": "songs/additive-keys-a2a66b5f8130f65e.swa",

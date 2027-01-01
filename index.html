@@ -330,7 +330,7 @@
             }
         }
     </style>
-  <script type="module" crossorigin src="/assets/main-DDdWhn-7.js"></script>
+  <script type="module" crossorigin src="/assets/main-Bv5piXp7.js"></script>
   <link rel="modulepreload" crossorigin href="/assets/monaco-editor-cmCfzw9_.js">
   <link rel="stylesheet" crossorigin href="/assets/monaco-editor-lE0XZrts.css">
   <link rel="stylesheet" crossorigin href="/assets/main-ZclP2fBs.css">
@@ -479,6 +479,13 @@
                         <input id="song-advanced" type="checkbox" aria-controls="song-advanced-visual song-advanced-tracker song-advanced-code">
                         Show advanced editor controls
                     </label>
+                    <div>
+                        <label class="settings-check" for="song-remove-unused-recordings">
+                            <input id="song-remove-unused-recordings" type="checkbox" aria-describedby="song-remove-unused-help">
+                            Remove unused recordings when applying zone removals
+                        </label>
+                        <p id="song-remove-unused-help" class="settings-help">Frees space in the song archive. Shared recordings stay, and Undo restores removed zones and recordings.</p>
+                    </div>
                     <label id="song-panel-width-label" class="settings-row" hidden>Song panel width
                         <input id="song-panel-width" type="range" min="30" max="70" value="56">
                     </label>
@@ -956,9 +963,10 @@
                     <section id="song-sample-staged" class="sampler-draft" aria-labelledby="song-sample-mapping" hidden>
                         <div class="sampler-draft-header">
                             <h3 id="song-sample-mapping"></h3>
-                            <button id="song-sample-confirm" type="button" aria-describedby="song-sample-mapping song-sample-error">Apply sample mapping</button>
+                            <button id="song-sample-confirm" type="button" aria-describedby="song-sample-mapping song-sample-cleanup song-sample-error">Apply sample mapping</button>
                             <button id="song-sample-cancel" type="button">Cancel</button>
                         </div>
+                        <p id="song-sample-cleanup" role="status" hidden></p>
                         <div class="sampler-draft-body">
                             <div class="sampler-zone-toolbar">
                                 <label id="song-sample-zone-field" hidden>Sample zone <select id="song-sample-zones"></select></label>
