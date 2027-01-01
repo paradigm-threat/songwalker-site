@@ -16,13 +16,16 @@ test('checks the TV homepage, served bundle, and runtime integrity', async () =>
     const editorBundle = 'assets/main-fixture.js';
     const files = new Map([
         [editorBundle, 'export {};'],
+        ['assets/songwalker_chip-fixture.wasm', 'Studio chip decoder fixture'],
         ['songwalker-sw.js', '// service worker'],
         ['_songwalker-relay/relay_runtime.js', '// relay loader'],
         ['_songwalker-relay/relay_runtime_bg.wasm', 'relay wasm fixture'],
         ['shared-music/ct-music.js', '// player'],
         ['shared-music/media-controller.js', '// playback controller'],
         ['shared-music/music-studio.js', '// editor adapter'],
+        ['shared-music/music-vgm.js', '// chip playback adapter'],
         ['shared-music/wasm/ct_music_core_bg.wasm', 'music wasm fixture'],
+        ['shared-music/wasm/ct_vgm.wasm', 'Player chip decoder fixture'],
     ]);
     let example = 'fixture';
     const assets = Object.fromEntries([...files].map(([path, text]) => [
@@ -59,6 +62,14 @@ test('checks the TV homepage, served bundle, and runtime integrity', async () =>
         } finally {
             await rm(temporary, { recursive: true, force: true });
         }
+        const manifest = files.get('editor-release.json');
+        for (const path of ['assets/songwalker_chip-fixture.wasm', 'shared-music/wasm/ct_vgm.wasm']) {
+            const incomplete = JSON.parse(manifest);
+            delete incomplete.assets[path];
+            files.set('editor-release.json', JSON.stringify(incomplete));
+            await assert.rejects(verifySiteRelease(url, editor), /runtime manifest is incomplete/);
+        }
+        files.set('editor-release.json', manifest);
         example = 'different';
         await assert.rejects(verifySiteRelease(url, editor), /different example lists/);
         example = 'fixture';
