@@ -272,6 +272,41 @@ browserSuite: try {
           };`,
     });
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+    if (process.env.SONGWALKER_DEFAULT_QUEUE_ONLY === '1') {
+        const base = process.env.SONGWALKER_LIVE_URL || 'http://127.0.0.1:' + server.address().port;
+        await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+            document.addEventListener('songwalker-player-ready', () => { window.defaultQueueReady = true; });
+        ` });
+        await send('Page.navigate', { url: base + '/?mode=player' });
+        const ready = () => until(() => evalJs(`window.defaultQueueReady && document.querySelector('[data-act="clear-queue"]') !== null`),
+            'The shared Queue did not initialize');
+        const saved = () => evalJs('JSON.parse(localStorage.getItem("clevertree.music.queue.v1") || "null")');
+        await ready();
+        await evalJs("document.querySelector('#tab-player').click()");
+        const first = await until(saved, 'The example queue was not saved');
+        const count = await evalJs('document.querySelector("#song-select").options.length');
+        assert.ok(count > 1);
+        assert.equal(first.queue.length, count);
+        assert.ok(first.queue.every(track => track.url.startsWith('songwalker:example/')));
+        assert.equal(await evalJs('window.audioChunks.length'), 0, 'Seeding must not autoplay');
+
+        const reload = async () => {
+            const oldDocument = await evalJs('performance.timeOrigin');
+            await send('Page.reload');
+            await until(() => evalJs('window.defaultQueueReady && performance.timeOrigin !== ' + oldDocument), 'The player did not reload');
+            await ready();
+        };
+        await reload();
+        assert.deepEqual(await saved(), first);
+        await evalJs(`document.querySelector('[data-act="clear-queue"]').click();`);
+        await evalJs(`[...document.querySelectorAll('dialog[open] button')].find(button => button.textContent === 'Clear').click();`);
+        await until(async () => (await saved())?.queue.length === 0, 'Clear queue did not persist');
+        await reload();
+        assert.deepEqual((await saved()).queue, [], 'An intentionally cleared queue must stay empty');
+        assert.equal(await evalJs(`document.querySelector('[data-act="clear-queue"]').disabled`), true);
+        console.log('Chrome verified the example queue, no autoplay, reload, and preserving an explicitly cleared queue.');
+        break browserSuite;
+    }
     if (process.env.SONGWALKER_REAL_CHAT_ONLY === '1') {
         const base = process.env.SONGWALKER_LIVE_URL || 'http://127.0.0.1:' + server.address().port;
         await send('Page.navigate', { url: base + '/?keep=1' });

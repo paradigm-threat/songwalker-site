@@ -2873,6 +2873,7 @@ async function main() {
         hasUnsavedProject: () => lastSavedVersion !== editVersion(),
         themeChanged: applySongSourceTheme,
         editCurrent: () => showTab('editor', true),
+        initialQueue: examplePlaylist,
         change(state) {
             const media = Boolean(state.active && state.url && !state.url.startsWith('songwalker:'));
             if (media && mediaPanel.hidden) {
@@ -2896,11 +2897,6 @@ async function main() {
         shared = session;
         session.player.setListeningVolume(volume.valueAsNumber / 100);
         syncProjectLibrary();
-        if (document.body.dataset.siteWorkspace === 'player' && examplePlaylist.length &&
-            readWorkspacePreference('examples-queue') !== 'initialized') {
-            if (!session.player.currentTrack()) session.player.addTracks(examplePlaylist);
-            saveWorkspacePreference('examples-queue', 'initialized');
-        }
         document.dispatchEvent(new Event('songwalker-player-ready'));
     }).catch(error => { showStatusError(String(error)); });
 }
