@@ -13,7 +13,7 @@ import { availableSampleRange } from '../src/sample-key-map.ts';
 import { addReleaseSampleCatalog } from '../scripts/release-sample-catalog.mjs';
 import { configurationFoldDelimiters, inlineInstrumentFold, SoundSource } from '../src/sound-edit.ts';
 import { arrangeLanes } from '../src/arrangement.ts';
-import { arrangementPhrases, isArrangementWait, planArrangementEdit } from '../src/arrangement-edit.ts';
+import { editArrangement, readArrangement } from '../src/arrangement-edit.ts';
 import { playbackOptions, trackCalls } from '../src/track-playback.ts';
 import test from 'node:test';
 import { automationSource, midiSignal, simplifyCurve, targetValue } from '../src/midi-automation.ts';
@@ -149,11 +149,6 @@ test('Fill gap honors occupied keys and leaves unrelated velocity layers alone',
 });
 
 test('sample mapping detects an inclusive overlap and preserves packed sample bytes across retuning', async t => {
-    if (process.env.SONGWALKER_JS_DIST) {
-        const installed = new URL('../node_modules/songwalker-js/dist/index.js', import.meta.url);
-        const { initWasm: initInstalled } = await import(installed);
-        await initInstalled({ module_or_path: await readFile(new URL('wasm/songwalker_core_bg.wasm', installed)) });
-    }
     const voice = {low:55, high:60, root:57, cents:-11, fixedPitch:false};
     const adjacent = {low:60, high:72, root:69, cents:0, fixedPitch:false};
     assert.match(mappingError([voice, adjacent]), /Zones 1 and 2 both cover C4/);
@@ -379,54 +374,67 @@ test('arrangement move preserves placement positions and a new instrument replac
 });
 
 
-test('Arrange moves a whole section while keeping overlap, arguments, and neighbors', () => {
+test('Arrange moves a whole section while keeping overlap, arguments, and neighbors', t => {
     const source = `const lead = Oscillator({type: "sine"});
 intro();
 bass() 4;
-chorus*86@3(lead)^D4 4; // section
+chorus*86@3(lead)^D4 4; // 🎵 section
 outro();
 track intro() { C4 4 }
 track bass() { C2 8 }
 track chorus(inst) { melody(inst); }
 track melody(inst) { track.instrument = inst; E4 2; G4 2 }
 track outro() { C5 4 }`;
-    const song = inspect_song(source);
-    const chorus = song.placements.findIndex(clip => clip.track === 'chorus');
-    const plan = planArrangementEdit(source, song, chorus, 6);
-    const edited = applyEdits(source, plan.edits);
-    const updated = inspect_song(edited);
-    plan.validate(updated);
-    assert.match(edited, /chorus\*86@3\(lead\)\^D4/);
-    assert.match(edited, /\/\/ section/);
-    assert.deepEqual(updated.placements.map(clip => [clip.track, clip.beat]),
+    const document = new SongDocument(source);
+    t.after(() => document.free());
+    const chorus = readArrangement(document).placements.find(clip => clip.name === 'chorus');
+    const change = editArrangement(document, chorus.id, 6);
+    assert.equal(applyEdits(source, change.edits), change.source);
+    assert.match(change.source, /chorus\*86@3\(lead\)\^D4/);
+    assert.match(change.source, /\/\/ 🎵 section/);
+    assert.deepEqual(inspect_song(change.source).placements.map(clip => [clip.track, clip.beat]),
         [['intro', 0], ['bass', 0], ['chorus', 6], ['melody', 6], ['outro', 8]]);
 });
 
-test('Arrange can place an existing section or move the first call using a quiet wait', () => {
+test('Arrange can place an existing section or move the first call using a quiet wait', t => {
     const source = 'verse() 4; breakPart(); track verse() { C4 4 } track breakPart() { G4 4 } track spare() { E4 2 }';
-    const song = inspect_song(source);
-    const spare = arrangementPhrases(source, song).find(phrase => phrase.name === 'spare');
-    const add = planArrangementEdit(source, song, spare, 2);
-    const placed = inspect_song(applyEdits(source, add.edits));
-    add.validate(placed);
-    assert.deepEqual(placed.placements.map(clip => [clip.track, clip.beat]), [['verse', 0], ['spare', 2], ['breakPart', 4]]);
-    const move = planArrangementEdit(source, song, 0, 2.5);
-    const changed = inspect_song(applyEdits(source, move.edits));
-    move.validate(changed);
-    assert.ok(isArrangementWait(changed, changed.placements[0].track));
-    assert.deepEqual(changed.placements.slice(1).map(clip => [clip.track, clip.beat]), [['verse', 2.5], ['breakPart', 4]]);
+    const document = new SongDocument(source);
+    t.after(() => document.free());
+    const spare = readArrangement(document).phrases.find(phrase => phrase.name === 'spare');
+    const add = editArrangement(document, spare, 2);
+    assert.deepEqual(inspect_song(add.source).placements.map(clip => [clip.track, clip.beat]),
+        [['verse', 0], ['spare', 2], ['breakPart', 4]]);
+    const move = editArrangement(document, 0, 2.5);
+    assert.ok(move.source.includes('track arrange_wait()'));
+    const moved = new SongDocument(move.source);
+    t.after(() => moved.free());
+    assert.deepEqual(readArrangement(moved).placements.map(clip => [clip.name, clip.beat]), [['verse', 2.5], ['breakPart', 4]]);
+    assert.deepEqual(editArrangement(moved, move.placement, 2.5).edits, []);
 });
 
-test('Arrange keeps tempo changes and refuses moving a section across a root scheduling boundary', () => {
+test('Arrange keeps tempo changes and refuses moving a section across a root scheduling boundary', t => {
     const source = 'song.beatsPerMinute = 100; intro() 4; song.beatsPerMinute = 80; verse() 4; outro(); ' +
         'track intro() { C4 4 } track verse() { E4 4 } track outro() { G4 4 }';
-    const song = inspect_song(source);
-    assert.throws(() => planArrangementEdit(source, song, 0, 8), /scheduling block/);
-    const plan = planArrangementEdit(source, song, 1, 5);
-    const after = inspect_song(applyEdits(source, plan.edits));
-    plan.validate(after);
-    assert.equal(after.placements.find(clip => clip.track === 'verse').beat, 5);
-    assert.equal(after.placements.find(clip => clip.track === 'outro').beat, song.placements[2].beat);
+    const document = new SongDocument(source);
+    t.after(() => document.free());
+    const timeline = readArrangement(document);
+    assert.throws(() => editArrangement(document, 0, 8), /scheduling block/);
+    const edit = editArrangement(document, 1, 5);
+    const after = inspect_song(edit.source);
+    assert.equal(after.placements[edit.placement].beat, 5);
+    assert.equal(after.placements.find(clip => clip.track === 'outro').beat, timeline.placements[2].beat);
+});
+
+test('Arrange selects the new occurrence when a phrase is placed on the same beat', t => {
+    const source = 'verse(); track verse() { C4 4 }';
+    const document = new SongDocument(source);
+    t.after(() => document.free());
+    const verse = readArrangement(document).phrases.find(phrase => phrase.name === 'verse');
+    const edited = editArrangement(document, verse, 0);
+    assert.equal(edited.placement, 1);
+    const after = inspect_song(edited.source);
+    assert.equal(after.placements.length, 2);
+    assert.deepEqual(after.placements.map(clip => [clip.track, clip.beat]), [['verse', 0], ['verse', 0]]);
 });
 
 test('full-mix loop playback maps a range without taking over clip isolation', () => {
