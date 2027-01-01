@@ -44,11 +44,7 @@
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
             background: var(--bg);
             color: var(--text);
-            block-size: 100vh;
-            block-size: 100dvh;
-            overflow: hidden;
-            display: flex;
-            flex-direction: column;
+            min-block-size: 100dvh;
         }
 
         header {
@@ -334,16 +330,34 @@
             }
         }
     </style>
-  <script type="module" crossorigin src="/assets/main-D3Kpj7wr.js"></script>
+  <script type="module" crossorigin src="/assets/main-C8a9KzPV.js"></script>
   <link rel="modulepreload" crossorigin href="/assets/monaco-editor-cmCfzw9_.js">
   <link rel="stylesheet" crossorigin href="/assets/monaco-editor-lE0XZrts.css">
-  <link rel="stylesheet" crossorigin href="/assets/main-pnb2yEbG.css">
+  <link rel="stylesheet" crossorigin href="/assets/main-CG6BcuYA.css">
 </head>
 
-<body data-site-workspace="player">
+<body data-site-workspace="player" data-site-brand="songwalker" data-chat-channel="#songwalker">
     <a class="skip-editor" href="#song-editor">Skip to workspace</a>
+    <header class="publication-nav site-chrome">
+        <a class="publication-logo" href="/" aria-label="SongWalker home">
+            <img src="/logo-text.png" alt="" height="28">
+        </a>
+        <nav aria-label="Site navigation">
+            <a href="#studio">Composer</a>
+            <a href="#about">About</a>
+            <a href="/about.html" class="nav-link">Learn</a>
+            <a href="/keyboard.html">Keyboard</a>
+            <a href="/vsti.html" class="nav-link">Downloads</a>
+        </nav>
+    </header>
+    <main id="site-content" class="publication">
+        <section class="publication-intro" id="site-intro" aria-labelledby="publication-title">
+            <h1 id="publication-title" tabindex="-1">SongWalker</h1>
+            <p>Play, edit, and write songs in your browser with Songwalker Studio.</p>
+        </section>
+        <section id="studio" class="studio-shell" aria-label="SongWalker workspace">
     <header class="site-header">
-        <h1 aria-label="SongWalker"><a href="/">SongWalker</a></h1>
+        <span class="workspace-brand" aria-hidden="true">SongWalker</span>
         <nav class="workspace-navigation" aria-label="Workspace navigation">
             <div class="workspace-tabs" role="tablist" aria-label="Workspace">
                 <button type="button" role="tab" id="tab-editor" aria-controls="panel-editor" aria-selected="true">Studio</button>
@@ -351,6 +365,7 @@
                 <button type="button" role="tab" id="tab-quality" aria-controls="panel-quality" aria-selected="false" tabindex="-1">Audio QA<span id="qa-tab-count" hidden></span></button>
                 <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
                 <button type="button" role="tab" id="tab-commands" aria-controls="panel-commands" aria-selected="false" tabindex="-1">Commands</button>
+                <button type="button" role="tab" id="tab-chat" aria-controls="panel-chat" aria-selected="false" tabindex="-1">Chat</button>
                 <button type="button" role="tab" id="tab-help" aria-controls="panel-help" aria-selected="false" tabindex="-1">Help</button>
             </div>
             <button id="tab-player" type="button" aria-controls="panel-player" aria-expanded="false" hidden>Queue and Library</button>
@@ -360,7 +375,7 @@
         </nav>
     </header>
 
-    <main id="song-editor" data-default-workspace="editor" data-workspace-mode="player">
+    <div id="song-editor" tabindex="-1" data-default-workspace="editor" data-workspace-mode="player">
     <div class="workspace-header">
     <div class="toolbar">
         <div class="transport-actions">
@@ -441,6 +456,16 @@
                 <legend>Player</legend>
                 <div class="settings-fields">
                     <button type="button" id="song-studio-player-settings" aria-haspopup="dialog">Appearance and playback settings</button>
+                </div>
+            </fieldset>
+            <fieldset class="settings-group">
+                <legend>Community</legend>
+                <div class="settings-fields">
+                    <label class="settings-check">
+                        <input id="song-chat-enabled" type="checkbox" checked aria-describedby="song-chat-help">
+                        Show the Chat tab
+                    </label>
+                    <p id="song-chat-help" class="settings-help">Chat connects when its tab is open.</p>
                 </div>
             </fieldset>
             <fieldset class="settings-group">
@@ -949,6 +974,11 @@
             <label>Local WAV <input id="qa-wav" type="file" accept=".wav,audio/wav,audio/x-wav"></label>
         </div>
         <p id="qa-audio-status" role="status"></p>
+        <button id="qa-share-summary" type="button" aria-expanded="false" aria-controls="qa-share-preview" hidden>Prepare chat summary</button>
+        <div id="qa-share-preview" hidden>
+            <label for="qa-share-text">Review this summary before sharing it</label>
+            <textarea id="qa-share-text" rows="5" readonly></textarea>
+        </div>
         <audio id="qa-preview" controls aria-label="Local WAV playback" hidden></audio>
         <ol id="qa-audio-findings" aria-label="Audio findings"></ol>
         <h3>Notation</h3>
@@ -965,6 +995,18 @@
         <input id="song-command-query" type="search">
         <p id="song-command-status" role="status"></p>
         <ul id="song-command-results"></ul>
+    </section>
+    <section class="workspace-panel studio-chat" id="panel-chat" role="tabpanel" aria-labelledby="tab-chat" hidden>
+        <div class="studio-chat-tools">
+            <div>
+                <h2>Community and support</h2>
+                <p>Send <code>!question</code> followed by your question to ask the room assistant. Guidance requested here is public.</p>
+            </div>
+            <button id="song-private-review" type="button">Check this song privately</button>
+        </div>
+        <p id="song-chat-status" role="status"></p>
+        <button id="song-chat-retry" type="button" hidden>Retry chat</button>
+        <div id="song-chat-room" aria-label="Public chat room"></div>
     </section>
     <section class="workspace-panel" id="panel-help" role="tabpanel" aria-labelledby="tab-help" hidden>
         <div class="help-sections">
@@ -1138,14 +1180,28 @@
         </div>
     </div>
 
+    </div>
+        </section>
+
+        
+    <article class="publication-article site-chrome" id="about" aria-labelledby="about-title">
+        <h2 id="about-title">About Songwalker</h2>
+        <p>Songwalker is a music language and a browser Studio. Start with an example, sketch notes visually, or write a track in code.</p>
+        <div class="publication-features">
+            <section><h3>Notation and code</h3><p>See authored notes in the piano roll or tracker and edit the underlying Songwalker source.</p></section>
+            <section><h3>Tracks and loops</h3><p>Reuse track functions, play several parts together, and audition sections with the full song available.</p></section>
+            <section><h3>Local playback and export</h3><p>Rust and WebAssembly render the song in your browser. Export audio, MIDI, or an editable Songwalker project.</p></section>
+        </div>
+        <p><a href="/about.html">Learn Songwalker</a> · <a href="/keyboard.html">Keyboard reference</a> · <a href="/vsti.html">Downloads</a></p>
+    </article>
     </main>
 
-    <div class="footer">
+    <footer class="footer site-chrome">
         <a href="https://songwalker.net/">songwalker.net</a> &middot;
         <a href="https://www.patreon.com/cw/clevertree"
             style="color: #e06b9a; text-decoration: none; font-weight: 600;">♥ Patreon</a> &middot;
         Built with Rust, WebAssembly &amp; Monaco Editor
-    </div>
+    </footer>
 
     <dialog id="note-detection-dialog" aria-labelledby="note-detection-title">
         <div class="note-detection-layout">
@@ -1204,7 +1260,6 @@
         </form>
     </dialog>
 
-    
 
 </body>
 </html>
