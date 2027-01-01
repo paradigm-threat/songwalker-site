@@ -609,13 +609,14 @@ browserSuite: try {
         const ready = () => until(() => evalJs(`window.defaultQueueReady && document.querySelector('[data-act="clear-queue"]') !== null`),
             'The shared Queue did not initialize');
         const saved = () => evalJs('JSON.parse(localStorage.getItem("clevertree.music.queue.v1") || "null")');
+        const queueItems = record => record?.items ?? record?.queue;
         await ready();
         await evalJs("document.querySelector('#tab-player').click()");
         const first = await until(saved, 'The example queue was not saved');
         const count = await evalJs('document.querySelector("#song-select").options.length');
         assert.ok(count > 1);
-        assert.equal(first.queue.length, count);
-        assert.ok(first.queue.every(track => track.url.startsWith('songwalker:example/')));
+        assert.equal(queueItems(first).length, count);
+        assert.ok(queueItems(first).every(track => track.url.startsWith('songwalker:example/')));
         assert.equal(await evalJs('window.audioChunks.length'), 0, 'Seeding must not autoplay');
 
         const reload = async () => {
@@ -628,9 +629,9 @@ browserSuite: try {
         assert.deepEqual(await saved(), first);
         await evalJs(`document.querySelector('[data-act="clear-queue"]').click();`);
         await evalJs(`[...document.querySelectorAll('dialog[open] button')].find(button => button.textContent === 'Clear').click();`);
-        await until(async () => (await saved())?.queue.length === 0, 'Clear queue did not persist');
+        await until(async () => queueItems(await saved())?.length === 0, 'Clear queue did not persist');
         await reload();
-        assert.deepEqual((await saved()).queue, [], 'An intentionally cleared queue must stay empty');
+        assert.deepEqual(queueItems(await saved()), [], 'An intentionally cleared queue must stay empty');
         assert.equal(await evalJs(`document.querySelector('[data-act="clear-queue"]').disabled`), true);
         console.log('Chrome verified the example queue, no autoplay, reload, and preserving an explicitly cleared queue.');
         break browserSuite;
