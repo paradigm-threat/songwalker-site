@@ -330,10 +330,10 @@
             }
         }
     </style>
-  <script type="module" crossorigin src="/assets/main-Bv5piXp7.js"></script>
+  <script type="module" crossorigin src="/assets/main-DCQhmOwY.js"></script>
   <link rel="modulepreload" crossorigin href="/assets/monaco-editor-cmCfzw9_.js">
   <link rel="stylesheet" crossorigin href="/assets/monaco-editor-lE0XZrts.css">
-  <link rel="stylesheet" crossorigin href="/assets/main-ZclP2fBs.css">
+  <link rel="stylesheet" crossorigin href="/assets/main-CvrngMyA.css">
 </head>
 
 <body data-site-workspace="player" data-site-brand="songwalker" data-chat-channel="#songwalker">
@@ -486,6 +486,12 @@
                         </label>
                         <p id="song-remove-unused-help" class="settings-help">Frees space in the song archive. Shared recordings stay, and Undo restores removed zones and recordings.</p>
                     </div>
+                    <label class="settings-row">Source format style
+                        <select id="song-format-style">
+                            <option value="inline">Inline waits, short gates</option>
+                            <option value="expanded">Separate waits</option>
+                        </select>
+                    </label>
                     <label id="song-panel-width-label" class="settings-row" hidden>Song panel width
                         <input id="song-panel-width" type="range" min="30" max="70" value="56">
                     </label>
@@ -620,6 +626,7 @@
         <div class="roll-tools song-file-actions">
             <button id="new-btn" type="button">New song</button>
             <button id="open-btn" type="button">Open song or MIDI</button>
+            <button id="analyze-wave-btn" type="button">Analyze audio file…</button>
             <button id="save-btn" type="button">Export .sw</button>
             <button id="voice-archive-btn" type="button" hidden>Export voice archive</button>
         </div>
@@ -629,7 +636,7 @@
                 <label class="song-library-search">Search examples <input id="song-library-search" type="search"></label>
 
                 <select id="song-select" size="6" aria-labelledby="song-examples-heading">
-                    <option value="first-groove">First Groove</option><option value="sleep-choir">Evening Choir</option><option value="talking-choir">Frère Jacques (Talking Choir)</option><option value="phrase-sampler-harmony">Phrase Sampler Harmony</option><option value="phrase-sampler-instrument">Phrase Sampler Instrument</option><option value="silver-moon-vocal">Silver Moon (Vocal Tuning)</option><option value="slow-vocal-melodies">One Voice, Two New Melodies</option><option value="feel-the-rhythm-vocal">Feel the Rhythm (Human Vocal Tuning)</option><option value="synth-waves">Synth Waves</option><option value="slow-echo">Slow Echo</option><option value="synth-audition">Synth Audition Bank</option><option value="resonant-air-soft">Resonant Air (Soft Sweep)</option><option value="resonant-air-brighter">Resonant Air (Brighter Sweep)</option><option value="voice-greeting">Voice Greeting</option><option value="chiptune-march">Chiptune March</option><option value="piano-ballad">Piano Ballad</option><option value="rock-beat">Rock Beat</option><option value="jazz-cafe">Jazz Café</option><option value="funk-slap">Funk Slap</option><option value="latin-groove">Latin Groove</option><option value="orchestral-sketch">Orchestral Sketch</option><option value="harp-and-strings">Harp &amp; Strings</option><option value="ambient-drift">Ambient Drift</option><option value="432hz-meditation">432 Hz Meditation</option><option value="composite-demo">Composite Demo</option><option value="modern-groove">Modern Groove</option><option value="additive-keys">Additive Keys</option><option value="tidal-sleep">Tidal Sleep · 432 Hz</option>
+                    <option value="first-groove">First Groove</option><option value="sleep-choir">Evening Choir</option><option value="talking-choir">Frère Jacques (Talking Choir)</option><option value="phrase-sampler-harmony">Phrase Sampler Harmony</option><option value="phrase-sampler-instrument">Phrase Sampler Instrument</option><option value="silver-moon-vocal">Silver Moon (Vocal Tuning)</option><option value="slow-vocal-melodies">One Voice, Two New Melodies</option><option value="feel-the-rhythm-vocal">Feel the Rhythm (Human Vocal Tuning)</option><option value="synth-waves">Synth Waves</option><option value="slow-echo">Slow Echo</option><option value="synth-audition">Synth Audition Bank</option><option value="resonant-air-soft">Resonant Air (Soft Sweep)</option><option value="resonant-air-brighter">Resonant Air (Brighter Sweep)</option><option value="voice-greeting">Voice Greeting</option><option value="chiptune-march">Chiptune March</option><option value="piano-ballad">Piano Ballad</option><option value="rock-beat">Rock Beat</option><option value="jazz-cafe">Jazz Café</option><option value="funk-slap">Funk Slap</option><option value="latin-groove">Latin Groove</option><option value="orchestral-sketch">Orchestral Sketch</option><option value="harp-and-strings">Harp &amp; Strings</option><option value="ambient-drift">Ambient Drift</option><option value="432hz-meditation">432 Hz Meditation</option><option value="composite-demo">Composite Demo</option><option value="three-way-split">Three-Way Split</option><option value="compact-named-kit">Compact Named Kit</option><option value="overlap-study">Overlap Study</option><option value="split-arrangement">Split Arrangement</option><option value="night-shift">Night Shift</option><option value="signal-paths">Signal Paths</option><option value="neon-transit">Neon Transit</option><option value="neon-transit-live">Neon Transit (Live 808)</option><option value="warehouse-relay">Warehouse Relay</option><option value="kick-circuit-comparison">Kick Circuit Comparison</option><option value="modern-groove">Modern Groove</option><option value="additive-keys">Additive Keys</option><option value="tidal-sleep">Tidal Sleep · 432 Hz</option>
                 </select>
                 <p id="song-examples-empty" hidden>No matching examples.</p>
                 <div class="roll-tools">
@@ -1322,5 +1329,46 @@
     </dialog>
 
 
+<dialog id="wave-import" aria-labelledby="wave-import-heading">
+    <form id="wave-import-form" class="note-detection-layout">
+        <h2 id="wave-import-heading" tabindex="-1">Analyze audio file</h2>
+        <p id="wave-import-file"></p>
+        <p id="wave-import-status" role="status"></p>
+        <section id="wave-import-review" aria-labelledby="wave-review-heading" hidden>
+            <h3 id="wave-review-heading">Review grid and parts</h3>
+            <p id="wave-import-summary"></p>
+            <audio id="wave-import-preview" controls preload="none" aria-label="Original audio preview"></audio>
+            <div class="note-detection-row">
+                <label>Tempo (BPM) <input id="wave-import-bpm" type="number" min="20" max="320" step="any" required></label>
+                <label>Beats per bar <input id="wave-import-meter" type="number" min="1" max="16" value="4" required></label>
+                <label>First downbeat (seconds) <input id="wave-import-downbeat" type="number" min="0" step="any" value="0" required></label>
+                <label>Quantize note starts <select id="wave-import-quantize">
+                    <option value="0">Keep detected timing</option>
+                    <option value="1">Quarter notes</option>
+                    <option value="2">Eighth notes</option>
+                    <option value="4">Sixteenth notes</option>
+                </select></label>
+            </div>
+            <p id="wave-import-grid"></p>
+            <p id="wave-import-bars"></p>
+            <fieldset>
+                <legend>Parts to create</legend>
+                <label><input id="wave-import-pitched" type="checkbox"> <span id="wave-import-pitched-label">Pitched notes</span></label>
+                <label><input id="wave-import-percussion" type="checkbox"> <span id="wave-import-percussion-label">Percussion hits</span></label>
+            </fieldset>
+            <label><input id="wave-import-embed" type="checkbox" aria-describedby="wave-import-embed-help"> Embed original audio</label>
+            <p id="wave-import-embed-help"></p>
+            <details id="wave-import-sections">
+                <summary>Analysis by section</summary>
+                <ul id="wave-import-section-list"></ul>
+            </details>
+        </section>
+        <div class="note-detection-row">
+            <button id="wave-import-cancel" type="button" autofocus>Cancel</button>
+            <button id="wave-import-report" type="button" hidden>Download analysis JSON</button>
+            <button id="wave-import-create" type="submit" disabled>Create song</button>
+        </div>
+    </form>
+</dialog>
 </body>
 </html>

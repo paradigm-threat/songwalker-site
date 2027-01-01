@@ -1,0 +1,15 @@
+cRSID 1.58 by Hermit (Mihaly Horvath), the Commodore 64 / SID emulation core.
+Source: https://hermit.cucumalac.hu/ (cRSID-1.58, folder libcRSID).
+
+License, in the author's words: "WTF - do what the frick you want with this
+code, but please mention me as the original author". See README-upstream.txt.
+
+Changes made for Clevertree Music, marked [clevertree] where they alter code:
+- The .c files are included as members of the C++ class in Crsid_Player.h, so
+  each song has its own C64 and several can play at once. Upstream uses globals.
+- Audio device, file, playlist, MD5, VU meter and Sinc resampler code is left out.
+- Tunes that read the third oscillator are remembered (ReadsOscillator).
+- SID writes call a hook used by the fast forward mode.
+
+No Commodore ROM image is included. Upstream's few hand-written interrupt stubs
+stand in for the KERNAL, so tunes that call BASIC or KERNAL routines do not play.

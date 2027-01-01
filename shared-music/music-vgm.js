@@ -3,11 +3,11 @@
 (function (root) {
   "use strict";
 
-  var CHIP = /\.(spc|nsf|nsfe|gbs|vgm|vgz|gym|hes|kss|sap|ay|sid)(?:$|[?#])/i;
+  var CHIP = /\.(spc|nsf|nsfe|gbs|vgm|vgz|gym|hes|kss|sap|ay|sid|mod)(?:$|[?#])/i;
   var ARCHIVE = /\.(rsn|zip|7z|rar)(?:$|[?#])/i;
-  var SUBTUNES = /\.(nsf|nsfe|gbs|sap|kss|ay|hes)(?:$|[?#])/i;
+  var SUBTUNES = /\.(nsf|nsfe|gbs|sap|kss|ay|hes|sid)(?:$|[?#])/i;
   var FEED = /\.(rss|xml)(?:$|[?#])/i;
-  var ACCEPT = ".spc,.nsf,.nsfe,.gbs,.vgm,.vgz,.gym,.hes,.kss,.sap,.ay,.sid,.rsn,.zip,.7z,.rar,.m3u,.m3u8,audio/*";
+  var ACCEPT = ".spc,.nsf,.nsfe,.gbs,.vgm,.vgz,.gym,.hes,.kss,.sap,.ay,.sid,.mod,.rsn,.zip,.7z,.rar,.m3u,.m3u8,audio/*";
   var HELPER = "http://127.0.0.1:5042";
   var wasm = null;
   var loading = null;
@@ -15,7 +15,8 @@
   var browserArchive;
   var archiveRuntime;
   var MAX_ARCHIVE_BYTES = 64 * 1024 * 1024;
-  var scriptUrl = document.currentScript?.src;
+  var scriptUrl = root.document ? document.currentScript?.src : root.location.href;
+  var plans = new Map();
   var CHIP_RATE_KEY = "ct-music.chipSampleRate";
 
   function chipSampleRate() {
@@ -131,15 +132,16 @@
     return rows;
   }
 
-  async function inspectChipTracks(decoder, bytes, label, budget) {
+  async function inspectChipTracks(decoder, bytes, label, budget, rate, selected) {
     var pointer = decoder.vgm_alloc(bytes.length);
     var rows = [];
     try {
       new Uint8Array(decoder.memory.buffer, pointer, bytes.length).set(bytes);
       var count = decoder.vgm_track_count(pointer, bytes.length);
       if (count > budget) throw new Error("The source has too many tracks.");
-      for (var i = 0; i < count; i++) {
-        if (decoder.vgm_set_sample_rate) decoder.vgm_set_sample_rate(chipSampleRate());
+      var limit = selected == null ? count : Math.min(count, selected + 1);
+      for (var i = selected || 0; i < limit; i++) {
+        if (decoder.vgm_set_sample_rate) decoder.vgm_set_sample_rate(rate || chipSampleRate());
         if (!decoder.vgm_open(pointer, bytes.length, i)) continue;
         var start = decoder.vgm_title();
         var memory = new Uint8Array(decoder.memory.buffer, start, 512);
@@ -147,10 +149,11 @@
         rows.push({
           index: i,
           title: title || label + (count > 1 ? " " + (i + 1) : ""),
-          duration: decoder.vgm_duration_ms()
+          duration: decoder.vgm_duration_ms(),
+          fadeStart: decoder.vgm_fade_start_ms?.()
         });
         decoder.vgm_close();
-        if (i + 1 < count) await new Promise(function (resolve) { setTimeout(resolve, 0); });
+        if (i + 1 < limit) await new Promise(function (resolve) { setTimeout(resolve, 0); });
       }
       return rows;
     } finally {
@@ -159,14 +162,58 @@
     }
   }
 
+  function chipInspector() {
+    var worker = new Worker(scriptUrl || new URL("/assets/components/music/music-vgm.js", root.location.href));
+    return {
+      inspect: function (bytes, label, budget, selected) {
+        return compileWasm().then(function (module) {
+          return new Promise(function (resolve, reject) {
+            worker.onmessage = function (event) {
+              if (event.data.error) reject(new Error(event.data.error));
+              else resolve(event.data.rows);
+            };
+            worker.onerror = function () { reject(new Error("Could not read game music")); };
+            worker.postMessage({ module: module, bytes: bytes, label: label, budget: budget,
+              selected: selected, rate: chipSampleRate() });
+          });
+        });
+      },
+      close: function () { worker.terminate(); }
+    };
+  }
+
+  function planKey(url, index) {
+    return bareUrl(url) + "#" + index + "@" + chipSampleRate();
+  }
+
+  function rememberPlan(url, index, plan) {
+    if (plans.size >= 2048) plans.clear();
+    plans.set(planKey(url, index), plan);
+  }
+
+  async function songPlan(url, index, bytes, subtune) {
+    var known = plans.get(planKey(url, index));
+    if (known) return known;
+    var inspector = chipInspector();
+    try {
+      var rows = await inspector.inspect(bytes, "", 512, subtune);
+      if (!rows.length) throw new Error("Could not decode game music");
+      rememberPlan(url, index, rows[0]);
+      return rows[0];
+    } finally {
+      inspector.close();
+    }
+  }
+
   async function expandSubtunes(track) {
     var url = track.url || track.id;
     var path = filePathFromUrl(url);
     if (root.__TAURI__?.core) return expandNativePath(path || url);
     var bytes = new Uint8Array(await fetchLimited(await fetchWithMirror(url), MAX_ARCHIVE_BYTES));
-    var decoder = await loadWasm(true);
-    var tracks = await inspectChipTracks(decoder, bytes, track.title || "Subtune", 512);
+    var inspector = chipInspector();
+    var tracks = await inspector.inspect(bytes, track.title || "Subtune", 512).finally(inspector.close);
     return tracks.map(function (item) {
+      rememberPlan(url, item.index, item);
       return Object.assign({}, track, mediaRow(bareUrl(url) + "#track=" + item.index, item.title, item.duration));
     });
   }
@@ -204,7 +251,7 @@
       if (files.reduce(function (size, file) { return size + Math.max(0, file.size); }, 0) > MAX_ARCHIVE_BYTES) {
         throw new Error("The expanded archive is too large.");
       }
-      var decoder = await loadWasm(true);
+      var inspector = chipInspector();
       var result = [];
       var total = 0;
       for (var file of files) {
@@ -213,8 +260,9 @@
         if (total > MAX_ARCHIVE_BYTES) throw new Error("The expanded archive is too large.");
         var bytes = new Uint8Array(await contents.arrayBuffer());
         var label = file.fileName.replace(/\.[^.]+$/, "");
-        var tracks = await inspectChipTracks(decoder, bytes, label, 512 - result.length);
+        var tracks = await inspector.inspect(bytes, label, 512 - result.length);
         tracks.forEach(function (item) {
+          rememberPlan(url, result.length + 1, item);
           var child = mediaRow(url + "#track=" + (result.length + 1), item.title, item.duration);
           result.push({ track: child, bytes: bytes, subtune: item.index });
         });
@@ -224,6 +272,7 @@
       return result;
     } finally {
       clearTimeout(timer);
+      inspector.close();
       worker.terminate();
     }
   }
@@ -355,9 +404,10 @@
     return fetchWithMirror(url).then(function (res) { return res.arrayBuffer(); });
   }
 
-  function playChipBytes(buf, track, opts) {
-    return loadWasm().then(function (mod) {
-      return new ChipPlayback(mod, new Uint8Array(buf), track, opts);
+  function playChipBytes(buf, url, index, subtune, opts) {
+    var bytes = new Uint8Array(buf);
+    return Promise.all([loadWasm(), songPlan(url, index, bytes, subtune)]).then(function (ready) {
+      return new ChipPlayback(ready[0], bytes, subtune, opts, ready[1]);
     });
   }
 
@@ -409,23 +459,29 @@
     return { wasi_snapshot_preview1: fds };
   }
 
+  function compileWasm() {
+    if (!compiledWasm) compiledWasm = fetch(wasmUrl()).then(function (res) {
+      if (!res.ok) throw new Error("Game music decoder is missing");
+      return res.arrayBuffer();
+    }).then(WebAssembly.compile).catch(function (error) {
+      compiledWasm = null;
+      throw error;
+    });
+    return compiledWasm;
+  }
+
+  function startWasm(module) {
+    var instance;
+    return WebAssembly.instantiate(module, wasiImports(function () { return instance; })).then(function (result) {
+      instance = result.exports;
+      if (typeof instance._initialize === "function") instance._initialize();
+      return instance;
+    });
+  }
+
   function loadWasm(isolated) {
     function decoder() {
-      var instance;
-      if (!compiledWasm) compiledWasm = fetch(wasmUrl()).then(function (res) {
-        if (!res.ok) throw new Error("Game music decoder is missing");
-        return res.arrayBuffer();
-      }).then(WebAssembly.compile).catch(function (error) {
-        compiledWasm = null;
-        throw error;
-      });
-      return compiledWasm.then(function (binary) {
-        return WebAssembly.instantiate(binary, wasiImports(function () { return instance; }));
-      }).then(function (result) {
-        instance = result.exports;
-        if (typeof instance._initialize === "function") instance._initialize();
-        return instance;
-      });
+      return compileWasm().then(startWasm);
     }
     if (isolated) return decoder();
     if (wasm) return Promise.resolve(wasm);
@@ -655,7 +711,8 @@
     }
 
     mc.play = function (url, opts) {
-      if (!isChipUrl(url) && !isArchiveUrl(url)) {
+      const source = opts?.source?.kind === "chip" ? opts.source.source : url;
+      if (!isChipUrl(source) && !isArchiveUrl(source)) {
         playRequest++;
         stopChip();
         chipUrl = "";
@@ -668,11 +725,11 @@
       var request = ++playRequest;
       chipUrl = String(url || "");
       chipOwner = opts.owner || null;
-      var pending = isArchiveUrl(url) ? browserArchiveRows(url).then(function (rows) {
-        var member = rows[archiveIndex(url)];
+      var pending = isArchiveUrl(source) ? browserArchiveRows(url).then(function (rows) {
+        var member = rows[archiveIndex(source)];
         if (!member) throw new Error("This archive track is unavailable.");
-        return playChipBytes(member.bytes, member.subtune, opts);
-      }) : fetchBytes(url).then(function (buf) { return playChipBytes(buf, trackIndex(url), opts); });
+        return playChipBytes(member.bytes, url, archiveIndex(source) + 1, member.subtune, opts);
+      }) : fetchBytes(url).then(function (buf) { return playChipBytes(buf, url, trackIndex(source), trackIndex(source), opts); });
       return pending.then(function (player) {
         if (request !== playRequest) return { superseded: true };
         active = player;
@@ -705,9 +762,11 @@
           playing: !active.stopped && !active.paused,
           audible: !active.stopped && !active.paused && active.ctx?.state === "running",
           kind: "audio",
+          chipSource: true,
           owner: chipOwner,
           url: chipUrl,
           durationMs: Math.round((active.duration || 0) * 1000),
+          seekable: active.duration > 0 && typeof active.mod.vgm_seek === "function",
           positionMs: active.shim ? Math.round((active.shim.currentTime || 0) * 1000) : 0,
         });
       };
@@ -773,8 +832,9 @@
     }
   }
 
-  function ChipPlayback(mod, bytes, track, opts) {
+  function ChipPlayback(mod, bytes, track, opts, plan) {
     this.mod = mod;
+    this.plan = plan;
     this.bytes = bytes;
     this.track = track;
     this.opts = opts;
@@ -811,7 +871,10 @@
     if (this.mod.vgm_set_sample_rate) this.mod.vgm_set_sample_rate(rate);
     var ptr = this.mod.vgm_alloc(this.bytes.length);
     new Uint8Array(mem.buffer, ptr, this.bytes.length).set(this.bytes);
-    if (!this.mod.vgm_open(ptr, this.bytes.length, this.track)) {
+    var opened = this.mod.vgm_open_prepared && Number.isInteger(this.plan?.fadeStart) ?
+      this.mod.vgm_open_prepared(ptr, this.bytes.length, this.track, this.plan.duration, this.plan.fadeStart) :
+      this.mod.vgm_open(ptr, this.bytes.length, this.track);
+    if (!opened) {
       this.mod.vgm_dealloc(ptr, this.bytes.length);
       return Promise.reject(new Error("Could not decode game music"));
     }
@@ -922,8 +985,8 @@
   };
 
   ChipPlayback.prototype.pause = function () {
-    this.paused = true;
     this.offset = this.shim ? this.shim.currentTime : this.offset;
+    this.paused = true;
     if (this.ctx) try { this.ctx.suspend(); } catch (e) {}
   };
 
@@ -972,6 +1035,22 @@
     installDrop();
     var local = document.querySelector('[data-role="local-import"]');
     if (local) local.setAttribute("accept", ACCEPT);
+  }
+
+  if (!root.document) {
+    var decoder;
+    root.onmessage = function (event) {
+      var ask = event.data;
+      decoder ??= startWasm(ask.module);
+      decoder.then(function (ready) {
+        return inspectChipTracks(ready, ask.bytes, ask.label, ask.budget, ask.rate, ask.selected);
+      }).then(function (rows) {
+        root.postMessage({ rows: rows });
+      }, function (error) {
+        root.postMessage({ error: error.message || "Could not read game music" });
+      });
+    };
+    return;
   }
 
   root.ClevertreeMusicVgm = {

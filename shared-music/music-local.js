@@ -163,7 +163,7 @@
 
   function chipUrl(rec) {
     var ext = String((rec && (rec.ext || rec.name || rec.title)) || "").toLowerCase();
-    if (!/\.(spc|nsf|nsfe|gbs|vgm|vgz|gym|hes|kss|sap|ay|sid)$/.test(ext) && !(rec && rec.ext && /^\.(spc|nsf|nsfe|gbs|vgm|vgz|gym|hes|kss|sap|ay|sid)$/.test(rec.ext))) {
+    if (!/\.(spc|nsf|nsfe|gbs|vgm|vgz|gym|hes|kss|sap|ay|sid|mod)$/.test(ext) && !(rec && rec.ext && /^\.(spc|nsf|nsfe|gbs|vgm|vgz|gym|hes|kss|sap|ay|sid|mod)$/.test(rec.ext))) {
       return "";
     }
     var suffix = (rec && rec.ext) || ".spc";
@@ -242,7 +242,7 @@
     box.innerHTML = '<p>Local files that are not in the catalog.</p>' +
       '<p data-role="local-write"></p>' +
       '<button type="button" data-act="pair">Pair for write access</button>' +
-      '<input type="file" accept="audio/*,.spc,.nsf,.nsfe,.gbs,.vgm,.vgz,.gym,.hes,.kss,.sap,.ay,.sid,.rsn,.zip,.7z,.rar,.m3u,.m3u8" data-role="local-import" aria-label="Import local file">' +
+      '<input type="file" accept="audio/*,.spc,.nsf,.nsfe,.gbs,.vgm,.vgz,.gym,.hes,.kss,.sap,.ay,.sid,.mod,.rsn,.zip,.7z,.rar,.m3u,.m3u8" data-role="local-import" aria-label="Import local file">' +
       '<ul class="ct-music-list" data-role="local-list" aria-label="Local files"></ul>';
     host.appendChild(box);
     var list = box.querySelector('[data-role="local-list"]');

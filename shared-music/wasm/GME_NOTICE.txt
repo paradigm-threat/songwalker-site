@@ -3,5 +3,8 @@ Game_Music_Emu 0.6.3 is vendored here and linked into Clevertree Music.
 The library is licensed under the GNU Lesser General Public License, version 2.1
 or later. See license.txt. The corresponding source is this directory.
 
+Clevertree Music registers two more formats, Commodore 64 (.sid) and Amiga modules
+(.mod), from ../../chip, and adds ct_gme_song_timing and ct_gme_can_play for them.
+
 Clevertree Music adds gme_state_hash so looping dumps can be given a finite
 play length. Those changes stay in this vendored copy.

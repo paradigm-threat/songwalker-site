@@ -15,15 +15,23 @@ export class Phrase {
     slide_next(milliseconds: number): void;
 }
 
+export function analyze_wave_file(size: number): string;
+
+export function create_wave_draft(duration: number, pitched: string, percussion: string, options: string): string;
+
 export function detect_instrument(samples: Float32Array | number[]): string;
 
 export function detect_notes(samples: Float32Array | number[], chords: boolean): string;
+
+export function prepare_wave_reference(source: string, codec: string, digest: string, rate: number, beats: number): string;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_phrase_free: (a: number, b: number) => void;
+    readonly analyze_wave_file: (a: number) => [number, number, number, number];
+    readonly create_wave_draft: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];
     readonly detect_instrument: (a: number, b: number) => [number, number, number, number];
     readonly detect_notes: (a: number, b: number, c: number) => [number, number, number, number];
     readonly phrase_create: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
@@ -34,12 +42,14 @@ export interface InitOutput {
     readonly phrase_reset: (a: number) => void;
     readonly phrase_set_source_time: (a: number, b: number) => void;
     readonly phrase_slide_next: (a: number, b: number) => void;
+    readonly prepare_wave_reference: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];
     readonly __wbindgen_exn_store_command_export: (a: number) => void;
     readonly __externref_table_alloc_command_export: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc_command_export: (a: number, b: number) => number;
     readonly __wbindgen_free_command_export: (a: number, b: number, c: number) => void;
     readonly __externref_table_dealloc_command_export: (a: number) => void;
+    readonly __wbindgen_realloc_command_export: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_start: () => void;
 }
 

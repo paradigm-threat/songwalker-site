@@ -156,16 +156,19 @@
     }
   }
 
+  /** False when the browser refused to store it, usually because its storage is full. */
   function writeJson(key, value) {
     try {
-      if (!root.localStorage) return;
+      if (!root.localStorage) return true;
       var s = JSON.stringify(value);
       if (s.length > 1800000 && key === PLAYLISTS_KEY && Array.isArray(value) && value.length > 1) {
-        writeJson(key, value.slice(1));
-        return;
+        return writeJson(key, value.slice(1));
       }
       root.localStorage.setItem(key, s);
-    } catch (e) {}
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
 
   function loadScriptOnce(url, check) {
@@ -188,20 +191,24 @@
   }
 
   function coreReady() {
-    if (root.ClevertreeMusicCore) return root.ClevertreeMusicCore.ready();
-    return loadScriptOnce(BASE + "music-core.js", function () {
-      return !!root.ClevertreeMusicCore;
-    }).then(function () {
-      return root.ClevertreeMusicCore.ready();
-    });
+    return Promise.all([
+      loadScriptOnce(BASE + "music-core.js", function () { return !!root.ClevertreeMusicCore; }).then(function () {
+        return root.ClevertreeMusicCore.ready();
+      }),
+      loadScriptOnce(BASE + "music-queue.js", function () { return !!root.ClevertreeMusicQueue; }),
+    ]).then(function (got) { return got[0]; });
   }
 
   function core(op, input) {
     return root.ClevertreeMusicCore.call(op, input);
   }
 
+  function Q() {
+    return root.ClevertreeMusicQueue;
+  }
+
   function coreIsReady() {
-    return !!(root.ClevertreeMusicCore && root.ClevertreeMusicCore.isReady());
+    return !!(root.ClevertreeMusicCore && root.ClevertreeMusicCore.isReady() && root.ClevertreeMusicQueue);
   }
 
   function channelReady() {
@@ -255,12 +262,6 @@
 
   function newSeed() {
     return (Math.random() * 4294967296) >>> 0;
-  }
-
-  function shuffleOrder(n, seed, first) {
-    var input = { n: n, seed: seed >>> 0 };
-    if (first >= 0 && first < n) input.first = first;
-    return core("shuffle.order", input);
   }
 
   function audioLink(value) {
@@ -1135,12 +1136,15 @@
     }
 
     _persist() {
-      writeJson(QUEUE_KEY, {
-        v: 1,
-        src: this.getAttribute("src") || "",
-        index: this._index,
-        queue: this._queue,
-      });
+      if (!coreIsReady()) return;
+      var saved = Q().pack(this._queue, this._index, !!this._shuf.on);
+      saved.src = this.getAttribute("src") || "";
+      var ok = writeJson(QUEUE_KEY, saved);
+      if (!ok && !this._saveFailed) {
+        console.warn("[ct-music] the queue could not be saved");
+        this._sheet?.notify?.("This queue is too large to save here, so it will be gone after a reload.");
+      }
+      this._saveFailed = !ok;
     }
 
     _restoreOrSeed() {
@@ -1149,6 +1153,11 @@
         function () {
           var saved = readJson(QUEUE_KEY, null);
           var src = self.getAttribute("src") || "";
+          if (saved && saved.v === 2 && Array.isArray(saved.items) && saved.items.length && (!src || !saved.src || saved.src === src)) {
+            self._setQueue(Q().unpack(saved));
+            if (self._sheet) self._fillCurrent();
+            return;
+          }
           if (saved && saved.v === 1 && Array.isArray(saved.queue) && saved.queue.length && (!src || !saved.src || saved.src === src)) {
             self._queue = saved.queue;
             self._index = Math.max(0, Math.min(saved.index | 0, self._queue.length - 1));
@@ -1324,7 +1333,10 @@
         this._applyLoudness();
         var request = this._audioTrack;
         var plain = request && request.plain && mc.isActiveFor(this, request.url);
-        if (typeof mc.setVolume === "function") mc.setVolume(plain ? gain * MUSIC_OUTPUT_PAD * (this._studioGain ?? 1) : gain);
+        const clipGain = this._studioGain ?? 1;
+        if (typeof mc.setVolume === "function") {
+          mc.setVolume(plain ? gain * MUSIC_OUTPUT_PAD * clipGain : mc.getState()?.chipSource ? gain * clipGain : gain);
+        }
       }
       this._paintVolume();
     }
@@ -1614,8 +1626,8 @@
         this._setNow(t.title || t.id || "Track", "");
         var subParts = [];
         if (!(this.hasAttribute("data-macos-player") && this.getAttribute("layout") === "player")) {
-          var nx = this._peekNext();
-          if (nx >= 0 && this._queue[nx]) subParts.push("Next: " + (this._queue[nx].title || (isPlaylist(this._queue[nx]) ? "Playlist" : "")));
+          var nx = this._upcoming() || this._queue[this._peekNext()];
+          if (nx) subParts.push("Next: " + (nx.title || (isPlaylist(nx) ? "Playlist" : "")));
         }
         this._sub.textContent = subParts.join(" · ");
       } else if (!this._busy) {
@@ -1696,11 +1708,14 @@
         this._sheet?.setTrackDuration?.(this._index, active);
       }
       var project = active?.url?.startsWith("songwalker:");
-      var edited = this._studio?.tick(active, (this._busy || project) ? null : el, state?.following, isVideoTrack(active));
+      var timeline = this._studio && !this._busy && !project &&
+        root.ClevertreeMusicStudio.getTimeline(mc, el, state);
+      var edited = this._studio?.tick(active, timeline, state?.following, isVideoTrack(active));
       if (this._studio && this._studioGain !== this._studio.gain) {
         this._studioGain = this._studio.gain;
-        if (!state?.following && this._audioTrack?.plain) {
-          mc.setVolume?.(this._outputVolume() * MUSIC_OUTPUT_PAD * this._studioGain);
+        if (!state?.following && (this._audioTrack?.plain || state?.chipSource)) {
+          const pad = this._audioTrack?.plain ? MUSIC_OUTPUT_PAD : 1;
+          mc.setVolume?.(this._outputVolume() * pad * this._studioGain);
         } else if (!state?.following) this._applyLoudness();
       }
       if (!el || state?.following || !this._playlistAdvance || edited || this._studio?.dirty?.() || this.hasUnsavedProject?.() ||
@@ -1718,15 +1733,17 @@
       var durMs = isFinite(el.duration) && el.duration > 0 ? Math.round(el.duration * 1000) : 0;
       var posMs = isFinite(el.currentTime) ? Math.max(0, Math.round(el.currentTime * 1000)) : 0;
       if ((previewLeft <= 20 || (durMs > 0 && core("crossfade.preload_due", { fade_ms: secs * 1000, duration_ms: durMs, pos_ms: posMs }))) && typeof mc.preload === "function") {
-        var nx = this._queue[this._peekNext()];
+        this._readAhead();
+        var nx = this._upcoming();
         var vgm = root.ClevertreeMusicVgm;
         var chipNext = vgm && nx && nx.url && ((vgm.isChipUrl && vgm.isChipUrl(nx.url)) || (vgm.isArchiveUrl && vgm.isArchiveUrl(nx.url)));
-        if (nx && !isPlaylist(nx) && nx.url && !chipNext && !vgm?.canExpand(nx) && !this._isCachedHint(nx.url)) mc.preload(nx.url, { crossOrigin: corsFor(nx.url) });
+        if (nx && nx.url && !chipNext && !vgm?.canExpand(nx) && !this._isCachedHint(nx.url)) mc.preload(nx.url, { crossOrigin: corsFor(nx.url) });
       }
       if (!secs || durMs === 0) {
         this._studio?.clearTransition();
         return;
       }
+      if (!this._upcoming()) return;
       var fadeMs = core("crossfade.length", { playlist_s: secs, duration_ms: durMs, queue_len: this._queue.length });
       var transition = this._studioCrossfade ? this._studio?.transition(active, upcoming, fadeMs) : null;
       var ms = core("crossfade.due", {
@@ -1795,7 +1812,7 @@
     /** Whether the current and next song can overlap. Chip music and hosts without CORS headers cannot. */
     _canMix() {
       var vgm = root.ClevertreeMusicVgm;
-      return !this._audioTrack?.plain && [this._cur(), this._queue[this._peekNext()]].every(function (track) {
+      return !this._audioTrack?.plain && [this._cur(), this._upcoming()].every(function (track) {
         return !!track?.url && !isPlaylist(track) && corsFor(track.url) !== "" && !vgm?.canExpand(track) &&
           !vgm?.isChipUrl?.(track.url) && !vgm?.isArchiveUrl?.(track.url);
       });
@@ -1854,17 +1871,15 @@
     }
 
     _saveShuffle() {
-      var s = this._shuf;
-      writeJson(SHUFFLE_KEY, { v: 1, on: !!s.on, seed: s.seed >>> 0, first: s.first | 0, n: s.n | 0, pos: s.pos | 0 });
+      writeJson(SHUFFLE_KEY, { v: 1, on: !!this._shuf.on, seed: this._shuf.seed >>> 0 });
     }
 
+    /** Starts a new shuffle with the row at `first` leading, or with no leader for -1. */
     _reshuffle(first) {
-      var n = this._queue.length;
       this._shuf.seed = newSeed();
-      this._shuf.first = first;
-      this._shuf.n = n;
       this._shuf.pos = 0;
-      this._order = shuffleOrder(n, this._shuf.seed, first);
+      this._order = null;
+      Q().restart(this._queue, first);
       this._saveShuffle();
     }
 
@@ -1875,40 +1890,168 @@
       this._paintControls();
     }
 
+    /** The queue is new, so shuffle starts again. */
     _queueReplaced() {
       this._order = null;
       if (this._shuf.on && this._queue.length) this._reshuffle(this._index);
     }
 
+    /** The same queue with rows added, removed, moved, opened or closed. The shuffled order carries on. */
+    _queueEdited() {
+      this._order = null;
+    }
+
+    _setQueue(next) {
+      this._queue = next.queue;
+      this._index = next.index;
+      this._queueEdited();
+      if (this._sheet?.setQueue) this._sheet.setQueue(this._queue, this._index);
+    }
+
     _shuffleOrder() {
-      var n = this._queue.length;
-      if (!this._shuf.on || n < 2) return null;
-      if (!this._order || this._order.length !== n) {
-        if (this._shuf.n === n && this._shuf.seed != null) {
-          this._order = shuffleOrder(n, this._shuf.seed, this._shuf.first | 0);
-        } else {
-          this._reshuffle(this._index);
-        }
-      }
-      if (this._order[this._shuf.pos | 0] !== this._index) {
+      if (!this._shuf.on || this._queue.length < 2 || !coreIsReady()) return null;
+      if (this._shuf.seed == null) this._reshuffle(this._index);
+      if (!this._order) this._order = Q().order(this._queue, this._index, this._shuf.seed);
+      if (this._order[this._shuf.pos] !== this._index) {
         this._shuf.pos = Math.max(0, this._order.indexOf(this._index));
       }
       return this._order;
     }
 
-    _prev() {
+    /** The songs of a playlist or archive, with the user's edits. Kept until the row opens. */
+    _readList(track, read) {
+      var self = this;
+      if (!this._lists) this._lists = new WeakMap();
+      var list = this._lists.get(track);
+      if (!list) {
+        list = { prepared: null };
+        list.ready = Promise.resolve().then(read || function () { return self._listRows(track); }).then(function (rows) {
+          if (!Array.isArray(rows) || !rows.length) throw new Error("This source has no playable tracks.");
+          list.prepared = Q().prepare(track, rows.map(function (row) {
+            return root.ClevertreeMusicVgm?.canExpand(row) ? row : Object.assign({}, row, { container_resolved: true });
+          }));
+          return list.prepared;
+        });
+        list.ready.catch(function () { self._lists.delete(track); });
+        this._lists.set(track, list);
+      }
+      return list;
+    }
+
+    _listRows(track) {
+      var self = this;
+      var vgm = root.ClevertreeMusicVgm;
+      if (!isPlaylist(track)) return vgm.expandContainer(track, parseContainerPlaylist);
+      if (track.playlist_src) {
+        var source = streamTrack(track.playlist_src, track.title, this);
+        return vgm?.canExpand(source) ? vgm.expandContainer(source, parseContainerPlaylist) : loadSourceLevel(track.playlist_src, this, track.title);
+      }
+      return Promise.resolve(this._sheetReady).then(function () {
+        if (self._sheet?.expandPlaylist) return self._sheet.expandPlaylist(track);
+        // Saved lists and library filters also open while the library itself is closed.
+        return libraryReady(self.getAttribute("library-src")).then(function (lib) {
+          return lib.expandPlaylist ? lib.expandPlaylist(track, {
+            catalogUrl: self.getAttribute("catalog") || DEFAULT_CATALOG,
+            savedPlaylists: readJson(PLAYLISTS_KEY, []),
+            thumbs: self._ratings,
+            exclude: readJson(EXCLUDE_THUMBS_DOWN_KEY, true) !== false && self.getAttribute("layout") === "player",
+          }) : [];
+        });
+      });
+    }
+
+    /** Which song of an opened list plays first, as a place in `rows`. */
+    _entry(rows, last) {
+      var order = this._shuf?.on && rows.length > 1 ? Q().order(rows, -1, this._shuf.seed) : null;
+      if (order) return order[last ? order.length - 1 : 0];
+      return last ? rows.length - 1 : 0;
+    }
+
+    /** The next song, looking inside a playlist that has already been read. Null while that is unknown. */
+    _upcoming() {
+      var row = this._queue[this._peekNext()] || null;
+      for (var depth = 0; row && isPlaylist(row); depth++) {
+        var rows = this._lists?.get(row)?.prepared?.rows;
+        if (!rows || !rows.length || depth > 6) return null;
+        row = rows[this._entry(rows)];
+      }
+      return row;
+    }
+
+    /** Reads the next playlist before it is due, so its first song can start or fade in on time. */
+    _readAhead() {
+      var next = this._queue[this._peekNext()];
+      if (isPlaylist(next)) this._readList(next);
+    }
+
+    /** Every song in the queue. Closed playlists are read but stay closed. */
+    _allSongs() {
+      var self = this;
+      function songs(rows, depth) {
+        return Promise.all(rows.map(function (row) {
+          if (!isPlaylist(row)) return [row];
+          if (depth > 6) return [];
+          return self._readList(row).ready.then(function (list) { return songs(list.rows, depth + 1); }, function () {
+            throw new Error((row.title || "A playlist") + " could not be opened.");
+          });
+        })).then(function (parts) { return parts.flat(); });
+      }
+      return this._fillCurrent().then(function (complete) {
+        if (!complete) throw new Error("The current playlist could not be opened.");
+        return songs(self._queue, 0);
+      });
+    }
+
+    /** After a reload only the current song is here. Reads the rest of its playlist. */
+    _fillCurrent() {
+      var self = this;
+      var sec = coreIsReady() && this._cur() ? Q().partial(this._queue[this._index]) : null;
+      if (!sec) return Promise.resolve(true);
+      if (this._filling?.sec === sec) return this._filling.done;
+      var filling = { sec: sec };
+      filling.done = this._readList(sec.pointer).ready.then(function (prepared) {
+        self._lists.delete(sec.pointer);
+        var next = Q().fill(self._queue, self._index, sec, prepared);
+        if (!next) return false;
+        self._setQueue(next);
+        self._persist();
+        self._filling = null;
+        self._sync();
+        return self._fillCurrent();
+      }).catch(function (error) {
+        console.warn("[ct-music] playlist", error);
+        self._sheet?.notify?.("Couldn’t open " + (sec.pointer.title || "the playlist") + ". The current song still plays.");
+        return false;
+      }).finally(function () { if (self._filling === filling) self._filling = null; });
+      this._filling = filling;
+      return filling.done;
+    }
+
+    /** Runs `go` once the current playlist is complete. False when it already is. */
+    _afterFill(playOpts, go) {
+      if (playOpts?.filled || !coreIsReady() || !Q().partial(this._queue[this._index])) return false;
+      var self = this;
+      var seq = this._playSeq;
+      if (!playOpts?.fromEnd) this._setNow("Opening playlist…", "status");
+      this._fillCurrent().then(function () {
+        if (seq === self._playSeq) go(Object.assign({}, playOpts, { filled: true }));
+      });
+      return true;
+    }
+
+    _prev(playOpts) {
       if (MC()?.navigateReceiver?.("prev")) return;
       if (!this._queue.length || this._guardTrackChange(() => this._prev())) return;
+      if (this._afterFill(playOpts, (opts) => this._prev(opts))) return;
       var order = this._shuffleOrder();
       if (order) {
         this._shuf.pos = (this._shuf.pos - 1 + order.length) % order.length;
         this._index = order[this._shuf.pos];
-        this._saveShuffle();
       } else {
         this._index = (this._index - 1 + this._queue.length) % this._queue.length;
       }
-      this._persist();
-      this._playIndex(this._index);
+      // Going back into a closed playlist lands on its last song.
+      this._playIndex(this._index, { last: true });
       if (this._sheet && this._sheet.setIndex) this._sheet.setIndex(this._index);
     }
 
@@ -1933,28 +2076,27 @@
         this._playIndex(this._index, playOpts);
         return;
       }
+      if (this._afterFill(playOpts, (opts) => this._next(opts))) return;
       var order = this._shuffleOrder();
       if (order && this._shuf.pos + 1 >= order.length) {
         if (playOpts && playOpts.fromEnd && this._repeat === "off") return;
         var cur = this._index;
         this._reshuffle(-1);
-        if (this._order[0] === cur && order.length > 1) {
-          this._shuf.first = this._order[1];
-          this._order = shuffleOrder(order.length, this._shuf.seed, this._shuf.first);
+        order = this._shuffleOrder();
+        if (order[0] === cur) {
+          Q().playLast(this._queue, cur, order);
+          this._order = null;
+          order = this._shuffleOrder();
         }
-        this._index = this._order[0];
-        this._saveShuffle();
+        this._index = order[0];
       } else if (order) {
-        this._shuf.pos += 1;
-        this._index = order[this._shuf.pos];
-        this._saveShuffle();
+        this._index = order[this._shuf.pos + 1];
       } else {
         if (playOpts && playOpts.fromEnd && this._repeat === "off" && this._index + 1 >= this._queue.length) {
           return;
         }
         this._index = (this._index + 1) % this._queue.length;
       }
-      this._persist();
       this._playIndex(this._index, playOpts);
       if (this._sheet && this._sheet.setIndex) this._sheet.setIndex(this._index);
     }
@@ -1966,37 +2108,24 @@
         this._setNow("This playlist nests too many sources.", "error");
         return Promise.resolve({ ok: false });
       }
-      var pending = this._pendingContainer;
-      if (!pending || pending.track !== track || pending.index !== index) {
-        pending = { track: track, index: index, load: Promise.resolve().then(read) };
-        this._pendingContainer = pending;
-      }
       this._busy = true;
-      this._setNow("Opening " + (track.title || "playlist") + "…", "status");
+      var list = this._readList(track, read);
+      if (!list.prepared) this._setNow("Opening " + (track.title || "playlist") + "…", "status");
       function current() {
         return seq === self._playSeq && self._index === index && self._queue[index] === track;
       }
-      return pending.load.then(function (rows) {
+      return list.ready.then(function (prepared) {
         if (!current()) return { superseded: true };
-        if (!Array.isArray(rows) || !rows.length) throw new Error("This source has no playable tracks.");
-        if (track.random && rows.length > 1) {
-          rows = core("shuffle.order", { n: rows.length, seed: newSeed() }).map(function (i) { return rows[i]; });
-        }
-        rows = rows.map(function (row) {
-          return root.ClevertreeMusicVgm?.canExpand(row) ? row : Object.assign({}, row, { container_resolved: true });
-        });
-        self._queue = self._queue.slice(0, index).concat(rows, self._queue.slice(index + 1));
-        self._queueReplaced();
+        self._lists.delete(track);
+        var start = index + self._entry(prepared.rows, playOpts?.last);
+        self._setQueue({ queue: Q().open(self._queue, index, prepared), index: start });
         self._persist();
-        if (self._sheet?.setQueue) self._sheet.setQueue(self._queue, self._index);
-        return self._playIndex(index, playOpts, seq, depth + 1);
+        return self._playIndex(start, playOpts, seq, depth + 1);
       }).catch(function (error) {
         if (!current()) return { superseded: true };
         self._busy = false;
         self._setNow(error.message || "Could not open this source.", "error");
         return { ok: false, error: error.message };
-      }).finally(function () {
-        if (self._pendingContainer === pending) self._pendingContainer = null;
       });
     }
 
@@ -2011,6 +2140,11 @@
       }
       this._busy = false;
       this._index = Math.max(0, Math.min(i | 0, this._queue.length - 1));
+      if (coreIsReady()) {
+        // Leaving a playlist closes it again.
+        var closed = Q().collapse(this._queue, this._index);
+        if (closed.queue !== this._queue) this._setQueue(closed);
+      }
       this._persist();
       var t = this._cur();
       if (!t) return;
@@ -2031,6 +2165,7 @@
           return vgm.expandContainer(t, parseContainerPlaylist);
         });
       }
+      this._fillCurrent();
       var movie = isVideoTrack(t);
       if (!movie) this._closeVideo();
       var mc = MC();
@@ -2072,6 +2207,7 @@
             return mc.play(url, {
               owner: self,
               kind: movie ? "video" : "audio",
+              source: root.ClevertreeMusicStudio?.describe(t, movie),
               container: movie ? self._videoFrame : undefined,
               tracks: movie ? t.subtitles : undefined,
               role: "lobby",
@@ -2383,6 +2519,7 @@
         return Promise.resolve(1);
       }
       this._queue = this._queue.concat([pointer]);
+      this._queueEdited();
       this._persist();
       if (this._sheet && this._sheet.setQueue) this._sheet.setQueue(this._queue, this._index);
       this._sync();
@@ -2401,6 +2538,17 @@
         return Promise.resolve(0);
       }
       this._setNow("Loading " + (title || "playlist") + "…", "status");
+      var pointer = playlistPointer(title || src, { playlist_src: resolveUrl(src, this) });
+      if (/\.(m3u8?|pls)(\?|#|$)/i.test(pointer.playlist_src)) {
+        // Read it before replacing the queue, so a bad link leaves the queue alone.
+        return coreReady().then(function () { return self._readList(pointer).ready; }).then(function (prepared) {
+          self._replaceSourceQueue([pointer]);
+          return Promise.resolve(self._playIndex(0)).then(function () { return prepared.rows.length; });
+        }, function (error) {
+          self._setNow("Couldn't load " + (title || src), "error");
+          throw error;
+        });
+      }
       return loadSourceLevel(src, this, title).then(function (tracks) {
         if (!tracks.length) {
           self._setNow("Couldn't load " + (title || src), "error");
@@ -2418,8 +2566,9 @@
       var layout = this.getAttribute("layout");
       var mode = layout === "player" ? "embed" : String(this.getAttribute("open") || "popup").toLowerCase();
       if (mode !== "embed") mode = "popup";
-      this._sheetReady = libraryReady(this.getAttribute("library-src"))
-        .then(function (lib) {
+      this._sheetReady = Promise.all([libraryReady(this.getAttribute("library-src")), coreReady()])
+        .then(function (got) {
+          var lib = got[0];
           if (!self.isConnected || layout !== self.getAttribute("layout")) return;
           if (!lib || !lib.mount) throw new Error("library missing");
           self._closeSheet(true);
@@ -2451,10 +2600,12 @@
             },
             onHideDislikedChange: function (v) { writeJson(HIDE_DISLIKED_KEY, !!v); },
             onQueueChange: function (q, idx) {
-              var resized = q.length !== self._queue.length;
+              var old = new Set(self._queue);
+              var edited = q.some(function (row) { return old.has(row); });
               self._queue = q;
               self._index = idx | 0;
-              if (resized) self._queueReplaced();
+              if (edited) self._queueEdited();
+              else self._queueReplaced();
               if (!q.length) {
                 self._playSeq++;
                 self._busy = false;
@@ -2465,6 +2616,7 @@
               self._sync();
             },
             onPlaylistsChange: function (list) { writeJson(PLAYLISTS_KEY, list || []); },
+            onReadQueue: function () { return self._allSongs(); },
             projectTracks: self._localTracks,
             guardPlayback: function (action) { return self._guardTrackChange(action); },
             onPlayTrack: function (t, idx) { self._playIndex(idx); },
@@ -2478,6 +2630,7 @@
             onAddSource: function (req) { return self._addSource(req.src, req.title); },
           });
           self._paintControls();
+          self._fillCurrent();
           if (mode === "popup") {
             self._dialog.textContent = "";
             self._dialog.appendChild(host);

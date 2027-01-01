@@ -4,8 +4,39 @@
   const prefix = "song.media = ";
   const storedPrefix = "songwalker.local-media.v1:";
   const codeFor = project => prefix + JSON.stringify(project, null, 2) + ";";
-  const fullProject = (source, durationMs) => ({
-    version: 1, source, durationMs, ranges: [[0, durationMs]], fadeOutMs: 0,
+  function describe(track, video = false) {
+    const source = track?.url;
+    if (!source) return null;
+    const vgm = root.ClevertreeMusicVgm;
+    const chip = vgm?.isChipUrl(source) || vgm?.isArchiveUrl(source);
+    const kind = video ? "video" : chip ? "chip" : "audio";
+    return { source, kind };
+  }
+
+  function getTimeline(controller, element, state) {
+    const durationMs = Math.round(Number(state?.durationMs || Number(element?.duration) * 1000));
+    if (!(state?.seekable ?? Boolean(element?.seekable?.length)) ||
+        !Number.isSafeInteger(durationMs) || durationMs <= 0) return null;
+    return {
+      durationMs,
+      positionMs: Math.round(Number(state?.positionMs ?? Number(element?.currentTime) * 1000)),
+      paused: element?.paused ?? !state?.playing,
+      ended: Boolean(element?.ended),
+      seeking: Boolean(element?.seeking),
+      pause: () => controller.pause(),
+      seek: ms => controller.seek(ms),
+    };
+  }
+
+  function localKey(track, descriptor) {
+    const id = track.id && track.id !== track.url ? (track.ref || track.id) : track.url;
+    // Use the actual selected subsong or archive member as well as the library ID.
+    const fragment = descriptor.kind === "chip" ? new URLSearchParams(descriptor.source.split("#")[1]).get("track") : null;
+    return storedPrefix + (fragment === null ? id : JSON.stringify([id, fragment]));
+  }
+
+  const fullProject = (descriptor, durationMs) => ({
+    version: 1, ...descriptor, durationMs, ranges: [[0, durationMs]], fadeOutMs: 0,
   });
 
   function readCode(text, expected, video) {
@@ -14,7 +45,8 @@
     try {
       const value = JSON.parse(code.slice(prefix.length, -1));
       if (value.version !== 1 || value.source !== expected.source ||
-          value.durationMs !== expected.durationMs || !Number.isSafeInteger(value.fadeOutMs) ||
+          value.durationMs !== expected.durationMs || (value.kind != null && value.kind !== expected.kind) ||
+          !Number.isSafeInteger(value.fadeOutMs) ||
           value.fadeOutMs < 0 || (video && value.fadeOutMs !== 0) ||
           !Array.isArray(value.ranges) || value.ranges.length === 0 || value.ranges.length > 1000) return null;
       let previous = -1;
@@ -131,8 +163,8 @@
     panel.querySelector('[data-studio="save"]').onclick = store;
     for (const button of panel.querySelectorAll("button[data-studio-edit]")) {
       button.onclick = () => {
-        if (!media || !project) return;
-        const time = Math.floor(media.currentTime * 1000);
+        if (!media || !project || !Number.isFinite(media.positionMs)) return;
+        const time = Math.max(0, Math.min(media.positionMs, project.durationMs));
         const action = button.dataset.studioEdit;
         if (action === "fade") {
           if (videoSource) return;
@@ -211,13 +243,10 @@
         }
         return true;
       },
-      tick(track, element, following, isVideo = false) {
-        // The receiver is never edited in place. External/live sources do not have a local timeline.
-        const durationMs = Math.round((element?.duration || 0) * 1000);
-        const songWalkerSource = /\.swa?(?:[?#]|$)/i.test(track?.url || "");
-        const editable = Boolean(track?.url && !following && element?.seekable?.length &&
-          Number.isSafeInteger(durationMs) && durationMs > 0 && !songWalkerSource);
-        if (!editable || element.ended && !dirty()) {
+      tick(track, timeline, following, isVideo = false) {
+        const descriptor = describe(track, isVideo);
+        const songWalkerSource = /^(?:songwalker:)|\.swa?(?:[?#]|$)/i.test(track?.url || "");
+        if (!descriptor || following || !timeline || songWalkerSource || timeline.ended && !dirty()) {
           fieldset.disabled = true;
           clipGain = 1;
           if (!dirty()) {
@@ -233,14 +262,16 @@
           return false;
         }
         if (sourceStatus.textContent) sourceStatus.textContent = "";
-        if (media !== element || original?.source !== track.url || original.durationMs !== durationMs) {
+        media = timeline;
+        const { durationMs } = timeline;
+        const nextKey = localKey(track, descriptor);
+        if (key !== nextKey || original?.source !== descriptor.source || original?.durationMs !== durationMs) {
           clearTimeout(timer);
-          media = element;
           videoSource = isVideo;
           panel.querySelector('[data-studio-edit="fade"]').hidden = videoSource;
           cutStart = null;
-          key = storedPrefix + (track.id && track.id !== track.url ? (track.ref || track.id) : track.url);
-          original = fullProject(track.url, durationMs);
+          key = nextKey;
+          original = fullProject(descriptor, durationMs);
           project = original;
           try {
             const saved = localStorage.getItem(key);
@@ -255,28 +286,29 @@
           status.textContent = "";
         }
         fieldset.disabled = false;
-        const time = Math.floor(element.currentTime * 1000);
+        const time = timeline.positionMs;
+        if (!Number.isFinite(time)) return false;
         const range = project.ranges.find(([, end]) => time < end);
         let remaining = 0;
         if (project.fadeOutMs) {
           for (const [a, b] of project.ranges) remaining += Math.max(0, b - Math.max(a, time));
         }
         clipGain = project.fadeOutMs ? Math.min(1, remaining / project.fadeOutMs) : 1;
-        if (element.paused || element.seeking) return Boolean(project.fadeOutMs);
+        if (timeline.paused || timeline.seeking) return Boolean(project.fadeOutMs);
         if (!range) {
           if (project.ranges.at(-1)[1] < durationMs) {
-            element.pause();
+            timeline.pause();
             player._next({ fromEnd: true });
             return true;
           }
           return false;
         }
-        if (time < range[0]) element.currentTime = range[0] / 1000;
+        if (time < range[0]) timeline.seek(range[0]);
         // Edited timelines own their handoff and skip the existing whole-track crossfade.
         return Boolean(project.fadeOutMs || project.ranges.length !== 1 || range[0] !== 0 || range[1] !== durationMs);
       },
     };
   }
 
-  root.ClevertreeMusicStudio = { mount };
+  root.ClevertreeMusicStudio = { describe, getTimeline, mount };
 })(globalThis);
