@@ -2226,7 +2226,7 @@ browserSuite: try {
         await check('editor', 'piano');
         await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
         assert.equal(await evalJs(`(() => {
-            const tabs = [...document.querySelectorAll('.workspace-tabs button')];
+            const tabs = [...document.querySelectorAll('.workspace-navigation > .workspace-tabs button')];
             const actions = [...document.querySelectorAll('.workspace-navigation > button:not([hidden])')];
             return tabs.length === 7 && new Set(tabs.map(tab => tab.offsetTop)).size === 1 &&
                 actions.every(button => button.getBoundingClientRect().right <= innerWidth);
