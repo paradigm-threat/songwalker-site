@@ -16,17 +16,11 @@ track drone() {
     track.noteLength = 2
 
     // Long sustained tones — A=432 Hz tuning
-    A3
-    1/4
-    E3
-    1/4
-    A3
-    1/2  E3
-    1/2
-    D3
-    1/4
-    A3
-    1/4
+    A3 1/4
+    E3 1/4
+    A3 1/2  E3 1/2
+    D3 1/4
+    A3 1/4
 }
 
 track texture() {
@@ -36,17 +30,10 @@ track texture() {
 
     // Gentle melodic movement
     1/2
-    A4
+    A4 1/2
+    E4 1/2  F#4 1/2
+    A4 1/4
     1/2
-    E4
-    1/2  F#4
-    1/2
-    A4
-    1/4
-    1/2
-    D4
-    1/2  E4
-    1/2
-    A4
-    1/4
+    D4 1/2  E4 1/2
+    A4 1/4
 }

@@ -43,7 +43,7 @@ track warmPadPhrase() {
     track.effects = [echo, darkHall];
     F3*42@2 A3*36@2 E4*31@2 3
     A3*56@1.5 C4*49@1.5 G4*42@1.5 3
-    D4*43@0.9 1
+    D4*43@.9 1
 }
 
 track resonantKeysPhrase() {
@@ -51,7 +51,7 @@ track resonantKeysPhrase() {
     track.effects = [echo, darkHall];
     F3*42@2 A3*36@2 E4*31@2 3
     A3*56@1.5 C4*49@1.5 G4*42@1.5 3
-    E4*66@0.29 0.5 G4*57@0.31 0.5
+    E4*66@.29 0.5 G4*57@.31 0.5
 }
 
 track pluckedHybridPhrase() {
@@ -59,7 +59,7 @@ track pluckedHybridPhrase() {
     track.effects = [echo, darkHall];
     F3*42@2 A3*36@2 E4*31@2 3
     A3*56@1.5 C4*49@1.5 G4*42@1.5 3
-    D4*72@0.14 0.5 A4*61@0.19 0.5
+    D4*72@.14 0.5 A4*61@.19 0.5
 }
 
 track softChoirHybridPhrase() {
@@ -67,7 +67,7 @@ track softChoirHybridPhrase() {
     track.effects = [echo, darkHall];
     F3*42@2 A3*36@2 E4*31@2 3
     A3*56@1.5 C4*49@1.5 G4*42@1.5 3
-    C4*49@0.96 1
+    C4*49@.96 1
 }
 
 track drySweep() {
@@ -82,16 +82,16 @@ track compressedSweep() {
 track sweepChords() {
     track.instrument = brightSweep;
     D3*91@1.5 F3*88@1.5 A3*96@1.5 E4*84@1.5 2
-    Bb2*82@0.75 F3*87@0.75 A3*93@0.75 D4*87@0.75 1
-    G3*102@0.55 C4*98@0.55 1
-    A3*90@0.40 1
+    Bb2*82@.75 F3*87@.75 A3*93@.75 D4*87@.75 1
+    G3*102@.55 C4*98@.55 1
+    A3*90@.40 1
 }
 
 track reedPhrase() {
     track.instrument = hollowReed;
     F3*76@1 A3*70@1 D4*79@1 1.5
     C4*70@1 E4*77@1 G4*72@1 1.5
-    D4*64@0.46 1
+    D4*64@.46 1
 }
 
 track retroSawBladePhrase() {
@@ -102,26 +102,26 @@ track retroSawBladePhrase() {
     ];
     // The curve opens the same cutoff that the MIDI wheel controls in live audition.
     track.automation = { cutoff: [[0, 76], [1, 80], [3, 127], [4.5, 127], [6, 85]] };
-    A3*99@0.9 0.65
-    C4*99@0.85 0.65
+    A3*99@.9 0.65
+    C4*99@.85 0.65
     E4*99@1.05 0.85
-    G4*99@0.82 0.6
-    E4*99@0.78 0.6
-    C4*99@0.85 0.65
+    G4*99@.82 0.6
+    E4*99@.78 0.6
+    C4*99@.85 0.65
     A3*99@1.2 2.3
 }
 
 track voltageKickPhrase() {
     track.instrument = voltageKick;
     track.beatsPerMinute = 96;
-    A1*113@0.45 1
-    A1*95@0.45 1
-    A1*106@0.45 1
-    A1*91@0.37 0.75 A1*102@0.31 0.25
-    A1*116@0.45 1
-    A1*93@0.45 1
-    A1*106@0.45 1
-    A1*96@0.45 1
+    A1*113@.45 1
+    A1*95@.45 1
+    A1*106@.45 1
+    A1*91@.37 0.75 A1*102@.31 0.25
+    A1*116@.45 1
+    A1*93@.45 1
+    A1*106@.45 1
+    A1*96@.45 1
 }
 
 track subDivePhrase() {
@@ -136,10 +136,10 @@ track octavePulsePhrase() {
     track.instrument = octavePulseBass;
     track.beatsPerMinute = 96;
     0.45
-    A1*105@0.28 0.55 A2*84@0.29 0.68 E2*101@0.23 0.32
-    0.34 A1*110@0.25 0.66 G2*90@0.20 0.48 E2*94@0.22 0.52
-    0.33 F1*105@0.25 0.67 F2*92@0.30 0.50 C2*93@0.25 0.50
-    0.30 G1*101@0.28 0.70 E2*98@0.22 0.40 A1*110@0.44 0.60
+    A1*105@.28 0.55 A2*84@.29 0.68 E2*101@.23 0.32
+    0.34 A1*110@.25 0.66 G2*90@.20 0.48 E2*94@.22 0.52
+    0.33 F1*105@.25 0.67 F2*92@.30 0.50 C2*93@.25 0.50
+    0.30 G1*101@.28 0.70 E2*98@.22 0.40 A1*110@.44 0.60
 }
 
 track retroLowEndGroove() {
@@ -188,5 +188,5 @@ track detunedSublinePhrase() {
     G1*105@1.50 0.9
     A1*105@3.35 4.9
     track.effects = [];
-    E2*76@0.22 0.30 A1*84@0.23 0.30
+    E2*76@.22 0.30 A1*84@.23 0.30
 }

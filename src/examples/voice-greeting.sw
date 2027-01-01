@@ -27,7 +27,7 @@ track held() {
     // “You” overlaps the vowel in “See” to bend up without a new attack.
     "See"^D3@1.41 1.08
     "you"^A3@1.30 1.50
-    "next"^F#3@0.77 1.10
+    "next"^F#3@.77 1.10
     "time"^D3@1.55 1.8
 }
 
@@ -37,7 +37,7 @@ track retriggered() {
     // The new syllable starts a fresh attack while the pitch bends down.
     "See"^A3@1.41 1.08
     "you"^D3@1.30 1.50
-    "next"^F#3@0.77 1.10
+    "next"^F#3@.77 1.10
     "time"^D3@1.55 1.8
 }
 

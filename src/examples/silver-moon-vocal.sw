@@ -33,32 +33,32 @@ track original() {
 
 track naturalTake() {
     track.instrument = natural;
-    F3@0.65 0.65
-    A3@0.68 0.68
-    G3@0.95 0.95
+    F3@.65 0.65
+    A3@.68 0.68
+    G3@.95 0.95
     E3@1.10
 }
 
 track hardTake() {
     track.instrument = hard;
-    F3@0.65 0.65
-    A3@0.68 0.68
-    G3@0.95 0.95
+    F3@.65 0.65
+    A3@.68 0.68
+    G3@.95 0.95
     E3@1.10
 }
 
 track robotTake() {
     track.instrument = hard;
-    F3@0.32 0.32
-    C4@0.33 0.33
-    A3@0.34 0.34
-    F4@0.34 0.34
-    D4@0.47 0.47
-    G3@0.48 0.48
-    C4@0.24 0.24
-    G3@0.24 0.24
-    A3@0.24 0.24
-    E3@0.38
+    F3@.32 0.32
+    C4@.33 0.33
+    A3@.34 0.34
+    F4@.34 0.34
+    D4@.47 0.47
+    G3@.48 0.48
+    C4@.24 0.24
+    G3@.24 0.24
+    A3@.24 0.24
+    E3@.38
 }
 
 track withBand() {
@@ -70,7 +70,7 @@ track withBand() {
 
 track bandBass() {
     track.instrument = codaBass;
-    F2*68@0.8 1 C3*49@0.65 1 D2*63@0.85 1 A2*45@0.60
+    F2*68@.8 1 C3*49@.65 1 D2*63@.85 1 A2*45@.60
 }
 
 track bandKeys() {
@@ -81,9 +81,9 @@ track bandKeys() {
 track bandPulse() {
     track.instrument = drums;
     track.gain = 0.30;
-    kick*66@0.22 hat*34@0.10 1
-    snare*53@0.18 hat*31@0.10 1
-    kick*60@0.21 hat*32@0.10 0.5
-    hat*25@0.12 0.5
-    snare*50@0.18 hat*31@0.12
+    kick*66@.22 hat*34@.10 1
+    snare*53@.18 hat*31@.10 1
+    kick*60@.21 hat*32@.10 0.5
+    hat*25@.12 0.5
+    snare*50@.18 hat*31@.12
 }

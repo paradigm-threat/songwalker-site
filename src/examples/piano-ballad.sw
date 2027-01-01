@@ -15,46 +15,22 @@ track melody() {
     track.noteLength = 1/4
 
     // Phrase 1
-    E4
-    1/2  G4
-    1/2  A4
-    1/2  G4
-    1/2
-    C5
-    1/1
+    E4 1/2  G4 1/2  A4 1/2  G4 1/2
+    C5 1/1
 
     // Phrase 2
-    B4
-    1/2  A4
-    1/2  G4
-    1/2  E4
-    1/2
-    D4
-    1/1
+    B4 1/2  A4 1/2  G4 1/2  E4 1/2
+    D4 1/1
 
     // Phrase 3
-    E4
-    1/4  F4
-    1/4  G4
-    1/4  A4
-    1/4
-    G4
-    1/2  E4
-    1/2
-    C4
-    1/1
+    E4 1/4  F4 1/4  G4 1/4  A4 1/4
+    G4 1/2  E4 1/2
+    C4 1/1
 
     // Phrase 4 — resolution
-    D4
-    1/4  E4
-    1/4  F4
-    1/4  G4
-    1/4
-    A4
-    1/2  G4
-    1/2
-    C5
-    1/1
+    D4 1/4  E4 1/4  F4 1/4  G4 1/4
+    A4 1/2  G4 1/2
+    C5 1/1
 }
 
 track chords() {
@@ -62,22 +38,14 @@ track chords() {
     track.noteLength = 1
 
     // I - IV - V - I
-    C3 E3 G3
-    1/1
-    F3 A3 C4
-    1/1
-    G3 B3 D4
-    1/1
-    C3 E3 G3
-    1/1
+    C3 E3 G3 1/1
+    F3 A3 C4 1/1
+    G3 B3 D4 1/1
+    C3 E3 G3 1/1
 
     // vi - IV - V - I
-    A2 C3 E3
-    1/1
-    F3 A3 C4
-    1/1
-    G3 B3 D4
-    1/1
-    C3 E3 G3
-    1/1
+    A2 C3 E3 1/1
+    F3 A3 C4 1/1
+    G3 B3 D4 1/1
+    C3 E3 G3 1/1
 }

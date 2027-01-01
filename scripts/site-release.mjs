@@ -40,7 +40,7 @@ function git(root, args) {
     return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim();
 }
 
-export async function writeSiteRelease(root, output, site, sharedPlayerRevision) {
+export async function writeSiteRelease(root, output, site, sharedPlayerRevision, versionedExampleArchives) {
     const read = file => readFile(resolve(output, file));
     const html = await read('index.html');
     const entry = editorBundle(html);
@@ -65,6 +65,7 @@ export async function writeSiteRelease(root, output, site, sharedPlayerRevision)
         editorBundle: entry,
         sharedMusicPlayer: { revision: sharedPlayerRevision },
         examples,
+        versionedExampleArchives,
         assets,
     };
     await writeFile(resolve(output, manifestName), JSON.stringify(source, null, 2) + '\n');
@@ -102,6 +103,7 @@ export async function verifySiteRelease(target, expectedCommit, expectedArtifact
         if (local.editor !== release.editor || local.site !== release.site ||
             local.sharedMusicPlayer.revision !== release.sharedMusicPlayer?.revision ||
             JSON.stringify(local.examples) !== JSON.stringify(release.examples) ||
+            JSON.stringify(local.versionedExampleArchives) !== JSON.stringify(release.versionedExampleArchives) ||
             Object.keys(local.assets).length !== Object.keys(release.assets).length ||
             Object.entries(local.assets).some(([path, hash]) => release.assets[path] !== hash)) {
             throw Error('The served release differs from the local artifact.');

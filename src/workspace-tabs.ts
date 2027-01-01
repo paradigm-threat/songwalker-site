@@ -1,4 +1,4 @@
-type WorkspacePreference = 'tab' | 'studio-tab' | 'view' | 'visualizer-dock' | 'meter-idle' | 'meter-view' | 'meter-slide' | 'meter-height' | 'meter-width' | 'piano-dock' | 'chat-enabled' | 'sampler-remove-unused';
+type WorkspacePreference = 'tab' | 'studio-tab' | 'view' | 'visualizer-dock' | 'meter-idle' | 'meter-view' | 'meter-slide' | 'meter-height' | 'meter-width' | 'piano-dock' | 'chat-enabled' | 'sampler-remove-unused' | 'format-style';
 
 function workspaceKey(preference: WorkspacePreference) {
     return `${import.meta.env.VITE_SONG_STORAGE_KEY}_workspace_${preference}`;

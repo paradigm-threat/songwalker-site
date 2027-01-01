@@ -28,7 +28,7 @@ track call() {
     track.instrument = narrator;
     // Speak the words, then sing them on the first four notes of the round.
     "Are you sleeping?" 3
-    "Are"^C4@0.9 1 "you"^D4@0.9 1 "sleep-"^E4@0.9 1 "ing"^C4@1 1
+    "Are"^C4@.9 1 "you"^D4@.9 1 "sleep-"^E4@.9 1 "ing"^C4@1 1
     1
 }
 
@@ -37,19 +37,19 @@ track round() {
     track.effects = [room];
     track.gain = 0.68;
 
-    "Ah"^C4@0.93 1 "Ah"^D4@0.93 1 "Ah"^E4@0.93 1 "Ah"^C4@0.93 1
-    "Ah"^C4@0.93 1 "Ah"^D4@0.93 1 "Ah"^E4@0.93 1 "Ah"^C4@0.93 1
+    "Ah"^C4@.93 1 "Ah"^D4@.93 1 "Ah"^E4@.93 1 "Ah"^C4@.93 1
+    "Ah"^C4@.93 1 "Ah"^D4@.93 1 "Ah"^E4@.93 1 "Ah"^C4@.93 1
 
-    "Oh"^E4@0.93 1 "Oh"^F4@0.93 1 "Oh"^G4@1.95 2
-    "Oh"^E4@0.93 1 "Oh"^F4@0.93 1 "Oh"^G4@1.95 2
+    "Oh"^E4@.93 1 "Oh"^F4@.93 1 "Oh"^G4@1.95 2
+    "Oh"^E4@.93 1 "Oh"^F4@.93 1 "Oh"^G4@1.95 2
 
-    "Oh"^G4@0.47 0.5 "Oh"^A4@0.47 0.5 "Oh"^G4@0.47 0.5 "Oh"^F4@0.47 0.5
-    "Oh"^E4@0.93 1 "Oh"^C4@0.93 1
-    "Oh"^G4@0.47 0.5 "Oh"^A4@0.47 0.5 "Oh"^G4@0.47 0.5 "Oh"^F4@0.47 0.5
-    "Oh"^E4@0.93 1 "Oh"^C4@0.93 1
+    "Oh"^G4@.47 0.5 "Oh"^A4@.47 0.5 "Oh"^G4@.47 0.5 "Oh"^F4@.47 0.5
+    "Oh"^E4@.93 1 "Oh"^C4@.93 1
+    "Oh"^G4@.47 0.5 "Oh"^A4@.47 0.5 "Oh"^G4@.47 0.5 "Oh"^F4@.47 0.5
+    "Oh"^E4@.93 1 "Oh"^C4@.93 1
 
-    "Oh"^C4@0.93 1 "Oh"^G3@0.93 1 "Oh"^C4@1.95 2
-    "Oh"^C4@0.93 1 "Oh"^G3@0.93 1 "Oh"^C4@2.25 2.25
+    "Oh"^C4@.93 1 "Oh"^G3@.93 1 "Oh"^C4@1.95 2
+    "Oh"^C4@.93 1 "Oh"^G3@.93 1 "Oh"^C4@2.25 2.25
 }
 
 track bass() {
@@ -69,6 +69,6 @@ track closing() {
     track.instrument = choir;
     track.gain = 0.64;
     // The two consonants answer on the final bell pitches.
-    "Rrr"^G2*58@0.9 1
+    "Rrr"^G2*58@.9 1
     "Mmm"^C3*68@1.8 2
 }

@@ -21,28 +21,15 @@ track comping() {
     track.noteLength = 1/2
 
     // Dm7 - G7 - Cmaj7 - A7
-    D3 F3 A3 C4
-    1/2; 1/4  D3 F3 A3 C4
-    1/4
-    G3 B3 D4 F4
-    1/2; 1/4  G3 B3 D4 F4
-    1/4
-    C3 E3 G3 B3
-    1/2; 1/4  C3 E3 G3 B3
-    1/4
-    A3 C#4 E4 G4
-    1/2; 1/4  A3 C#4 E4 G4
-    1/4
+    D3 F3 A3 C4 1/2; 1/4  D3 F3 A3 C4 1/4
+    G3 B3 D4 F4 1/2; 1/4  G3 B3 D4 F4 1/4
+    C3 E3 G3 B3 1/2; 1/4  C3 E3 G3 B3 1/4
+    A3 C#4 E4 G4 1/2; 1/4  A3 C#4 E4 G4 1/4
 
     // Dm7 - G7 - Cmaj7
-    D3 F3 A3 C4
-    1/2; 1/4  D3 F3 A3 C4
-    1/4
-    G3 B3 D4 F4
-    1/2; 1/4  G3 B3 D4 F4
-    1/4
-    C3 E3 G3 B3
-    1/1
+    D3 F3 A3 C4 1/2; 1/4  D3 F3 A3 C4 1/4
+    G3 B3 D4 F4 1/2; 1/4  G3 B3 D4 F4 1/4
+    C3 E3 G3 B3 1/1
     1/1
 }
 
@@ -51,55 +38,24 @@ track walking_bass() {
     track.gain = 0.73
     track.noteLength = 1/4
 
-    D2
-    . F2
-    . A2
-    . F2
-    .
-    G2
-    . B2
-    . D3
-    . B2
-    .
-    C2
-    . E2
-    . G2
-    . E2
-    .
-    A2
-    . C#3
-    . E3
-    . C#3
-    .
+    D2 . F2 . A2 . F2 .
+    G2 . B2 . D3 . B2 .
+    C2 . E2 . G2 . E2 .
+    A2 . C#3 . E3 . C#3 .
 
-    D2
-    . F2
-    . A2
-    . F2
-    .
-    G2
-    . B2
-    . D3
-    . B2
-    .
-    C2
-    1/2  E2
-    1/2
-    C2
-    1/1
+    D2 . F2 . A2 . F2 .
+    G2 . B2 . D3 . B2 .
+    C2 1/2  E2 1/2
+    C2 1/1
 }
 
 track swing() {
     track.instrument = drums
     track.noteLength = 1/4
     for (let i = 0; i < 4; i++) {
-        ride*38
-        1/4
-        ride*29
-        1/4
-        ride*38
-        1/4
-        ride*29
-        1/4
+        ride*38 1/4
+        ride*29 1/4
+        ride*38 1/4
+        ride*29 1/4
     }
 }

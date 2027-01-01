@@ -167,6 +167,7 @@ browserSuite: try {
       song.tuningPitch = 432;
       tone(Oscillator({type: 'sine', attack: swell, release: 2, gain: 0.5}));
       track tone(inst) { track.instrument = inst; [A3, C#4]*6@4 4 }`;
+    const formatFixture = 'E4@0.640\n. G4 1\n// keep this comment\n';
     const trackerSong = `const bass = Oscillator({type:'sine'});
       const keys = Oscillator({type:'triangle'});
       bassline(); lead();
@@ -228,6 +229,7 @@ browserSuite: try {
                   localStorage.removeItem(${storageKey} + '_workspace_view');
               }
               if (location.search === '?sample-test') localStorage.setItem(${storageKey}, ${JSON.stringify(homepageChoir().source)});
+              else if (location.search === '?format-source') localStorage.setItem(${storageKey}, ${JSON.stringify(formatFixture)});
               else if (location.search === '?arrange-controls') localStorage.setItem(${storageKey}, ${JSON.stringify(arrangedSong)});
               else if (location.search === '?arrange-test') localStorage.setItem(${storageKey}, ${JSON.stringify(homepageExamples().source)});
               else if (location.search === '?chip-editor') localStorage.setItem(${storageKey}, ${JSON.stringify(chipSource)});
@@ -272,6 +274,55 @@ browserSuite: try {
           };`,
     });
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+    if (process.env.SONGWALKER_FORMAT_ONLY === '1') {
+        await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?format-source' });
+        await until(() => evalJs('window.musicPlayAttached'), 'Formatter fixture did not initialize');
+        const saved = () => evalJs(`localStorage.getItem(${storageKey})`);
+        await findCommand('Format SongWalker source');
+        await evalJs('document.querySelector("#song-command-query").focus()');
+        await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+        await until(async () => (await saved())?.includes('E4@.640 . G4 1'), 'Inline format did not preserve the gate or join the wait');
+        assert.ok((await saved()).includes('// keep this comment'));
+        assert.equal(await evalJs('document.activeElement.closest(".monaco-editor") !== null'), true);
+        await send('Input.dispatchKeyEvent', {
+            type: 'rawKeyDown', key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90,
+            modifiers: process.platform === 'darwin' ? 4 : 2,
+        });
+        await until(async () => await saved() === formatFixture, 'One Undo did not restore the source');
+        await click('tab-settings');
+        await evalJs(`const style = document.querySelector('#song-format-style');
+            style.value = 'expanded'; style.dispatchEvent(new Event('change'));`);
+        await send('Page.reload', {});
+        await until(() => evalJs('window.musicPlayAttached'), 'Formatter did not initialize after reload');
+        assert.equal(await evalJs('document.querySelector("#song-format-style").value'), 'expanded');
+        await chooseCommand('Format SongWalker source');
+        await until(async () => (await saved())?.includes('G4\n1'), 'Expanded format did not put the wait on its own line');
+        const address = 'http://127.0.0.1:' + server.address().port;
+        await send('Page.navigate', { url: address + '/?example=first-groove' });
+        await until(() => evalJs('document.querySelector("#save-btn")?.textContent === "Download .swa"'),
+            'The bundled archive did not open');
+        await chooseCommand('Format SongWalker source');
+        await until(() => evalJs('document.querySelector("#song-edit-status")?.textContent === "Source formatted."'),
+            'The editor could not format its open archive');
+        await evalJs(`window.showSaveFilePicker = async () => ({ async createWritable() {
+            return { async write(bytes) { window.formattedArchive = bytes; }, async close() {} };
+        } });`);
+        await click('save-btn');
+        await until(() => evalJs('window.formattedArchive?.byteLength > 8'), 'The formatted archive could not be saved');
+        const files = await evalJs(`(() => {
+            const bytes = window.formattedArchive;
+            const end = 8 + new DataView(bytes).getUint32(4, true);
+            return JSON.parse(new TextDecoder().decode(bytes.slice(8, end))).files;
+        })()`);
+        const prior = await readFile(join(root, 'songs/first-groove.swa'));
+        const priorFiles = JSON.parse(prior.subarray(8, 8 + prior.readUInt32LE(4))).files;
+        assert.deepEqual(files.filter(file => file.reference), priorFiles.filter(file => file.reference));
+        assert.notEqual(files.find(file => file.path === 'first-groove.sw').sha256,
+            priorFiles.find(file => file.path === 'first-groove.sw').sha256);
+        assert.deepEqual(pageErrors, []);
+        console.log('Chrome verified Format by keyboard, precise gates, Undo, the saved style, and formatting an open archive.');
+        break browserSuite;
+    }
     if (process.env.SONGWALKER_SAMPLER_MAP_ONLY === '1') {
         const base = process.env.SONGWALKER_LIVE_URL || 'http://127.0.0.1:' + server.address().port;
         await send('Page.navigate', { url: base + '/?mode=studio' });

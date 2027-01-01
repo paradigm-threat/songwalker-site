@@ -34,6 +34,10 @@ if (typeof coreBindings.SongDocument.prototype.arrangement !== 'function' ||
     throw Error('Build with the shared Arrange Core through npm run build, or set SONGWALKER_JS_DIST to a compatible SDK.');
 }
 
+if (typeof coreBindings.SongDocument.format_source !== 'function') {
+    throw Error('Build with the shared source formatter through npm run build.');
+}
+
 if (typeof coreBindings.SongDocument.prototype.mastering_stream !== 'function') {
     throw Error('Build the Songwalker SDK with the mastering-enabled Core and set SONGWALKER_JS_DIST to its dist directory.');
 }
@@ -159,7 +163,7 @@ function siteBranding(): Plugin {
     };
 }
 
-function verifySiteInstrumentRuntime(): Plugin {
+function verifySiteInstrumentRuntime(archivePaths: Record<string, string>): Plugin {
     return {
         name: 'verify-site-instrument-runtime',
         apply: 'build',
@@ -194,7 +198,7 @@ function verifySiteInstrumentRuntime(): Plugin {
                 throw new Error('The site instrument editor could not load from the release package. ' +
                     'Run npm run build:instrument-hooks before building the site. ' + String(error), { cause: error });
             }
-            await writeSiteRelease(rootDirectory, dir!, isSnesology ? 'snesology' : 'songwalker', pinnedMusicRevision);
+            await writeSiteRelease(rootDirectory, dir!, isSnesology ? 'snesology' : 'songwalker', pinnedMusicRevision, archivePaths);
         },
     };
 }
@@ -204,7 +208,7 @@ export default defineConfig(async ({ command, mode }) => {
     return {
         root: '.',
         publicDir: 'public',
-        plugins: [siteBranding(), plugin, ...(mode === 'site-release' ? [verifySiteInstrumentRuntime()] : [])],
+        plugins: [siteBranding(), plugin, ...(mode === 'site-release' ? [verifySiteInstrumentRuntime(archivePaths)] : [])],
         define: {
             __SW_DEFAULT_EXAMPLE__: JSON.stringify(examples.source),
             __SW_SOUND_BANK__: JSON.stringify(modern),

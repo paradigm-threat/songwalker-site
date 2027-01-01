@@ -538,11 +538,18 @@ export async function homepageExamplesPlugin({ assets }, sdkDirectory, buildPack
     sdk.initSync({ module: readFileSync(resolve(sdkDirectory, 'wasm/songwalker_core_bg.wasm')) });
     for (const slug of slugs) {
         const name = `${slug}.sw`;
-        const source = assets.get(`songs/${name}`)?.[1];
-        if (!source) throw Error('Missing source for example ' + slug);
+        const input = assets.get(`songs/${name}`)?.[1];
+        if (!input) throw Error('Missing source for example ' + slug);
         let document;
-        try { document = new sdk.SongDocument(source.toString('utf8')); }
-        catch (error) { throw Error(`Cannot read example ${slug}: ${error}`, { cause: error }); }
+        let source;
+        try {
+            // Generated templates can include numeric and asset placeholders until this point.
+            const text = sdk.SongDocument.format_source(input.toString('utf8'), 'inline');
+            source = Buffer.from(text);
+            document = new sdk.SongDocument(text);
+        } catch (error) {
+            throw Error(`Cannot format and read example ${slug}: ${error}`, { cause: error });
+        }
         const builder = new sdk.SongArchiveBuilder(name);
         try {
             builder.append(name, source);

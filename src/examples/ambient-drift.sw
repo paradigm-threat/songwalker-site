@@ -18,14 +18,10 @@ track pad_layer() {
     track.noteLength = 2
 
     // Long evolving chords
-    A2 E3 A3
-    1/4
-    D3 A3 D4
-    1/4
-    E3 B3 E4
-    1/4
-    A2 E3 A3
-    1/4
+    A2 E3 A3 1/4
+    D3 A3 D4 1/4
+    E3 B3 E4 1/4
+    A2 E3 A3 1/4
 }
 
 track shimmer() {
@@ -35,18 +31,13 @@ track shimmer() {
 
     // Gentle movement over pads
     1/2
-    E4
+    E4 1/2
+    A4 1/4
     1/2
-    A4
-    1/4
+    F#4 1/2
+    E4 1/4
     1/2
-    F#4
-    1/2
-    E4
-    1/4
-    1/2
-    A4
-    1/2
+    A4 1/2
 }
 
 track voices() {
@@ -56,9 +47,7 @@ track voices() {
 
     // Sparse choir accents
     1/4
-    A4
+    A4 1/4
     1/4
-    1/4
-    E4
-    1/4
+    E4 1/4
 }

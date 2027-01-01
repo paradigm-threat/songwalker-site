@@ -42,10 +42,10 @@ track hardTake() {
 }
 
 track phrase() {
-    D#4@0.41 0.41
-    E4@0.12 0.12
-    F#4@0.15 0.15
-    D4@0.57 0.57
+    D#4@.41 0.41
+    E4@.12 0.12
+    F#4@.15 0.15
+    D4@.57 0.57
     C#4@@TAIL_SECONDS@
 }
 
@@ -58,7 +58,7 @@ track withBand() {
 
 track bandBass() {
     track.instrument = codaBass;
-    G#2*68@0.8 1 D#3*49@0.65 1 E2*63@0.85 1 B2*45@0.60
+    G#2*68@.8 1 D#3*49@.65 1 E2*63@.85 1 B2*45@.60
 }
 
 track bandKeys() {
@@ -69,9 +69,9 @@ track bandKeys() {
 track bandPulse() {
     track.instrument = drums;
     track.gain = 0.30;
-    kick*66@0.22 hat*34@0.10 1
-    snare*53@0.18 hat*31@0.10 1
-    kick*60@0.21 hat*32@0.10 0.5
-    hat*25@0.12 0.5
-    snare*50@0.18 hat*31@0.12
+    kick*66@.22 hat*34@.10 1
+    snare*53@.18 hat*31@.10 1
+    kick*60@.21 hat*32@.10 0.5
+    hat*25@.12 0.5
+    snare*50@.18 hat*31@.12
 }
