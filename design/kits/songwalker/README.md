@@ -1,16 +1,19 @@
 # Songwalker UI kit
 
+See the [preset rack kit](preset-rack.md) for configuration-driven instrument and effect panels.
+See [Songwalker on macOS](macos.md) for the native window and the browser-to-Mac parity checks.
+
 A Songwalker track is a function. The song determines when functions run, through calls, callbacks, loops, conditions, and asynchronous waits. Arrange, Tracker, and Piano Roll project that program. The Tracker uses familiar tracker layout and key bindings while preserving the song's source and control flow.
 
 Use the [track editor board](boards/track-editor.svg) and the [workspace states](workspace-states.md) as editable references. Reuse the [transport icons](../../../public/editor-icons.svg). Align design variants with the semantic tokens in [tokens.json](tokens.json) and the implementation in [workspace.css](../../../src/workspace.css).
 
 | Area | Layout and behavior |
 | --- | --- |
-| Workspace | Editor, Songs, Sounds, and Settings. Songs groups examples and saved work. Simple is the default. Advanced remembers its state on this device. The shared transport sits below the tabs. |
+| Workspace | Editor, Instruments, Songs, Audio QA, Settings, Commands, and Help. Songs groups examples and saved work. Simple is the default. Advanced remembers its state on this device. The shared transport sits below the tabs. |
 | Arrange | The song timeline shows when each track function is called. Expand a parent to see its child calls. Selecting a call focuses the view. Copy call copies its source. Make Unique duplicates and retargets the selected call path. |
 | Tracker | Vertical beats and one column per instrument and callback pairing. Overlapping calls use adjacent numbered columns. A cell shows a note or compact chord with length when it differs from the next onset. Open cell details for the call’s starting beat, pitch, length, velocity, and source. Opening from Arrange retains the song position and highlights the relevant column. |
 | Piano Roll and Event List | Piano Roll shows pitch and duration. Event List gives explicit beat, length and velocity values, including off-grid notes. Both use the same compiled song and source edit history. |
-| Instruments and Effects | The Instruments view shows the selected sound, where it is used, and a template editor. Preview draft edits over MIDI, then Apply to update the shared instrument or duplicate it for the focused track. Samples and Effects remain available in the Editor. |
+| Instruments and Effects | The Instruments tab shows the selected sound, where it is used, and a template editor. Preview draft edits over MIDI, then Apply to update the shared instrument or duplicate it for the focused track. Samples and Effects have their own panels in Instruments. |
 | Code | Resizable beside the visual panel on wide layouts. Narrow screens show the visual panel with a Code switch. Selecting a loop-produced note opens its shared source. |
 | Record | Record sits next to Play and Stop. Capture hardware MIDI or mapped computer keys at the song position. Keep notes provisional during capture and merge them as one undoable edit on Stop. Show when an edit would affect shared calls. |
 
@@ -22,7 +25,7 @@ Tracker scrolls through one continuous beat range. Keep the instrument headers a
 
 Fold long oscillator, kit alias, library, and preset configurations when a song opens. Keep the full-source disclosure and the visual Edit action separate. A one-line call keeps its source visible and still has Edit. Name the controls by target, such as **Source for roundedBass oscillator** and **Edit roundedBass oscillator**. Tab reaches the controls. Enter and Space activate them, and **Ctrl+Shift+Enter** or **Command+Shift+Enter** opens the configuration at the Code caret.
 
-Open oscillator and kit settings in Sounds. Open pinned libraries and preset choices in Songs. The wide layout retains the same Code editor beside the form and keeps the triggering line visible. The narrow layout gives the form the pane. Apply validates the draft and writes one undoable source edit. Cancel or Escape returns to that Code line. Resizing preserves the draft and the selected declaration.
+Open oscillator and kit settings in Instruments. Open pinned libraries and preset choices in Songs. The wide layout retains the same Code editor beside the form and keeps the triggering line visible. The narrow layout gives the form the pane. Apply validates the draft and writes one undoable source edit. Cancel or Escape returns to that Code line. Resizing preserves the draft and the selected declaration.
 
 The oscillator form identifies fields that need to be edited as source. Kits show current aliases and available voices by stable ID and trigger. Require confirmation when a replacement changes a mapping. Library changes use the verified pin and mirror workflow. In an archive, allow renaming an ordinary alias while preserving its source index, mirrors, pin and assets. Reserve ProjectSamples for the sample importer.
 

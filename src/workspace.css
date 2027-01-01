@@ -1054,7 +1054,36 @@ html.songwalker-expanded .site-header h1 a { display: none; }
     font-size: .8em;
     font-weight: 650;
 }
-#panel-instruments > #song-selected-instrument { display: none; }
+.preset-rack-workspace { display: grid; gap: .75rem; align-items: start; }
+.preset-rack-workspace > * { min-inline-size: 0; }
+@media (min-width: 780px) {
+    .preset-rack-workspace:has(> .instrument-editor:not([hidden])) {
+        grid-template-columns: minmax(15rem, 1fr) minmax(0, 3fr);
+    }
+}
+.preset-graph-editor { min-inline-size: 0; width: 100%; }
+.preset-device {
+    border: 1px solid var(--border);
+    border-radius: .4rem;
+    margin-block: .4rem;
+    padding: .25rem .45rem;
+}
+.preset-device > summary {
+    cursor: pointer;
+    min-block-size: 28px;
+    align-content: center;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+}
+.preset-device-settings { padding: .35rem; }
+.preset-device-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: .4rem .65rem;
+}
+.preset-device-fields label { display: grid; gap: .2rem; min-inline-size: 0; }
+.preset-device-fields :is(input, select) { max-inline-size: 100%; min-inline-size: 0; }
+.preset-graph-editor > p:empty { margin: 0; }
 .instrument-rack-kind, .rack-preset-browser small { color: var(--subtext); overflow-wrap: anywhere; }
 .instrument-rack-kind { flex: 1 1 6rem; }
 .instrument-rack-handle { cursor: grab; color: var(--subtext); padding: .25rem; }
@@ -1069,3 +1098,13 @@ html.songwalker-expanded .site-header h1 a { display: none; }
 .rack-preset-browser li { margin-block: .25rem; }
 .rack-preset-browser li button { max-inline-size: 100%; overflow-wrap: anywhere; }
 #song-rack-status:empty, .rack-preset-browser [role=status]:empty { margin: 0; }
+
+.songwalker-desktop .site-header { min-block-size: 40px; padding-inline-start: 88px; }
+.songwalker-desktop .workspace-navigation > .workspace-tabs { justify-content: safe flex-end; }
+.songwalker-desktop .site-header > h1 { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+.songwalker-desktop .site-header > h1:focus-within { position: static; inline-size: auto; block-size: auto; overflow: visible; clip-path: none; }
+.songwalker-desktop #full-window-btn { display: none; }
+@media (max-width: 680px) {
+    .songwalker-desktop .site-header { padding-block-start: 33px; padding-inline-start: .65rem; }
+    .songwalker-desktop .workspace-navigation > .workspace-tabs { justify-content: flex-start; }
+}

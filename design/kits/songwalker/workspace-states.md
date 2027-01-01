@@ -4,7 +4,7 @@ See the [desktop and mobile boards](boards/track-editor.svg) for the layout.
 
 ## Simple
 
-The Editor shows one Play/Pause/Resume button, Stop, and Record. Position and listening volume stay together. The Playback menu contains Play from here and playback-dependent actions. Songs combines Examples, Saved songs, and file tools. Sounds opens Instruments and Effects.
+The Editor shows one Play/Pause/Resume button, Stop, and Record. Position and listening volume stay together. The Playback menu contains Play from here and playback-dependent actions. Songs combines Examples, Saved songs, and file tools. Instruments groups presets, samples, and effects.
 
 Wide screens show the visual editor and Code with a draggable, keyboard-adjustable divider. Phones open the visual editor by default. Show Code swaps panes and Show visual editor returns. The editor keeps the selection, scroll positions, and draft during the swap.
 
@@ -43,4 +43,4 @@ The instrument picker drives both the inspector and MIDI preview. The inspector 
 
 ## Visualizer
 
-Visualizer is a dedicated editor view. Playback and Commands can also open a compact, collapsible strip that stays visible while editing. Both show the audible output and share a pause state. The strip uses spectrum bars and a short source label. The dedicated view has labeled SPC voice meters when the decoder supplies them. Reduce Motion starts the visualizer paused, and switching to a different editor view preserves the compact strip.
+The Visualizer and Piano are collapsible docks below the workspace. At wide widths, Peak history and Spectrum can sit side by side. At narrow widths, switch between them using the visualizer tabs. Keep the graphs, playback state, and meter controls in the shared editor on both web and Mac.

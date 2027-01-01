@@ -470,6 +470,8 @@
                         <button id="song-audio-output-choose" type="button" aria-describedby="song-audio-output-help" hidden></button>
                         <p id="song-audio-output-help" class="settings-help"></p>
                         <p id="song-audio-output-status" class="settings-status" role="status"></p>
+                        <button id="song-native-output-check" type="button" aria-describedby="song-native-output-status" hidden>Check native output</button>
+                        <p id="song-native-output-status" class="settings-status" role="status"></p>
                     </div>
                     <div>
                         <label class="settings-check">
@@ -794,9 +796,14 @@
                 <button type="button" data-preset-add disabled>Add to song</button>
             </div>
         </section>
-        <p id="song-rack-empty">Add a preset or define an instrument in Code.</p>
-        <ol id="song-instrument-rack" class="instrument-rack" aria-label="Song instruments"></ol>
-        <p id="song-rack-status" role="status"></p>
+        <div class="preset-rack-workspace">
+            <div>
+                <p id="song-rack-empty">Add a preset or define an instrument in Code.</p>
+                <ol id="song-instrument-rack" class="instrument-rack" aria-label="Song instruments"></ol>
+                <p id="song-rack-status" role="status"></p>
+            </div>
+            <section id="song-selected-instrument" class="instrument-preview-browser instrument-editor" aria-labelledby="song-selected-instrument-title" hidden></section>
+        </div>
         <div class="instrument-preview-browser">
             <select id="song-preview-instrument" aria-label="Preview instrument" hidden></select>
             <div class="sound-actions">
@@ -816,7 +823,6 @@
                 <p id="song-preview-status" role="status"></p>
             </div>
         </div>
-        <section id="song-selected-instrument" class="instrument-preview-browser instrument-editor" aria-labelledby="song-selected-instrument-title" hidden></section>
         <div class="sound-mode-tabs workspace-tabs" role="tablist" aria-label="Sounds workspace">
             <button type="button" role="tab" id="sound-tab-instruments" aria-controls="sound-instruments" aria-selected="true">Project &amp; Presets</button>
             <button type="button" role="tab" id="sound-tab-samples" aria-controls="sound-samples" aria-selected="false" tabindex="-1">Samples</button>

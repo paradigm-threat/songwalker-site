@@ -1,3 +1,4 @@
+import { desktopMidi, type DesktopMidiPort } from './desktop-host';
 import { midiHoldLength, type MidiAdvance, type MidiEditTarget } from './midi-edit';
 import { displayBeat } from './song-edit';
 import { recordedNoteStart, type RecordingTarget, type TimedNote } from './song-recording-edit';
@@ -12,6 +13,8 @@ type Host = {
     editChord: (target: MidiEditTarget, chord: TimedNote[], advance: MidiAdvance, failure: (message: string) => void) => boolean;
     auditionName: () => string | undefined;
     showMidiSettings: () => void;
+    activateAudition?: () => void;
+    nativeOutputCheck?: () => boolean;
     findTarget: (beat?: number) => Target | undefined;
     start: () => Promise<void>;
     beginTake: (target: Target, version: number) => boolean;
@@ -19,6 +22,7 @@ type Host = {
     endTake: (keep: boolean) => number | undefined;
     auditionVisible: () => boolean;
     auditionNote: (pitch: number, velocity: number, on: boolean) => void;
+    presetControl?: (signal: Signal) => boolean;
     auditionControl: (parameter: Parameter | "modWheel", value: number) => void;
     clearAudition: () => void;
     position: (timestamp: number) => number;
@@ -133,6 +137,19 @@ export function mountMidiRecorder(host: Host) {
     const curveCount = () => Object.keys(automation).length;
     const modeValue = () => mode.value as Mode;
     let access: MIDIAccess | undefined;
+    let nativePorts: DesktopMidiPort[] | undefined;
+    const native = desktopMidi(ports => {
+        if (nativePorts === undefined) return;
+        if (input.value && !ports.some(port => port.id === input.value)) {
+            finish();
+            clearInput();
+        }
+        nativePorts = ports;
+        refreshInputs();
+        void selectNative();
+    }, (port, data, time) => receiveMidi(port, data, time));
+    const midiSupported = () => !!native || typeof navigator.requestMIDIAccess === 'function';
+    const midiOpen = () => nativePorts !== undefined || !!access;
     let connecting = false;
     const inputPreference = `${import.meta.env.VITE_SONG_STORAGE_KEY}_midi_input`;
     let preferredInput: string | null = null;
@@ -271,6 +288,7 @@ export function mountMidiRecorder(host: Host) {
     }
 
     function captureControl(port: string, signal: Signal, at: number) {
+        if (!learning && !active && !pending && host.presetControl?.(signal)) return;
         if (learning && !audition) {
             const pad = signal.kind === 'poly' ? signal.number : signal.kind === 'pressure' &&
                 learnPad?.channel === signal.channel ? learnPad.pitch : undefined;
@@ -600,13 +618,14 @@ export function mountMidiRecorder(host: Host) {
     };
 
     function paintConnection() {
-        const listening = access?.inputs.get(input.value)?.state === 'connected';
-        const supported = typeof navigator.requestMIDIAccess === 'function';
+        const listening = native ? !!input.value && native.selected === input.value :
+            access?.inputs.get(input.value)?.state === 'connected';
+        const supported = midiSupported();
         const label = !supported ? 'MIDI unavailable' : connecting ? 'Connecting MIDI…'
             : listening ? 'MIDI connected' : 'Connect MIDI';
         quickConnect.textContent = label;
         quickConnect.classList.toggle('primary', supported && !listening);
-        connect.textContent = access && !connecting && !listening && preferredInput !== ''
+        connect.textContent = midiOpen() && !connecting && !listening && preferredInput !== ''
             ? input.disabled ? 'MIDI: no device' : 'MIDI: choose input'
             : label;
         for (const button of [connect, quickConnect]) {
@@ -615,8 +634,8 @@ export function mountMidiRecorder(host: Host) {
     }
 
     function updateMonitorConnection() {
-        const port = access?.inputs.get(input.value);
-        const message = port?.state === 'connected' ? 'Listening on ' + (port.name || 'MIDI input') + '.'
+        const port = native ? nativePorts?.find(port => port.id === native.selected) : access?.inputs.get(input.value);
+        const message = port && (!('state' in port) || port.state === 'connected') ? 'Listening on ' + (port.name || 'MIDI input') + '.'
             : input.disabled ? 'No MIDI devices connected.'
             : preferredInput ? 'Saved MIDI input is unavailable. Select an input in Settings.'
             : 'Computer keys only. Select a MIDI input in Settings.';
@@ -624,7 +643,7 @@ export function mountMidiRecorder(host: Host) {
     }
 
     function refreshInputs() {
-        const ports = [...(access?.inputs.values() ?? [])].filter(port => port.state === 'connected');
+        const ports = nativePorts ?? [...(access?.inputs.values() ?? [])].filter(port => port.state === 'connected');
         const defaultPort = ports.find(port => port.name?.includes('SMK25-Master')) ?? ports[0];
         input.replaceChildren(new Option('Computer keys only', ''), ...ports.map(port => new Option(port.name || 'MIDI input', port.id)));
         if (preferredInput === null && defaultPort) rememberInput(defaultPort.id);
@@ -635,53 +654,71 @@ export function mountMidiRecorder(host: Host) {
         paintConnection();
         for (const port of access?.inputs.values() ?? []) {
             port.onmidimessage = event => {
-                if (port.state !== 'connected' || !event.data?.length) return;
-                const selected = port.id === input.value;
-                midiMonitor.receive(port.name || 'MIDI input', event.data, selected);
-                if (!selected || event.data.length < 2) return;
-                const [command, pitch, velocity] = event.data;
-                const channel = command & 15;
-                const group = port.id + ':' + channel;
-                const key = group + ':' + pitch;
-                const at = event.timeStamp || performance.now();
-                const type = command & 240;
-                if (type === 144 || type === 128) {
-                    if (event.data.length < 3) return;
-                    const on = type === 144 && velocity > 0;
-                    // Keep the physical key as the identity, including when the octave changes before release.
-                    const inputPitch = down.get(key) ?? pitch + Number(octave.value) * 12;
-                    if (on) down.set(key, inputPitch); else down.delete(key);
-                    if (!audition && learning) {
-                        if (on) learnPad = { channel, pitch };
-                        return;
-                    }
-                    if (!audition && bindings.some(binding => binding.port === port.id && binding.channel === channel &&
-                        binding.pad === pitch && binding.silent)) return;
-                    if (on && (inputPitch < 0 || inputPitch > 127)) return;
-                    if (!audition && !active && !pending) {
-                        if (editing) editNote(key, inputPitch, velocity, on, at);
-                        const inputMode = modeValue();
-                        if (inputMode !== 'audition' && host.stepInput(key, inputPitch, velocity, on, inputMode)) return;
-                    }
-                    if (on) noteOn(key, group, inputPitch, velocity, at);
-                    else noteOff(key, at);
-                } else if (type === 176 && pitch === 64 && event.data.length >= 3) {
-                    pedal(group, velocity >= 64, at);
-                } else {
-                    const signal = midiSignal(event.data);
-                    if (signal) captureControl(port.id, signal, at);
+                if (port.state === 'connected' && event.data?.length) {
+                    receiveMidi(port, event.data, event.timeStamp || performance.now());
                 }
             };
         }
         midiStatus.textContent = ports.length ? `${ports.length} MIDI input${ports.length === 1 ? '' : 's'} available.` : 'No MIDI inputs found. Computer keys are available.';
     }
 
+    function receiveMidi(port: { id: string; name: string | null }, data: Uint8Array, at: number) {
+        const selected = port.id === input.value;
+        midiMonitor.receive(port.name || 'MIDI input', data, selected);
+        if (!selected || data.length < 2 || host.nativeOutputCheck?.()) return;
+        const [command, pitch, velocity] = data;
+        const channel = command & 15;
+        const group = port.id + ':' + channel;
+        const key = group + ':' + pitch;
+        const type = command & 240;
+        if (type === 144 || type === 128) {
+            if (data.length < 3) return;
+            const on = type === 144 && velocity > 0;
+            // Keep the physical key as the identity, including when the octave changes before release.
+            const inputPitch = down.get(key) ?? pitch + Number(octave.value) * 12;
+            if (on) down.set(key, inputPitch); else down.delete(key);
+            if (!audition && learning) {
+                if (on) learnPad = { channel, pitch };
+                return;
+            }
+            if (!audition && bindings.some(binding => binding.port === port.id && binding.channel === channel &&
+                binding.pad === pitch && binding.silent)) return;
+            if (on && (inputPitch < 0 || inputPitch > 127)) return;
+            if (!audition && !active && !pending) {
+                if (editing) editNote(key, inputPitch, velocity, on, at);
+                const inputMode = modeValue();
+                if (inputMode !== 'audition' && host.stepInput(key, inputPitch, velocity, on, inputMode)) return;
+            }
+            if (on) noteOn(key, group, inputPitch, velocity, at);
+            else noteOff(key, at);
+        } else if (type === 176 && pitch === 64 && data.length >= 3) {
+            pedal(group, velocity >= 64, at);
+        } else {
+            const signal = midiSignal(data);
+            if (signal) captureControl(port.id, signal, at);
+        }
+    }
+
+    async function selectNative() {
+        if (!native || nativePorts === undefined) return;
+        try { await native.select(input.value); }
+        catch (error) { midiStatus.textContent = String(error); }
+        updateMonitorConnection();
+        paintConnection();
+    }
+
     async function connectMidi() {
-        if (connecting || access || !navigator.requestMIDIAccess) return;
+        if (connecting || midiOpen() || !midiSupported()) return;
         connecting = true;
         paintConnection();
-        midiMonitor.reset('Waiting for MIDI permission.');
+        midiMonitor.reset(native ? 'Looking for MIDI inputs.' : 'Waiting for MIDI permission.');
         try {
+            if (native) {
+                nativePorts = await native.start();
+                refreshInputs();
+                await selectNative();
+                return;
+            }
             access = await navigator.requestMIDIAccess({ sysex: false });
             access.onstatechange = ({ port }) => {
                 if (port?.type === 'input' && port.id === input.value && port.state === 'disconnected') {
@@ -692,7 +729,8 @@ export function mountMidiRecorder(host: Host) {
             };
             refreshInputs();
         } catch {
-            midiStatus.textContent = 'MIDI access is unavailable. Check this site’s MIDI permission in your browser.';
+            midiStatus.textContent = native ? 'Could not list MIDI inputs. Reconnect the device and try again.' :
+                'MIDI access is unavailable. Check this site’s MIDI permission in your browser.';
             midiMonitor.reset(midiStatus.textContent);
         } finally {
             connecting = false;
@@ -701,13 +739,15 @@ export function mountMidiRecorder(host: Host) {
     }
 
     function clickConnect() {
-        if (connecting || !navigator.requestMIDIAccess) return;
-        if (!access) {
+        if (connecting || !midiSupported()) return;
+        host.activateAudition?.();
+        if (!midiOpen()) {
             void connectMidi();
         } else if (preferredInput === '') {
             preferredInput = null;
             refreshInputs();
             if (!input.value) host.showMidiSettings();
+            else void selectNative();
         } else {
             host.showMidiSettings();
         }
@@ -715,9 +755,11 @@ export function mountMidiRecorder(host: Host) {
     connect.onclick = clickConnect;
     quickConnect.onclick = clickConnect;
     input.onchange = () => {
+        host.activateAudition?.();
         if (active || pending) finish();
         clearInput();
         rememberInput(input.value);
+        void selectNative();
         showBindings();
         updateMonitorConnection();
         paintConnection();
@@ -725,6 +767,10 @@ export function mountMidiRecorder(host: Host) {
 
     async function restoreMidi() {
         paintConnection();
+        if (native) {
+            if (preferredInput) void connectMidi();
+            return;
+        }
         if (!navigator.requestMIDIAccess || !navigator.permissions?.query) return;
         const descriptor = { name: 'midi' as PermissionName, sysex: false };
         let permission: PermissionStatus;

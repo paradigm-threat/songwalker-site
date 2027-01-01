@@ -252,9 +252,12 @@ function auditionBank() {
             format: 'songwalker-preset', version: 1, name, category: 'composite',
             tags: ['audition', 'additive'],
             metadata: { license: 'MIT', source: 'Original Songwalker audition bank' },
-            node: { type: 'composite', mode: 'layer', mixLevels: [1, sampleMix], children: [
-                { type: 'oscillator', config: { waveform: 'additive', ...oscillator } },
-                { type: 'sampler', config: { defaultEnvelope: sampleEnvelope, zones: [{
+            rack: { version: 1, quickControls: [
+                { nodeId: 'mix', parameter: 'mix-sampled' }, { nodeId: 'oscillator', parameter: 'attack' },
+            ] },
+            node: { type: 'composite', nodeId: 'mix', mode: 'layer', mixLevels: [1, sampleMix], children: [
+                { type: 'oscillator', nodeId: 'oscillator', config: { waveform: 'additive', ...oscillator } },
+                { type: 'sampler', nodeId: 'sampled', config: { defaultEnvelope: sampleEnvelope, zones: [{
                     keyRange: { low: 36, high: 84 },
                     pitch: { rootNote: 57, fineTuneCents: 0 },
                     sampleRate: rate, ...(loop ? { loop } : {}),
@@ -281,7 +284,9 @@ function auditionBank() {
         add(path, 'application/json', json({
             format: 'songwalker-preset', version: 1, name, category: 'synth', tags,
             metadata: { license: 'MIT', source: 'Original Songwalker audition bank' },
-            node: { type: 'oscillator', config },
+            node: { type: 'oscillator', nodeId: 'oscillator', config },
+            rack: { version: 1, quickControls: ['mixer', 'attack', 'release', ...(config.cutoff === undefined ? [] : ['cutoff'])]
+                .map(parameter => ({ nodeId: 'oscillator', parameter })) },
             ...(auditionEffects && { auditionEffects }),
         }));
         entries.push({ type: 'preset', name, path, category: 'synth', tags });

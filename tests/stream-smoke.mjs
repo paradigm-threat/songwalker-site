@@ -338,6 +338,134 @@ browserSuite: try {
         console.log(`Chrome played ${title} offline with no separate sample requests.`);
         break browserSuite;
     }
+    if (process.env.SONGWALKER_RACK_MIDI_ONLY === '1') {
+        await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+            const port = {id:'rack-midi', name:'Rack MIDI test', state:'connected', type:'input'};
+            Object.defineProperty(navigator, 'requestMIDIAccess', { value: async () => ({inputs: new Map([[port.id, port]])}) });
+            window.rackInput = data => port.onmidimessage({ data: Uint8Array.from(data), timeStamp: performance.now() });
+            window.rackBlocks = [];
+            const original = AudioBufferSourceNode.prototype.start;
+            AudioBufferSourceNode.prototype.start = function (...args) {
+                if (this.buffer?.numberOfChannels === 1 && this.buffer.length === 256) {
+                    const samples = this.buffer.getChannelData(0);
+                    window.rackBlocks.push(Math.max(...samples.map(Math.abs)));
+                }
+                return original.apply(this, args);
+            };
+        ` });
+        await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?example=synth-audition' });
+        await until(() => evalJs("window.musicPlayAttached && document.querySelector('#status').hasAttribute('data-example-ready')"),
+            'Synth Audition archive did not open');
+        await chooseCommand('Connect MIDI device');
+        await until(() => evalJs("document.querySelector('#song-midi-input').value === 'rack-midi'"), 'MIDI fixture did not connect');
+        await click('tab-instruments');
+        await evalJs("[...document.querySelectorAll('.instrument-rack-name')].find(el => el.textContent === 'pluckedHybrid').click()");
+        const learn = '.preset-graph-editor [aria-label="Learn MIDI for Gain"]';
+        await until(() => evalJs(`Boolean(document.querySelector(${JSON.stringify(learn)}))`), 'The nested oscillator had no MIDI Learn action');
+        await evalJs(`document.querySelector(${JSON.stringify(learn)}).click(); window.rackInput([0xB0, 21, 80]);`);
+        assert.match(await evalJs('document.querySelector(".preset-graph-editor [role=status]").textContent'), /MIDI assignment ready/);
+        await evalJs("[...document.querySelectorAll('.preset-graph-editor button')].find(el => el.textContent === 'Apply preset changes').click()");
+        await until(() => evalJs('document.querySelector(".preset-graph-editor")?.textContent.includes("CC 21")'), 'The learned control did not reopen from the archive');
+        await until(() => evalJs("document.querySelector('#song-draft-status').textContent === 'Unsaved archive changes'"), 'The learned control was not persisted');
+        await evalJs('window.rackInput([0x90, 57, 95]);');
+        await until(() => evalJs('window.rackBlocks.length > 30 && Math.max(...window.rackBlocks.slice(-20)) > 0.002'), 'The fixture produced no held sound');
+        await evalJs('window.rackInput([0xB0, 21, 0]);');
+        await until(() => evalJs('window.rackBlocks.length > 90'), 'The held note stopped before the learned CC was applied');
+        const low = await evalJs('Math.max(...window.rackBlocks.slice(-8))');
+        await evalJs('window.rackInput([0xB0, 21, 127]);');
+        await until(() => evalJs('Math.max(...window.rackBlocks.slice(-8)) > ' + (low * 2 + 0.002)), 'The mapped CC did not change the nested oscillator on the held note');
+        await evalJs('window.rackInput([0x80, 57, 0]);');
+        assert.deepEqual(pageErrors, []);
+        console.log('Chrome learned CC 21 for the nested oscillator, saved it with the preset, and changed the held voice.');
+        break browserSuite;
+    }
+    if (process.env.SONGWALKER_PRESET_GRAPH_ONLY === '1') {
+        await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?example=synth-audition' });
+        await until(() => evalJs("window.musicPlayAttached && document.querySelector('#status').hasAttribute('data-example-ready')"),
+            'Synth Audition archive did not open');
+        await click('tab-instruments');
+        await evalJs("[...document.querySelectorAll('.instrument-rack-name')].find(row => row.textContent === 'pluckedHybrid').click()");
+        const graph = '.preset-graph-editor';
+        const button = label => evalJs(`[...document.querySelectorAll('${graph} button')].find(el => el.textContent === ${JSON.stringify(label)}).click()`);
+        const draft = () => evalJs('document.querySelector("#song-draft-status").textContent');
+        await until(() => evalJs(`document.querySelectorAll('${graph} .preset-device').length >= 3`),
+            'The sample and oscillator layers were not shown');
+        const before = await draft();
+        const controls = () => evalJs(`[...document.querySelectorAll('.preset-graph-editor [data-rack-field="oscillator:attack"]')].map(input => input.value)`);
+        assert.deepEqual(await controls(), ['0.025', '0.025']);
+        await evalJs(`(() => {
+            const input = document.querySelector('.preset-graph-editor [data-rack-field="oscillator:attack"]');
+            input.value = '0.05';
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`);
+        assert.deepEqual(await controls(), ['0.05', '0.05']);
+        await button('Undo preset edit');
+        assert.deepEqual(await controls(), ['0.025', '0.025']);
+        await evalJs(`(() => {
+            const group = document.querySelector('${graph} .preset-device-settings');
+            group.querySelector('select').value = 'chain';
+            [...group.querySelectorAll('button')].find(button => button.textContent === 'Group device').click();
+        })()`);
+        await button('Add device');
+        assert.equal(await evalJs(`[...document.querySelectorAll('${graph} summary')].some(summary => summary.textContent === 'Delay')`), true);
+        await evalJs(`(() => {
+            const group = document.querySelector('${graph} .preset-device-settings');
+            group.querySelectorAll('select')[1].value = 'reverb';
+        })()`);
+        await button('Add device');
+        await evalJs("[...document.querySelectorAll('.preset-graph-editor summary')].find(el => el.textContent === 'Reverb').focus()");
+        for (const type of ['rawKeyDown', 'keyUp']) {
+            await send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+        }
+        await evalJs(`document.querySelector('.preset-graph-editor [aria-label="Move up Reverb"]').focus()`);
+        assert.equal(await evalJs('document.activeElement.getAttribute("aria-label")'), 'Move up Reverb');
+        await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+        assert.equal(await evalJs('document.activeElement.textContent'), 'Reverb');
+        assert.deepEqual(await evalJs(`[...document.querySelectorAll('${graph} summary')].map(el => el.textContent).filter(name => ['Delay', 'Reverb'].includes(name))`),
+            ['Reverb', 'Delay']);
+        const chunks = await evalJs('window.audioChunks.length');
+        await button('Preview preset draft');
+        await until(() => evalJs('window.audioChunks.length > ' + chunks), 'The edited preset did not render audio');
+        assert.equal(await draft(), before, 'Previewing an edited preset wrote the song');
+        await button('Apply preset changes');
+        await until(async () => await draft() === 'Unsaved archive changes', 'The edited preset was not saved in the project archive').catch(async error => {
+            throw Error(error.message + ' ' + await evalJs(`document.querySelector('${graph} [role=status]')?.textContent`));
+        });
+        await until(() => evalJs(`[...document.querySelectorAll('${graph} summary')].some(el => el.textContent === 'Reverb')`),
+            'The saved graph did not reopen with its effect chain');
+        assert.equal(await evalJs(`document.querySelector('#save-btn').textContent`), 'Download .swa');
+        await evalJs(`window.showSaveFilePicker = async () => ({
+            async createWritable() { return {
+                async write(data) { window.rackArchive = new Uint8Array(data); },
+                async close() {}
+            } }
+        });
+        document.querySelector('#save-btn').click();`);
+        await until(() => evalJs('window.rackArchive?.length > 1000'), 'The edited rack did not export as an archive');
+        await evalJs(`document.querySelector('#new-btn').click();
+            window.showOpenFilePicker = async () => [{ async getFile() {
+                return new File([window.rackArchive], 'edited-rack.swa');
+            } }];
+            document.querySelector('#open-btn').click();`);
+        await until(() => evalJs("document.querySelector('#save-btn').textContent === 'Download .swa'"), 'The edited archive did not reopen');
+        await click('tab-instruments');
+        await evalJs("[...document.querySelectorAll('.instrument-rack-name')].find(row => row.textContent === 'pluckedHybrid').click()");
+        await until(() => evalJs(`[...document.querySelectorAll('.preset-graph-editor summary')].some(el => el.textContent === 'Reverb')`),
+            'The exported archive did not preserve the edited graph');
+        const reopened = await evalJs('window.audioChunks.length');
+        await button('Preview preset draft');
+        await until(() => evalJs('window.audioChunks.length > ' + reopened), 'The reopened preset did not play its embedded samples');
+        await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+        assert.equal(await evalJs(`(() => {
+            const list = document.querySelector('#song-instrument-rack').getBoundingClientRect();
+            const inspector = document.querySelector('#song-selected-instrument').getBoundingClientRect();
+            return inspector.top >= list.bottom && inspector.width <= document.documentElement.clientWidth;
+        })()`), true, 'The graph inspector did not stack below the rack on a phone');
+        assert.deepEqual(pageErrors, []);
+        console.log('Chrome edited the sample/synth graph, reordered delay and reverb, previewed without writing, saved with its samples, and stacked the editor on a phone.');
+        break browserSuite;
+    }
     if (process.env.SONGWALKER_RACK_ONLY === '1') {
         const fixture = 'const bass = Oscillator({type:"sine", gain:0.4});\n' +
             'const alias = bass;\n// Keep this with the pad.\nconst pad = Oscillator({gain:0.3, attack:0.01});\n' +

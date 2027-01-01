@@ -1,0 +1,48 @@
+.songwalker-embedded-rack {
+    margin-block: .5rem;
+    min-inline-size: 0;
+}
+.songwalker-embedded-rack :is(button, select, summary) {
+    min-block-size: 28px;
+}
+.songwalker-embedded-rack .preset-device {
+    margin-block: .35rem;
+    padding-inline: .5rem;
+    border: 1px solid currentColor;
+    border-radius: .3rem;
+}
+.songwalker-embedded-rack .preset-device-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: .4rem;
+}
+.songwalker-embedded-rack .preset-device-fields :is(label, input) {
+    display: block;
+    max-inline-size: 100%;
+}
+.songwalker-embedded-rack .sound-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .3rem;
+}
+
+.ct-songwalker-panel {
+    width: min(64rem, calc(100% - 1.5rem));
+    max-height: calc(100% - 1.5rem);
+    box-sizing: border-box;
+    padding: 1rem;
+    border-radius: .7rem;
+    border: 1px solid var(--ct-line-default, #829685);
+    background: var(--ct-surface-popup, #18231d);
+    color: var(--ct-surface-popup-fg, #edf5ef);
+    overflow: auto;
+}
+.ct-songwalker-panel::backdrop { background: rgb(0 0 0 / .66); }
+.ct-songwalker-panel > a { display: inline-block; margin-inline-start: .6rem; color: inherit; text-decoration: underline; }
+.ct-songwalker-panel :focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.songwalker-embedded-midi { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-block: .5rem; }
+.songwalker-embedded-midi :is(button, select) { min-block-size: 28px; }
+
+.songwalker-source-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+html.tv-controls .songwalker-source-surface { display: none; }

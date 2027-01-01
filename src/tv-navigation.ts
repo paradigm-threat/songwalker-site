@@ -4,7 +4,7 @@ export function isRemoteEditor() {
         new URLSearchParams(location.search).has('tv');
 }
 
-export function enableRemoteNavigation() {
+export function enableRemoteNavigation(onBack?: () => void) {
     if (!isRemoteEditor()) return;
     document.documentElement.classList.add('tv-controls');
     const arrows: Record<string, [number, number]> = {
@@ -18,9 +18,15 @@ export function enableRemoteNavigation() {
         if (event.defaultPrevented) return;
         const active = document.activeElement;
         if (!(active instanceof HTMLElement) || active.closest('.monaco-editor')) return;
-        if (event.key === 'Back' || event.key === 'BrowserBack' || event.keyCode === 461) {
+        if (event.key === 'Back' || event.key === 'BrowserBack' || event.keyCode === 461 || (onBack && event.key === 'Escape')) {
             const details = active.closest('details[open]');
-            if (!(details instanceof HTMLDetailsElement)) return;
+            if (!(details instanceof HTMLDetailsElement)) {
+                if (onBack) {
+                    event.preventDefault();
+                    onBack();
+                }
+                return;
+            }
             event.preventDefault();
             details.open = false;
             details.querySelector('summary')?.focus();

@@ -1,4 +1,4 @@
-import { openSongArchive, SongArchiveBuilder, type OpenSongArchive, type SampleLibrary, type SongPresetPreparation } from 'songwalker-js';
+import { openSongArchive, SongArchiveBuilder, type OpenSongArchive, type PresetDescriptor, type SampleLibrary, type SongPresetPreparation } from 'songwalker-js';
 
 const projectAlias = 'ProjectSamples';
 const stageBase = 'https://songwalker-archive.invalid/';
@@ -7,7 +7,7 @@ const decoder = new TextDecoder('utf-8', { fatal: true });
 
 export type ImportedSample = { label: string; bytes: Uint8Array; rate: number };
 export type SampleMapping = { low: number; high: number; root: number; cents: number; fixedPitch: boolean };
-type Asset = { path: string; reference: string; bytes: Uint8Array };
+type Asset = { path: string; reference: string; bytes: Uint8Array; externalUrl?: string };
 type ProjectIndex = {
     format: string; version: number; name: string;
     entries: { type: string; name: string; path: string; category: string; tags: string[] }[];
@@ -241,7 +241,7 @@ export function writeArchive(source: string, archive: OpenSongArchive | undefine
                 builder.append(file.path, archive!.embeddedFile(file.path), file.reference);
             }
         }
-        for (const asset of edited) builder.append(asset.path, asset.bytes, asset.reference);
+        for (const asset of edited) builder.append(asset.path, asset.bytes, asset.reference, asset.externalUrl);
         return builder.finish();
     } finally {
         builder.free();
@@ -313,7 +313,8 @@ export async function copySampleInstrument(source: string, archive: OpenSongArch
 }
 
 async function addProjectPreset(source: string, archive: OpenSongArchive | undefined, libraries: SampleLibrary[], label: string,
-    build: (dir: string, id: string, name: string) => Promise<{preset: unknown; waves: LocalWave[]}>): Promise<SampleArchiveChange> {
+    build: (dir: string, id: string, name: string) => Promise<{preset: unknown; waves: LocalWave[]; category?: string; tags?: string[]}>,
+    retarget?: (reference: string) => string): Promise<SampleArchiveChange> {
     const library = libraries.find(item => item.alias === projectAlias);
     const old = archive && library ? archiveLibrary(archive, library) : undefined;
     if (library && !old) throw Error('The ProjectSamples alias is already in use.');
@@ -325,16 +326,48 @@ async function addProjectPreset(source: string, archive: OpenSongArchive | undef
     for (let number = 2; names.has(name); number++) name = `${label} (${number})`;
     const result = await build(dir, key, name);
     const preset = asset(`${dir}/${key}.json`, JSON.stringify(result.preset));
-    index.entries.push({ type: 'preset', name, path: `${key}.json`, category: 'sampler', tags: [] });
+    index.entries.push({ type: 'preset', name, path: `${key}.json`, category: result.category ?? 'sampler', tags: result.tags ?? [] });
     for (const wave of result.waves) index.integrity[wave.filename] = wave.digest;
     index.integrity[`${key}.json`] = await hash(preset.bytes);
     const indexAsset = old ? { ...old.asset, bytes: text.encode(JSON.stringify(index)) } :
         asset(`${dir}/index.json`, JSON.stringify(index));
     const pin = await hash(indexAsset.bytes);
     const declaration = 'library("' + projectAlias + '", "' + indexAsset.reference + '", "' + pin + '");';
-    const updatedSource = library ? updatePin(source, library, pin) : declaration + '\n' + source;
+    const reference = projectAlias + '/' + name;
+    const updated = retarget?.(reference) ?? source;
+    const updatedSource = library ? updatePin(updated, library, pin) : declaration + '\n' + updated;
     const bytes = writeArchive(updatedSource, archive, [indexAsset, preset, ...result.waves.map(wave => wave.file)]);
     return { source: updatedSource, bytes, reference: `${projectAlias}/${name}` };
+}
+
+export async function saveRackPreset(source: string, archive: OpenSongArchive | undefined, libraries: SampleLibrary[],
+    reference: string, descriptor: PresetDescriptor,
+    files: ReadonlyMap<string, { bytes: Uint8Array; externalUrl?: string }>,
+    retarget: (reference: string) => string): Promise<SampleArchiveChange> {
+    const waves = async (dir: string) => Promise.all([...files].map(async ([filename, { bytes, externalUrl }]) =>
+        ({ filename, digest: await hash(bytes), file: { ...asset(dir + '/' + filename, bytes), externalUrl } })));
+    const library = libraries.find(item => item.alias === projectAlias);
+    if (archive && library && reference.startsWith(projectAlias + '/')) {
+        const { asset: indexAsset, index } = archiveLibrary(archive, library);
+        const item = index.entries.find(candidate => projectAlias + '/' + candidate.name === reference);
+        if (!item) throw Error('The project preset is missing from the archive index.');
+        const current = assetAt(archive, item.path, indexAsset.url);
+        const dir = current.path.split('/').slice(0, -1).join('/');
+        const assets = await waves(dir);
+        const preset = { ...current, bytes: text.encode(JSON.stringify({ ...descriptor, name: item.name })) };
+        for (const wave of assets) {
+            const relative = new URL(wave.file.reference, stageBase).href.slice(new URL('.', indexAsset.url).href.length);
+            index.integrity[relative] = wave.digest;
+        }
+        index.integrity[item.path] = await hash(preset.bytes);
+        const updatedIndex = { ...indexAsset, bytes: text.encode(JSON.stringify(index)) };
+        const updatedSource = updatePin(source, library, await hash(updatedIndex.bytes));
+        return { reference, source: updatedSource, bytes: writeArchive(updatedSource, archive,
+            [preset, updatedIndex, ...assets.map(wave => wave.file)]) };
+    }
+    return addProjectPreset(source, archive, libraries, descriptor.name, async (dir, _id, name) => ({
+        preset: { ...descriptor, name }, category: descriptor.category, tags: descriptor.tags, waves: await waves(dir),
+    }), retarget);
 }
 
 export async function appendKitSample(source: string, archive: OpenSongArchive, kit: Kit, sample: ImportedSample,

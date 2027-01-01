@@ -1,5 +1,6 @@
 import { instrumentHook, validateEditor, type EditorField, type EditorSchema, type EditorTemplate, type EditorValues } from './instrument-hook';
 import { midiPitch, type Instrument } from './song-edit';
+import { mountPresetRackEditor, type PresetRackTarget } from './preset-rack-editor';
 import type { KitAlias } from 'songwalker-js';
 
 export type InstrumentDraft = {
@@ -19,6 +20,7 @@ export type InstrumentEditorTarget = {
     mappings?: { label: string; values: EditorValues; oneKey: boolean }[];
     aliases?: Record<string, KitAlias>;
     detail?: string;
+    rack?: PresetRackTarget;
     inspectChip?: (file: string, signal: AbortSignal) => Promise<{ voices: string[]; samples: string[] }>;
     apply?: (draft: InstrumentDraft, signal: AbortSignal) => Promise<void> | void;
     duplicate?: () => void;
@@ -31,7 +33,7 @@ type Input = HTMLInputElement | HTMLSelectElement;
 type AliasRow = { name: Input; note: Input; original?: string; voice?: string };
 const spans = (tag: string, text: string) => Object.assign(document.createElement(tag), { textContent: text });
 
-function fieldControl(field: EditorField, value: unknown, locked: boolean) {
+export function fieldControl(field: EditorField, value: unknown, locked: boolean) {
     const choices = field.choices ?? [];
     const label = document.createElement('label');
     label.append(spans('span', field.label));
@@ -126,6 +128,7 @@ export function mountInstrumentEditor(root: HTMLElement, host: {
         if (target.effects) actions.append(action('Track effects', target.effects));
         const duplicate = target.duplicate && action('Duplicate for this track', target.duplicate);
         if (duplicate) actions.append(duplicate);
+        if (target.rack) mountPresetRackEditor(controls, target.rack, signal, fieldControl);
         if (!schema) return;
 
         const template = schema.template;

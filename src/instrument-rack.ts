@@ -54,10 +54,8 @@ export function mountInstrumentRack(list: HTMLOListElement, inspector: HTMLEleme
     function setExpanded(name: string) {
         expanded = name;
         inspector.hidden = !name;
-        controls.get(name)?.body.append(inspector);
         for (const [id, row] of controls) {
             row.expand.setAttribute('aria-expanded', String(id === expanded));
-            row.body.hidden = id !== expanded;
         }
     }
 
@@ -154,13 +152,9 @@ export function mountInstrumentRack(list: HTMLOListElement, inspector: HTMLEleme
         const down = button('↓', () => moveOne(name, 1, down));
         up.setAttribute('aria-label', 'Move ' + name + ' up');
         down.setAttribute('aria-label', 'Move ' + name + ' down');
-        const body = document.createElement('div');
-        body.hidden = true;
-        body.className = 'instrument-rack-settings';
-        body.id = 'song-rack-controls-' + name;
-        expand.setAttribute('aria-controls', body.id);
+        expand.setAttribute('aria-controls', inspector.id);
         header.append(handle, expand, audition, kind, mute, solo, label, up, down);
-        item.append(header, body);
+        item.append(header);
 
         handle.ondragstart = event => {
             if (!event.dataTransfer) return;
@@ -193,7 +187,7 @@ export function mountInstrumentRack(list: HTMLOListElement, inspector: HTMLEleme
             move(dragging, name, side(event), row.expand);
             dragging = '';
         };
-        return { item, body, expand, kind, audition, mute, solo, gain, label, up, down };
+        return { item, expand, kind, audition, mute, solo, gain, label, up, down };
     }
 
     return {
@@ -208,7 +202,6 @@ export function mountInstrumentRack(list: HTMLOListElement, inspector: HTMLEleme
             for (const [name, row] of controls) {
                 if (names.has(name)) continue;
                 if (expanded === name) {
-                    list.after(inspector);
                     inspector.hidden = true;
                     expanded = '';
                 }

@@ -1,3 +1,7 @@
+import {
+    desktopHost, mountDesktopMenu, openDesktopSong, saveDesktopSong,
+    startNativeOutputCheck, stopNativeOutputCheck,
+} from './desktop-host';
 import { mountInstrumentRack, type RackRow } from './instrument-rack';
 import { mountRackPresets, type RackPreset } from './rack-presets';
 import { mountPianoDock, type PianoZone } from './piano-dock';
@@ -12,7 +16,7 @@ import type { PeakFrame } from './monitor-plots';
 import { mountWorkspaceWindow } from './workspace-window';
 import { factoryArchiveAssets, factoryLibrary, mountSoundBank } from './sound-bank';
 import { mountArchiveSampleControls } from './archive-sample-controls';
-import { changeSampleMappings, copySampleInstrument, sampleZones, writeArchive, sourcePins, type SampleArchiveChange, type SampleMapping } from './archive-samples';
+import { changeSampleMappings, copySampleInstrument, saveRackPreset, sampleZones, writeArchive, sourcePins, type SampleArchiveChange, type SampleMapping } from './archive-samples';
 import { initWasm, core_version, SongDocument, prepareChipRenders, inspectChipFile, SongPlayer, PresetLoader, PresetBrowser, SongPresetPreparation, openSongArchive, SONG_ARCHIVE_LIMIT, type OpenSongArchive, type PreparePresetOptions, type PresetLoadFallback, type PresetDescriptor, type PresetNode, type SampleLibrary } from 'songwalker-js';
 import { LANGUAGE_ID } from 'songwalker-js/monaco';
 import { createSongSourceEditor } from './source-editor';
@@ -23,6 +27,7 @@ import { playbackOptions, type PlaybackTarget, type TrackCall } from './track-pl
 import { enableRemoteNavigation } from './tv-navigation';
 import { mountLocalLibrary } from './local-library';
 import { mountTabs, mountWorkspaceTabs } from './workspace-tabs';
+import { rackMidiRouter } from './rack-midi';
 import { mountMidiRecorder } from './midi-recorder';
 import { mountInstrumentEditor, type InstrumentEditorTarget, type InstrumentDraft } from './instrument-editor';
 import type { EditorValues } from './instrument-hook';
@@ -51,6 +56,10 @@ const EXAMPLE_SONG = __SW_DEFAULT_EXAMPLE__;
 // ── LocalStorage persistence ─────────────────────────────
 
 const STORAGE_KEY = import.meta.env.VITE_SONG_STORAGE_KEY;
+if (desktopHost) {
+    document.documentElement.classList.add('songwalker-desktop');
+    document.querySelector('.site-header')?.setAttribute('data-tauri-drag-region', '');
+}
 
 function loadSource(): string | null {
     try { return localStorage.getItem(STORAGE_KEY); } catch { return null; }
@@ -67,6 +76,7 @@ function hasFileSystemAccess(): boolean {
 }
 
 async function openFile(): Promise<File | null> {
+    if (desktopHost) return openDesktopSong();
     if (hasFileSystemAccess()) {
         try {
             const [handle] = await (window as any).showOpenFilePicker({
@@ -92,6 +102,7 @@ async function openFile(): Promise<File | null> {
 }
 
 async function saveFile(source: string | ArrayBuffer, name: string): Promise<boolean> {
+    if (desktopHost) return saveDesktopSong(source, name);
     const extension = name.slice(name.lastIndexOf('.'));
     const mime = extension === '.mid' ? 'audio/midi' : typeof source === 'string' ? 'text/plain' : 'application/octet-stream';
     if (hasFileSystemAccess()) {
@@ -368,6 +379,7 @@ async function main() {
     const draftStatus = document.getElementById('song-draft-status')!;
     const editVersion = () => editor.getModel()!.getAlternativeVersionId();
     let savedArchiveVersion: number | undefined;
+    let keepPlaybackDuringArchiveEdit = false;
     function updateDraftStatus(message: string) {
         if (draftStatus.textContent !== message) draftStatus.textContent = message;
     }
@@ -378,7 +390,7 @@ async function main() {
         if (archiveRevisions.size) {
             const pins = sourcePins(source);
             if (pins !== activePins && archiveRevisions.has(pins)) {
-                stop();
+                if (!keepPlaybackDuringArchiveEdit) stop();
                 cancelExamplePreparation();
                 builtInArchive = undefined;
                 openedArchive?.free();
@@ -986,7 +998,7 @@ async function main() {
 
     let pendingAudition: AbortController | undefined;
     async function auditionPreset(reference: string, libraries?: PreparePresetOptions['libraries'],
-        signal?: AbortSignal, archive?: OpenSongArchive, pitch?: string, tuning = 440) {
+        signal?: AbortSignal, archive?: OpenSongArchive, pitch?: string, tuning = 440, strict = false) {
         pendingAudition?.abort();
         const request = new AbortController();
         pendingAudition = request;
@@ -1003,11 +1015,12 @@ async function main() {
             }
             const result = await preparation.prepare([reference], {
                 libraries, baseUrl: document.baseURI,
-                fallback: fallbackSelect.value as PresetLoadFallback,
+                fallback: strict ? 'require-sample' : fallbackSelect.value as PresetLoadFallback,
                 ...archive?.assetOptions(request.signal),
                 signal: request.signal,
             });
             if (request.signal.aborted) return '';
+            if (strict && result.substitutions.length) throw Error(result.substitutions[0].reason);
             await auditionPlayer.playSource(
                 `const sound = loadPreset(${JSON.stringify(reference)});
                 song.tuningPitch = ${tuning};
@@ -1594,6 +1607,8 @@ async function main() {
         const span = selectedSound()?.span;
         if (span) workspace.revealSource(span);
     };
+    const rackMidi = rackMidiRouter();
+
     function refreshSelectedEditor() {
         if (!auditionVisible() || previewRevision !== editor.getModel()!.getVersionId()) return;
         const sound = selectedSound();
@@ -1674,7 +1689,67 @@ async function main() {
             return result;
         }
         if (reference && !config.chip && !config.voice) {
-            result.detail = 'This sound uses a pinned preset. Use Sample tools for an editable copy of a sampler or view its source.';
+            const previewLibraries = sound.library ? [sound.library] : sound.factory && factory ? [factory] : libraries;
+            const assetArchive = sound.factory || sound.catalog ? undefined : archive;
+            const options = (request: AbortSignal) => ({ libraries: previewLibraries, baseUrl: document.baseURI,
+                ...assetArchive?.assetOptions(request), signal: request });
+            const descriptor = await preparation.describePreset(reference, options(signal));
+            const site = context?.site;
+            result.detail = 'Edit the preset devices. Changes apply to this preset wherever the song uses it.';
+            result.rack = { descriptor };
+            if (context && site?.kind === 'preset') {
+                rackMidi.select(descriptor, () => !signal.aborted && selectedSound().id === sound.id,
+                    (node, parameter, value) => auditionPlayer.setRackMidiParameter(reference, node, parameter, value));
+                result.rack.learnMidi = (request, accept) => {
+                    if (signal.aborted || !document.querySelector<HTMLSelectElement>('#song-midi-input')?.value) return false;
+                    rackMidi.arm(request, accept);
+                    return true;
+                };
+                const stage = async (draft: PresetDescriptor, request: AbortSignal) => {
+                    valid(request);
+                    const copy = await preparation.rackPresetFiles(reference, draft, options(request));
+                    const candidate = await saveRackPreset(source, archive, libraries, reference, copy.preset, copy.files,
+                        next => applyEdits(source, context.source.changePresetReference(site, next)));
+                    valid(request);
+                    return candidate;
+                };
+                result.rack.save = async (draft, request) => {
+                    const candidate = await stage(draft, request);
+                    const staged = openSongArchive(candidate.bytes);
+                    try {
+                        const doc = new SongDocument(staged.playbackSource());
+                        try {
+                            const song = doc.inspection() as Inspection;
+                            const checked = await readPresets({ ...song, required_presets: [candidate.reference] }, request, staged, true);
+                            if (checked.substitutions.length) throw Error(checked.substitutions[0].reason);
+                        } finally {
+                            doc.free();
+                        }
+                    } finally {
+                        staged.free();
+                    }
+                    valid(request);
+                    applySampleChange(candidate, false, 'songwalker-preset');
+                };
+                result.rack.preview = async (draft, request) => {
+                    await auditionPlayer.unlock();
+                    const candidate = await stage(draft, request);
+                    const staged = openSongArchive(candidate.bytes);
+                    try {
+                        const doc = new SongDocument(staged.playbackSource());
+                        try {
+                            const song = doc.inspection() as Inspection;
+                            const message = await auditionPreset(candidate.reference, song.libraries, request, staged,
+                                undefined, workspace.samplePreviewTuning(), true);
+                            if (message.startsWith('Preview is using')) throw Error(message);
+                        } finally {
+                            doc.free();
+                        }
+                    } finally {
+                        staged.free();
+                    }
+                };
+            }
             return result;
         }
         const kind = config.chip ? 'chip' : config.voice ? 'voice' : 'oscillator';
@@ -1836,10 +1911,15 @@ async function main() {
             return player.playNote(pitchName(pitch), velocity, JSON.stringify(instrument), previewPresets || undefined);
         }).catch(error => showStatusWarning(String(error)));
     }
+    let nativeOutputCheck = false;
     const recorder = mountMidiRecorder({
         editTarget: workspace.midiEditTarget,
         editChord: workspace.editMidiChord,
         auditionName: () => (midiSound ?? selectedSound())?.name,
+        nativeOutputCheck: () => nativeOutputCheck,
+        activateAudition: desktopHost ? () => {
+            void player.unlock().catch(error => showStatusWarning(String(error)));
+        } : undefined,
         showMidiSettings() {
             showTab('settings');
             const control = document.querySelector<HTMLSelectElement>('#song-midi-input')!;
@@ -1874,6 +1954,7 @@ async function main() {
             routeAudition(auditionMidiNotes, pitch, velocity, on);
             piano.indicate(pitch, on);
         },
+        presetControl: signal => auditionVisible() && rackMidi.consume(signal),
         auditionControl: (parameter, value) => auditionPlayer.setMidiParameter([], parameter, value),
         clearAudition: () => clearInstrumentPreview(),
         keyPitch: workspace.trackerKeyPitch,
@@ -2097,16 +2178,21 @@ async function main() {
         sampleControls?.reset();
     }
 
-    function applySampleChange(change: SampleArchiveChange) {
+    function applySampleChange(change: SampleArchiveChange, stopPlayback = true, label = 'songwalker-samples') {
         if (workspace.recordingLocked()) throw Error('Stop recording to edit the song.');
-        stop();
+        if (stopPlayback) stop();
         const model = editor.getModel()!;
         const previous = sourcePins(model.getValue());
         if (!archiveRevisions.has(previous)) archiveRevisions.set(previous, openedArchive?.save(model.getValue()));
         const next = sourcePins(change.source);
         archiveRevisions.set(next, change.bytes);
         editor.pushUndoStop();
-        editor.executeEdits('songwalker-samples', [{ range: model.getFullModelRange(), text: change.source }]);
+        keepPlaybackDuringArchiveEdit = !stopPlayback;
+        try {
+            editor.executeEdits(label, [{ range: model.getFullModelRange(), text: change.source }]);
+        } finally {
+            keepPlaybackDuringArchiveEdit = false;
+        }
         editor.pushUndoStop();
         workspace.refresh();
     }
@@ -2481,11 +2567,72 @@ async function main() {
             highlighter.stop();
         }
     });
+    if (desktopHost) {
+        const check = document.querySelector<HTMLButtonElement>('#song-native-output-check')!;
+        const status = document.getElementById('song-native-output-status')!;
+        const settings = document.getElementById('panel-settings')!;
+        check.hidden = false;
+        let checkPending = false;
+        async function endCheck() {
+            if (!nativeOutputCheck) return;
+            try {
+                await stopNativeOutputCheck();
+                nativeOutputCheck = false;
+                check.textContent = 'Check native output';
+                status.textContent = 'Native output check stopped.';
+            } catch (error) {
+                status.textContent = String(error);
+            }
+        }
+        check.addEventListener('click', async () => {
+            if (checkPending) return;
+            checkPending = true;
+            check.setAttribute('aria-disabled', 'true');
+            try {
+                if (nativeOutputCheck) {
+                    await endCheck();
+                    return;
+                }
+                if (recorder.isBusy()) {
+                    status.textContent = 'Finish recording before checking native output.';
+                    return;
+                }
+                if (!document.querySelector<HTMLSelectElement>('#song-midi-input')?.value) {
+                    status.textContent = 'Connect a MIDI input in Settings first.';
+                    return;
+                }
+                stop();
+                clearInstrumentPreview();
+                nativeOutputCheck = true;
+                const device = await startNativeOutputCheck();
+                check.textContent = 'Stop native output check';
+                status.textContent = 'Play a MIDI key to hear the native test tone on ' + device + '.';
+                if (settings.hidden) await endCheck();
+            } catch (error) {
+                nativeOutputCheck = false;
+                status.textContent = String(error);
+            } finally {
+                checkPending = false;
+                check.removeAttribute('aria-disabled');
+            }
+        });
+        document.addEventListener('workspacechange', () => {
+            if (settings.hidden && !checkPending) void endCheck();
+        });
+        window.addEventListener('pagehide', () => { void endCheck(); }, { once: true });
+    }
+    if (desktopHost) {
+        void mountDesktopMenu({
+            settings: () => showTab('settings'),
+            open: () => document.getElementById('open-btn')?.click(),
+            save: () => document.getElementById('save-btn')?.click(),
+        }).catch(error => showStatusWarning(String(error)));
+    }
     restoreWorkspaceTab();
 }
 
 main().catch(console.error);
-if (import.meta.env.PROD && window.isSecureContext && 'serviceWorker' in navigator &&
+if (!desktopHost && import.meta.env.PROD && window.isSecureContext && 'serviceWorker' in navigator &&
     !new URLSearchParams(location.search).has('tv')) {
     navigator.serviceWorker.register(new URL('songwalker-sw.js', document.baseURI)).catch(() => {});
 }
