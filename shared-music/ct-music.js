@@ -790,7 +790,7 @@
       this._specBtn = this.querySelector('[data-ct="spectrum-toggle"]');
       if (this._capabilities.crossfade === false) this._xfBtn.closest(".ct-player-crossfade").hidden = true;
       if (this._capabilities.loudness === false) this._loudBtn.hidden = true;
-      if (this._capabilities.spectrum === false) {
+      if (this.hasAttribute("data-host-visualizer") || this._capabilities.spectrum === false) {
         this._specCanvas.hidden = true;
         this._specBtn.hidden = true;
       }
@@ -1409,8 +1409,19 @@
       });
     }
 
+    getPlaybackAnalyser() {
+      const controller = MC();
+      if (!controller?.isActiveFor(this) || !controller.getState()?.playing) return null;
+      return this._visualizerNode(controller.getElement?.())?.analyser || null;
+    }
+
+    _visualizerNode(element) {
+      return MC()?.getChipVisualizer?.() || (element && !element.paused ? wiredEls?.get(element) : null);
+    }
+
     _ensureScreensaver() {
-      if (this._screensaver || this._screensaverLoading || this._capabilities.spectrum === false) return;
+      if (this.hasAttribute("data-host-visualizer") || this._screensaver ||
+          this._screensaverLoading || this._capabilities.spectrum === false) return;
       this._screensaverLoading = loadScriptOnce(BASE + "music-screensaver.js", () => !!root.ClevertreeMusicScreensaver)
         .then(() => {
           if (!this.isConnected || this._screensaver) return;
@@ -1446,7 +1457,7 @@
         const frame = root.ClevertreeNative?.spectrum?.();
         return frame?.v === 1 ? frame : frame && { ...frame, v: 1 };
       }
-      const node = MC()?.getChipVisualizer?.() || (element && !element.paused && wiredEls?.get(element));
+      const node = this._visualizerNode(element);
       if (!node) return null;
       if (!node.spectrum) {
         node.analyser.fftSize = 1024;
@@ -1479,7 +1490,7 @@
         const state = mc?.getState();
         const reduced = root.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
         const nativeEnabled = root.ClevertreeNative?.boot?.()?.dsp?.visualizer_enabled !== false;
-        const inline = !!canvas && this._spectrumOn && nativeEnabled && !reduced;
+        const inline = !!canvas && !this.hasAttribute("data-host-visualizer") && this._spectrumOn && nativeEnabled && !reduced;
         const active = !!mc?.isActiveFor(this) && !!state?.playing;
         const saver = this._screensaver?.isOpen();
         if (canvas) canvas.hidden = !inline;

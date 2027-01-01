@@ -330,37 +330,22 @@
             }
         }
     </style>
-  <script type="module" crossorigin src="/assets/main-C8a9KzPV.js"></script>
+  <script type="module" crossorigin src="/assets/main-DDdWhn-7.js"></script>
   <link rel="modulepreload" crossorigin href="/assets/monaco-editor-cmCfzw9_.js">
   <link rel="stylesheet" crossorigin href="/assets/monaco-editor-lE0XZrts.css">
-  <link rel="stylesheet" crossorigin href="/assets/main-CG6BcuYA.css">
+  <link rel="stylesheet" crossorigin href="/assets/main-ZclP2fBs.css">
 </head>
 
 <body data-site-workspace="player" data-site-brand="songwalker" data-chat-channel="#songwalker">
     <a class="skip-editor" href="#song-editor">Skip to workspace</a>
-    <header class="publication-nav site-chrome">
-        <a class="publication-logo" href="/" aria-label="SongWalker home">
-            <img src="/logo-text.png" alt="" height="28">
-        </a>
-        <nav aria-label="Site navigation">
-            <a href="#studio">Composer</a>
-            <a href="#about">About</a>
-            <a href="/about.html" class="nav-link">Learn</a>
-            <a href="/keyboard.html">Keyboard</a>
-            <a href="/vsti.html" class="nav-link">Downloads</a>
-        </nav>
-    </header>
     <main id="site-content" class="publication">
-        <section class="publication-intro" id="site-intro" aria-labelledby="publication-title">
-            <h1 id="publication-title" tabindex="-1">SongWalker</h1>
-            <p>Play, edit, and write songs in your browser with Songwalker Studio.</p>
-        </section>
         <section id="studio" class="studio-shell" aria-label="SongWalker workspace">
     <header class="site-header">
-        <span class="workspace-brand" aria-hidden="true">SongWalker</span>
+        <h1><a href="/"><img class="site-wordmark" src="/songwalker-wordmark.png" width="503" height="75" alt="SongWalker"></a></h1>
         <nav class="workspace-navigation" aria-label="Workspace navigation">
             <div class="workspace-tabs" role="tablist" aria-label="Workspace">
-                <button type="button" role="tab" id="tab-editor" aria-controls="panel-editor" aria-selected="true">Studio</button>
+                <button type="button" role="tab" id="tab-player" aria-controls="panel-player" aria-selected="false" tabindex="-1">Player</button>
+                <button type="button" role="tab" id="tab-editor" aria-controls="panel-editor" aria-selected="true">Editor</button>
                 <button type="button" role="tab" id="tab-instruments" aria-controls="panel-instruments" aria-selected="false" tabindex="-1">Instruments</button>
                 <button type="button" role="tab" id="tab-quality" aria-controls="panel-quality" aria-selected="false" tabindex="-1">Audio QA<span id="qa-tab-count" hidden></span></button>
                 <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
@@ -368,14 +353,17 @@
                 <button type="button" role="tab" id="tab-chat" aria-controls="panel-chat" aria-selected="false" tabindex="-1">Chat</button>
                 <button type="button" role="tab" id="tab-help" aria-controls="panel-help" aria-selected="false" tabindex="-1">Help</button>
             </div>
-            <button id="tab-player" type="button" aria-controls="panel-player" aria-expanded="false" hidden>Queue and Library</button>
-            <button id="song-player-settings" type="button" aria-haspopup="dialog" hidden>Settings</button>
-            <button id="song-workspace-mode" type="button" aria-controls="song-editor">Open Studio</button>
-            <button id="full-window-btn" type="button" aria-controls="song-editor">Full window</button>
+            <details id="workspace-menu" class="workspace-menu" hidden>
+                <summary id="workspace-menu-toggle" aria-controls="workspace-menu-items">
+                    Menu <svg aria-hidden="true"><use href="/editor-icons.svg#chevron-down"></use></svg>
+                </summary>
+                <div id="workspace-menu-items" class="workspace-menu-items"></div>
+            </details>
+            <button id="full-window-btn" type="button" aria-controls="studio">Full window</button>
         </nav>
     </header>
 
-    <div id="song-editor" tabindex="-1" data-default-workspace="editor" data-workspace-mode="player">
+    <div id="song-editor" tabindex="-1">
     <div class="workspace-header">
     <div class="toolbar">
         <div class="transport-actions">
@@ -399,41 +387,41 @@
                 </details>
             </div>
             <button id="stop-btn" type="button"><svg aria-hidden="true"><use href="/editor-icons.svg#stop"></use></svg>Stop</button>
-            <div class="transport-record-output">
-                <button id="song-record" type="button"><svg aria-hidden="true"><use href="/editor-icons.svg#record"></use></svg><span id="song-record-label">Record</span></button>
+            <button id="song-record" type="button"><svg aria-hidden="true"><use href="/editor-icons.svg#record"></use></svg><span id="song-record-label">Record</span></button>
+            <div id="workspace-transport-options">
                 <label class="transport-output-label">Output
                     <select id="song-audio-output" aria-describedby="song-audio-output-help"><option value="">System default</option></select>
                 </label>
+                <button id="song-audio-output-choose" type="button" aria-describedby="song-audio-output-help" hidden></button>
+                <button id="song-record-quantize" type="button" aria-pressed="false"
+                    aria-label="Quantize recorded note starts" title="Snap recorded note starts to the nearest sixteenth note">
+                    Quantize <span data-quantize-state aria-hidden="true">Off</span>
+                </button>
+                <button id="song-midi-quick-connect" class="primary" type="button" aria-describedby="song-midi-connection">Connect MIDI</button>
+                <button id="song-midi-edit" type="button" aria-pressed="false" aria-describedby="song-midi-target">MIDI Edit</button>
+                <label class="transport-midi-octave">MIDI octave
+                    <select id="song-midi-octave">
+                        <option value="-4">−4</option>
+                        <option value="-3">−3</option>
+                        <option value="-2">−2</option>
+                        <option value="-1">−1</option>
+                        <option value="0" selected>0</option>
+                        <option value="1">+1</option>
+                        <option value="2">+2</option>
+                        <option value="3">+3</option>
+                        <option value="4">+4</option>
+                    </select>
+                </label>
+                <label id="song-midi-length-control" hidden>Quantize Length
+                    <select id="song-midi-length">
+                        <option value="0">Off</option>
+                        <option value="0.125">1/32</option>
+                        <option value="0.25">1/16</option>
+                        <option value="0.5">1/8</option>
+                        <option value="1">1/4</option>
+                    </select>
+                </label>
             </div>
-            <button id="song-audio-output-choose" type="button" aria-describedby="song-audio-output-help" hidden></button>
-            <button id="song-record-quantize" type="button" aria-pressed="false"
-                aria-label="Quantize recorded note starts" title="Snap recorded note starts to the nearest sixteenth note">
-                Quantize <span data-quantize-state aria-hidden="true">Off</span>
-            </button>
-            <button id="song-midi-quick-connect" class="primary" type="button" aria-describedby="song-midi-connection">Connect MIDI</button>
-            <button id="song-midi-edit" type="button" aria-pressed="false" aria-describedby="song-midi-target">MIDI Edit</button>
-            <label class="transport-midi-octave">MIDI octave
-                <select id="song-midi-octave">
-                    <option value="-4">−4</option>
-                    <option value="-3">−3</option>
-                    <option value="-2">−2</option>
-                    <option value="-1">−1</option>
-                    <option value="0" selected>0</option>
-                    <option value="1">+1</option>
-                    <option value="2">+2</option>
-                    <option value="3">+3</option>
-                    <option value="4">+4</option>
-                </select>
-            </label>
-            <label id="song-midi-length-control" hidden>Quantize Length
-                <select id="song-midi-length">
-                    <option value="0">Off</option>
-                    <option value="0.125">1/32</option>
-                    <option value="0.25">1/16</option>
-                    <option value="0.5">1/8</option>
-                    <option value="1">1/4</option>
-                </select>
-            </label>
         </div>
         <div class="transport-sliders">
             <label class="song-seek-label">Position <input id="song-seek" type="range" min="0" max="1" value="0" step="0.25" disabled></label>
@@ -452,12 +440,6 @@
     <div id="song-preset-host"></div>
     <section class="workspace-panel" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
         <div class="settings-grid">
-            <fieldset class="settings-group">
-                <legend>Player</legend>
-                <div class="settings-fields">
-                    <button type="button" id="song-studio-player-settings" aria-haspopup="dialog">Appearance and playback settings</button>
-                </div>
-            </fieldset>
             <fieldset class="settings-group">
                 <legend>Community</legend>
                 <div class="settings-fields">
@@ -625,6 +607,57 @@
         </div>
     </section>
     <div class="editor-wrapper" id="panel-editor" role="tabpanel" aria-labelledby="tab-editor">
+        <details id="song-file-drawer">
+        <summary>Song files</summary>
+        <div id="panel-library" class="studio-player-browser workspace-panel">
+        <div class="roll-tools song-file-actions">
+            <button id="new-btn" type="button">New song</button>
+            <button id="open-btn" type="button">Open song or MIDI</button>
+            <button id="save-btn" type="button">Export .sw</button>
+            <button id="voice-archive-btn" type="button" hidden>Export voice archive</button>
+        </div>
+        <div class="song-library-sections">
+            <section aria-labelledby="song-examples-heading">
+                <h3 id="song-examples-heading">Examples</h3>
+                <label class="song-library-search">Search examples <input id="song-library-search" type="search"></label>
+
+                <select id="song-select" size="6" aria-labelledby="song-examples-heading">
+                    <option value="first-groove">First Groove</option><option value="sleep-choir">Evening Choir</option><option value="talking-choir">Frère Jacques (Talking Choir)</option><option value="phrase-sampler-harmony">Phrase Sampler Harmony</option><option value="phrase-sampler-instrument">Phrase Sampler Instrument</option><option value="silver-moon-vocal">Silver Moon (Vocal Tuning)</option><option value="slow-vocal-melodies">One Voice, Two New Melodies</option><option value="feel-the-rhythm-vocal">Feel the Rhythm (Human Vocal Tuning)</option><option value="synth-waves">Synth Waves</option><option value="slow-echo">Slow Echo</option><option value="synth-audition">Synth Audition Bank</option><option value="resonant-air-soft">Resonant Air (Soft Sweep)</option><option value="resonant-air-brighter">Resonant Air (Brighter Sweep)</option><option value="voice-greeting">Voice Greeting</option><option value="chiptune-march">Chiptune March</option><option value="piano-ballad">Piano Ballad</option><option value="rock-beat">Rock Beat</option><option value="jazz-cafe">Jazz Café</option><option value="funk-slap">Funk Slap</option><option value="latin-groove">Latin Groove</option><option value="orchestral-sketch">Orchestral Sketch</option><option value="harp-and-strings">Harp &amp; Strings</option><option value="ambient-drift">Ambient Drift</option><option value="432hz-meditation">432 Hz Meditation</option><option value="composite-demo">Composite Demo</option><option value="modern-groove">Modern Groove</option><option value="additive-keys">Additive Keys</option><option value="tidal-sleep">Tidal Sleep · 432 Hz</option>
+                </select>
+                <p id="song-examples-empty" hidden>No matching examples.</p>
+                <div class="roll-tools">
+                    <button id="song-examples-play-all" type="button">Play all examples</button>
+                    <button id="song-example-open" type="button" disabled>Play from selected example</button>
+                    <button id="song-example-queue" type="button" disabled>Add to queue</button>
+                </div>
+                <p id="song-example-status" role="status"></p>
+            </section>
+            <section id="panel-saved" aria-labelledby="song-saved-heading">
+                <h3 id="song-saved-heading">Save to My Songs</h3>
+                <label class="song-library-search legacy-project-browser">
+                    Search saved songs <input id="song-project-search" type="search">
+                </label>
+                <select class="legacy-project-browser" id="song-projects" size="4" aria-labelledby="song-saved-heading"></select>
+                <p class="legacy-project-browser" id="song-saved-empty" hidden></p>
+                <div class="roll-tools">
+                    <label>Song name <input id="song-project-name" maxlength="80" placeholder="Untitled song"></label>
+                    <button id="song-project-save" type="button">Save to My Songs</button>
+                    <button class="legacy-project-browser" id="song-project-open" type="button" disabled>Play saved song</button>
+                    <button class="legacy-project-browser" id="song-project-queue" type="button" disabled>Add to queue</button>
+                    <p id="song-project-status" role="status"></p>
+                </div>
+            </section>
+        </div>
+        <details class="compact-disclosure song-file-tools">
+            <summary>File tools</summary>
+            <div class="roll-tools">
+                <button id="export-btn" type="button">Export WAV</button>
+                <button id="export-midi-btn" type="button">Export MIDI</button>
+                <button id="preset-btn" type="button">Presets</button>
+            </div>
+        </details>
+        </div>
+        </details>
         <section id="songwalker-media-studio" aria-label="Media timeline" hidden></section>
         <div id="song-workspace" class="song-workspace">
             <section id="song-visual" aria-labelledby="song-visual-title">
@@ -888,49 +921,95 @@
                     </fieldset>
             </div>
             <div id="sound-samples" role="tabpanel" aria-labelledby="sound-tab-samples" hidden>
-                    <fieldset class="roll-tools note-edit-tools song-sample-controls">
-                        <legend>Sample instruments</legend>
-                        <button id="song-sample-import" type="button">Import sample as instrument</button>
-                        <input id="song-sample-file" type="file" accept="audio/*,.wav,.mp3,.aif,.aiff" aria-label="Audio file for new sample instrument" hidden>
-                        <label>Project instrument <select id="song-sample-instruments"><option value="">Choose a sample instrument</option></select></label>
-                        <button id="song-sample-copy" type="button" hidden>Copy linked sampler into song</button>
+                <div class="sampler-workspace">
+                    <div class="sampler-toolbar">
+                        <button id="song-sample-back" type="button">Back to rack</button>
+                        <label>Sampler <select id="song-sample-instruments"><option value="">Choose a sampler</option></select></label>
+                        <button id="song-sample-import" type="button">Import as instrument</button>
+                        <button id="song-sample-copy" type="button" hidden>Copy into song</button>
                         <button id="song-sample-edit" type="button" disabled>Edit sample mapping</button>
-                        <button id="song-sample-preview" type="button" disabled>Preview sample</button>
+                        <button id="song-sample-preview" type="button" disabled>Preview sampler</button>
                         <button id="song-sample-assign" type="button" disabled>Use on selected track</button>
-                        <div id="song-sample-drop" class="song-sample-drop" hidden>
-                            <p>Drop an audio file or a project sample here to add it to the selected sampler.</p>
-                            <button id="song-sample-kit-import" type="button">Choose file for selected sampler</button>
-                            <button id="song-sample-append" type="button" disabled>Add selected sample</button>
-                            <button id="song-sample-drag" type="button" draggable="true">Drag selected sample</button>
-                            <input id="song-sample-kit-file" type="file" accept="audio/*,.wav,.mp3,.aif,.aiff" aria-label="Audio file for selected sampler" hidden>
+                    </div>
+                    <input id="song-sample-file" type="file" accept="audio/*,.wav,.mp3,.aif,.aiff" aria-label="Audio file for new sample instrument" hidden>
+                    <input id="song-sample-map-file" type="file" multiple accept="audio/*,.wav,.mp3,.aif,.aiff" aria-label="Audio for the sampler map" hidden>
+                    <input id="song-sample-replace-file" type="file" accept="audio/*,.wav,.mp3,.aif,.aiff" aria-label="Replacement audio for the selected zones" hidden>
+                    <div class="sampler-map-controls">
+                        <label>Drop key <input id="song-sample-map-key" type="number" min="0" max="127" value="60" aria-describedby="song-sample-map-note"></label>
+                        <output id="song-sample-map-note">C4</output>
+                        <button id="song-sample-map-add" type="button">Map to key</button>
+                        <p id="song-sample-map-help">Drop an audio file on a key. Drag zones or edit the note fields below.</p>
+                    </div>
+                    <div id="song-sample-keymap" class="sample-keymap" tabindex="0" role="region" aria-label="Sampler key map" aria-describedby="song-sample-map-help">
+                        <div class="sample-map-surface">
+                            <div class="sample-map-ruler" data-map-ruler aria-hidden="true"></div>
+                            <div data-map-lanes></div>
                         </div>
-                        <div id="song-sample-staged" hidden>
+                    </div>
+                    <details id="song-sample-drop" class="sampler-import-extras" hidden>
+                        <summary>Add to selected sampler</summary>
+                        <button id="song-sample-kit-import" type="button">Choose file for selected sampler</button>
+                        <button id="song-sample-append" type="button" disabled>Add selected sample</button>
+                        <button id="song-sample-drag" type="button" draggable="true">Drag selected sample</button>
+                        <input id="song-sample-kit-file" type="file" accept="audio/*,.wav,.mp3,.aif,.aiff" aria-label="Audio file for selected sampler" hidden>
+                    </details>
+                    <section id="song-sample-staged" class="sampler-draft" aria-labelledby="song-sample-mapping" hidden>
+                        <div class="sampler-draft-header">
                             <h3 id="song-sample-mapping"></h3>
-                            <label id="song-sample-zone-field" hidden>Sample zone <select id="song-sample-zones"></select></label>
+                            <button id="song-sample-confirm" type="button" aria-describedby="song-sample-mapping song-sample-error">Apply sample mapping</button>
+                            <button id="song-sample-cancel" type="button">Cancel</button>
+                        </div>
+                        <div class="sampler-draft-body">
+                            <div class="sampler-zone-toolbar">
+                                <label id="song-sample-zone-field" hidden>Sample zone <select id="song-sample-zones"></select></label>
+                                <button id="song-sample-fill" type="button" disabled>Fill gap</button>
+                                <button id="song-sample-replace" type="button">Replace</button>
+                                <button id="song-sample-remove" type="button">Remove zone</button>
+                                <button id="song-sample-original" type="button">Play original</button>
+                                <button id="song-sample-draft-preview" type="button">Play mapped</button>
+                                <button id="song-sample-stop-preview" type="button">Stop preview</button>
+                                <details id="song-sample-replace-all" hidden>
+                                    <summary>Replace across all zones</summary>
+                                    <p id="song-sample-replace-summary"></p>
+                                    <button id="song-sample-replace-confirm" type="button">Choose replacement</button>
+                                </details>
+                            </div>
                             <div class="sample-mapping-form">
-                                <canvas data-sample="waveform" width="320" height="48" aria-hidden="true" hidden></canvas>
+                                <canvas data-sample="waveform" width="440" height="64" aria-hidden="true" hidden></canvas>
+                                <div class="sample-mapping-fields">
+                                    <label>First note <input data-sample="low" type="number" min="0" max="127"><span data-sample="low-name"></span></label>
+                                    <label>Last note <input data-sample="high" type="number" min="0" max="127"><span data-sample="high-name"></span></label>
+                                    <label>Root note <input data-sample="root" type="number" min="0" max="127" aria-describedby="song-sample-root-help"><span data-sample="root-name"></span></label>
+                                    <label>Recorded offset (cents) <input data-sample="cents" type="number" min="-1200" max="1200" step="0.01"></label>
+                                    <label><input data-sample="fixed" type="checkbox"> Fixed pitch</label>
+                                </div>
+                                <p id="song-sample-root-help">The root is the recording’s reference pitch.</p>
                                 <div class="sample-pitch-status">
                                     <output data-sample="analysis" role="status"></output>
                                     <span data-sample="detected"></span>
                                     <button type="button" data-sample="detect">Analyze pitch</button>
                                     <button type="button" data-sample="use-pitch" hidden>Use detected pitch</button>
                                 </div>
-                                <div class="sample-mapping-fields">
-                                    <label>First MIDI note <input data-sample="low" type="number" min="0" max="127"> <span data-sample="low-name"></span></label>
-                                    <label>Last MIDI note <input data-sample="high" type="number" min="0" max="127"> <span data-sample="high-name"></span></label>
-                                    <label>Root MIDI note <input data-sample="root" type="number" min="0" max="127"> <span data-sample="root-name"></span></label>
-                                    <label>Recorded offset (cents) <input data-sample="cents" type="number" min="-1200" max="1200" step="0.01"></label>
-                                </div>
-                                <label><input data-sample="fixed" type="checkbox"> Keep original sample pitch</label>
+                                <details id="song-sample-advanced">
+                                    <summary>Velocity and loop</summary>
+                                    <div class="sample-mapping-fields">
+                                        <label>Lowest velocity <input id="song-sample-velocity-low" type="number" min="0" max="127" value="0"></label>
+                                        <label>Highest velocity <input id="song-sample-velocity-high" type="number" min="0" max="127" value="127"></label>
+                                        <label><input id="song-sample-loop" type="checkbox"> Loop sample</label>
+                                        <label>Start (frames) <input id="song-sample-loop-start" type="number" min="0" value="0"></label>
+                                        <label>End (frames) <input id="song-sample-loop-end" type="number" min="1" value="1"></label>
+                                    </div>
+                                </details>
+                                <details id="song-sample-phrase" hidden>
+                                    <summary>Phrase settings</summary>
+                                    <div id="song-sample-phrase-host"></div>
+                                </details>
                             </div>
-                            <p id="song-sample-error" role="status"></p>
-                            <button id="song-sample-draft-preview" type="button">Preview mapping</button>
-                            <button id="song-sample-stop-preview" type="button">Stop preview</button>
-                            <button id="song-sample-confirm" type="button" aria-describedby="song-sample-mapping song-sample-error">Apply sample mapping</button>
-                            <button id="song-sample-cancel" type="button">Cancel sample mapping</button>
                         </div>
-                        <p id="song-sample-status" role="status"></p>
-                    </fieldset>
+                        <p id="song-sample-error" role="status"></p>
+                    </section>
+                    <p id="song-sample-status" role="status"></p>
+                </div>
             </div>
             <div id="sound-effects" role="tabpanel" aria-labelledby="sound-tab-effects" hidden>
                     <fieldset id="song-effect-fields" class="roll-tools note-edit-tools">
@@ -945,6 +1024,10 @@
                         </div>
                         <p id="song-master-help">Targets −16 LUFS with peak headroom. Dynamic songs may stay quieter.</p>
                         <p id="song-master-status" role="status"></p>
+                        <details class="compact-disclosure">
+                            <summary>Advanced master controls</summary>
+                            <div id="song-master-controls" class="sound-controls"></div>
+                        </details>
                     </fieldset>
                     <fieldset id="song-track-effect-fields" class="roll-tools note-edit-tools" hidden>
                         <legend>Track effects</legend>
@@ -1000,7 +1083,7 @@
         <div class="studio-chat-tools">
             <div>
                 <h2>Community and support</h2>
-                <p>Send <code>!question</code> followed by your question to ask the room assistant. Guidance requested here is public.</p>
+                <p id="song-chat-assistant" role="status">Use this room for public discussion and support.</p>
             </div>
             <button id="song-private-review" type="button">Check this song privately</button>
         </div>
@@ -1009,6 +1092,7 @@
         <div id="song-chat-room" aria-label="Public chat room"></div>
     </section>
     <section class="workspace-panel" id="panel-help" role="tabpanel" aria-labelledby="tab-help" hidden>
+        <p class="site-chrome"><a href="#about">About SongWalker</a></p>
         <div class="help-sections">
             <details class="help-section" open>
                 <summary>Getting started</summary>
@@ -1040,56 +1124,9 @@
         </div>
     </section>
     </div>
-    <section class="studio-player" id="panel-player" aria-label="Queue and Library">
+    <section class="studio-player" id="panel-player" role="tabpanel" aria-labelledby="tab-player">
         <div id="song-shared-player" aria-label="Music player"></div>
         <span id="song-player-title" hidden>Current song</span>
-        <button id="song-player-edit" type="button">Edit current song</button>
-        <details id="song-file-drawer">
-        <summary>Song files</summary>
-        <div id="panel-library" class="studio-player-browser workspace-panel">
-        <label class="song-library-search legacy-project-browser">Search songs <input id="song-library-search" type="search"></label>
-        <div class="roll-tools song-file-actions">
-            <button id="new-btn" type="button">New song</button>
-            <button id="open-btn" type="button">Open song or MIDI</button>
-            <button id="save-btn" type="button">Export .sw</button>
-            <button id="voice-archive-btn" type="button" hidden>Export voice archive</button>
-        </div>
-        <div class="song-library-sections">
-            <section class="legacy-project-browser" aria-labelledby="song-examples-heading">
-                <h3 id="song-examples-heading">Examples</h3>
-                <select id="song-select" size="6" aria-labelledby="song-examples-heading">
-                    <option value="first-groove">First Groove</option><option value="sleep-choir">Evening Choir</option><option value="talking-choir">Frère Jacques (Talking Choir)</option><option value="phrase-sampler-harmony">Phrase Sampler Harmony</option><option value="phrase-sampler-instrument">Phrase Sampler Instrument</option><option value="silver-moon-vocal">Silver Moon (Vocal Tuning)</option><option value="slow-vocal-melodies">One Voice, Two New Melodies</option><option value="feel-the-rhythm-vocal">Feel the Rhythm (Human Vocal Tuning)</option><option value="synth-waves">Synth Waves</option><option value="slow-echo">Slow Echo</option><option value="synth-audition">Synth Audition Bank</option><option value="resonant-air-soft">Resonant Air (Soft Sweep)</option><option value="resonant-air-brighter">Resonant Air (Brighter Sweep)</option><option value="voice-greeting">Voice Greeting</option><option value="chiptune-march">Chiptune March</option><option value="piano-ballad">Piano Ballad</option><option value="rock-beat">Rock Beat</option><option value="jazz-cafe">Jazz Café</option><option value="funk-slap">Funk Slap</option><option value="latin-groove">Latin Groove</option><option value="orchestral-sketch">Orchestral Sketch</option><option value="harp-and-strings">Harp &amp; Strings</option><option value="ambient-drift">Ambient Drift</option><option value="432hz-meditation">432 Hz Meditation</option><option value="composite-demo">Composite Demo</option><option value="modern-groove">Modern Groove</option><option value="additive-keys">Additive Keys</option><option value="tidal-sleep">Tidal Sleep · 432 Hz</option>
-                </select>
-                <p id="song-examples-empty" hidden>No matching examples.</p>
-                <div class="roll-tools">
-                    <button id="song-example-open" type="button" disabled>Play example</button>
-                    <button id="song-example-queue" type="button" disabled>Add to queue</button>
-                </div>
-                <p id="song-example-status" role="status"></p>
-            </section>
-            <section id="panel-saved" aria-labelledby="song-saved-heading">
-                <h3 id="song-saved-heading">Save to My Songs</h3>
-                <select class="legacy-project-browser" id="song-projects" size="4" aria-labelledby="song-saved-heading"></select>
-                <p class="legacy-project-browser" id="song-saved-empty" hidden></p>
-                <div class="roll-tools">
-                    <label>Song name <input id="song-project-name" maxlength="80" placeholder="Untitled song"></label>
-                    <button id="song-project-save" type="button">Save to My Songs</button>
-                    <button class="legacy-project-browser" id="song-project-open" type="button" disabled>Play saved song</button>
-                    <button class="legacy-project-browser" id="song-project-queue" type="button" disabled>Add to queue</button>
-                    <p id="song-project-status" role="status"></p>
-                </div>
-            </section>
-        </div>
-        <details class="compact-disclosure song-file-tools">
-            <summary>File tools</summary>
-            <div class="roll-tools">
-                <button id="export-btn" type="button">Export WAV</button>
-                <button id="export-midi-btn" type="button">Export MIDI</button>
-                <button id="preset-btn" type="button">Presets</button>
-            </div>
-        </details>
-        </div>
-        </details>
     </section>
     </div>
     <p id="midi-file-status" class="midi-file-status" role="status"></p>
@@ -1183,6 +1220,22 @@
     </div>
         </section>
 
+    <header class="publication-nav site-chrome">
+        <a class="publication-logo" href="/" aria-label="SongWalker home">
+            <img src="/logo-text.png" alt="" height="28">
+        </a>
+        <nav aria-label="Site navigation">
+            <a href="#studio">Composer</a>
+            <a href="#about">About</a>
+            <a href="/about.html" class="nav-link">Learn</a>
+            <a href="/keyboard.html">Keyboard</a>
+            <a href="/vsti.html" class="nav-link">Downloads</a>
+        </nav>
+    </header>
+        <section class="publication-intro site-chrome" id="site-intro" aria-labelledby="publication-title">
+            <h2 id="publication-title" tabindex="-1">SongWalker</h2>
+            <p>Play, edit, and write songs in your browser with Songwalker Studio.</p>
+        </section>
         
     <article class="publication-article site-chrome" id="about" aria-labelledby="about-title">
         <h2 id="about-title">About Songwalker</h2>

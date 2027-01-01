@@ -256,8 +256,8 @@
     }
   },
   "demoLoudnessAuditEditor": "34eec863f54be7fc188a2c9b04d89a4dadafed1d",
-  "editor": "fbc9dc9cd9e0048ea9a9c7c4287588ea3396d208",
-  "editorBundle": "assets/main-C8a9KzPV.js",
+  "editor": "dab5b849935ebe9699cadbeefc48f77c005fb949",
+  "editorBundle": "assets/main-DDdWhn-7.js",
   "editorDensityControls": true,
   "embeddedStudio": true,
   "exampleArchives": {
@@ -291,6 +291,7 @@
     "voice-greeting": "2044474093c2845d2b82ada4b313f9675ab3cd0d0dbdb6ed322434137ab6b2dc"
   },
   "firstGrooveSha256": "b7efb4e56685ff254aca50a07176a3a906b46fcdaea99fd6564bf3c922743da6",
+  "fullWindow": true,
   "humanVocalComparison": "feel-the-rhythm-vocal",
   "instrumentBends": true,
   "instrumentEditorRuntime": {
@@ -326,14 +327,15 @@
   "sampleRanges": true,
   "sampleWorkspace": true,
   "samplerVelocityLayers": true,
+  "samplerWorkspace": true,
   "saveAwareQueue": true,
   "sdk": "07376a17c5551f2b8a62e96b8a7b648da82770cc",
   "sdkPin": "07376a17c5551f2b8a62e96b8a7b648da82770cc",
   "sharedMusicPlayer": {
     "controller": "shared-music/ct-music.js",
-    "controllerSha256": "be05df0030c947c530fe510d20715f56b9863c281b83fd674e94ca8e74aaddb9",
-    "layout": "single-player-collapsible-studio-pane",
-    "revision": "461053835b4c784f6c7303a9e8034582c7265d15",
+    "controllerSha256": "8355cbdccb449fcf5ec43f7226cee59cb48efacbf0271c5bc7ac47b1858f8876",
+    "layout": "studio-player-tab",
+    "revision": "b4f8f21368effd5ee067f2bc68e26f19f6e38500",
     "theme": "shared-music/music-theme.css",
     "themeSha256": "1b46754523e61719ad2a8e3727486e8fbed9bb5dca2c193d92f039e79653bb93"
   },
