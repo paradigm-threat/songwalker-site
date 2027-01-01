@@ -276,6 +276,81 @@ browserSuite: try {
           };`,
     });
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+    if (process.env.SONGWALKER_WAVE_FIXTURES) {
+        const fixtureRoot = resolve(process.env.SONGWALKER_WAVE_FIXTURES);
+        const navigate = async () => {
+            await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?mode=studio' });
+            await until(() => evalJs('window.musicPlayAttached'), 'Studio did not initialize');
+        };
+        const dialog = '#wave-import';
+        const original = () => evalJs(`localStorage.getItem(${storageKey})`);
+        const pick = async (path, invalid = false) => {
+            const bytes = invalid ? Buffer.from('This is not audio') : await readFile(join(fixtureRoot, path));
+            await evalJs(`window.showOpenFilePicker = async options => {
+                window.waveFileOptions = options;
+                return [{ getFile: async () => new File([Uint8Array.from(atob(${JSON.stringify(bytes.toString('base64'))}), c => c.charCodeAt(0))], ${JSON.stringify(path)}) }];
+            };`);
+        };
+        const review = () => until(() => evalJs('!document.querySelector("#wave-import-review").hidden'), 'Analysis did not reach review');
+        const status = () => evalJs('document.querySelector("#wave-import-status").textContent');
+
+        await navigate();
+        const before = await original();
+        await pick('invalid.wav', true);
+        await chooseCommand('Analyze audio file…');
+        await until(async () => /audio file/.test(await status()), 'Invalid recording was not rejected');
+        assert.equal(await original(), before);
+        await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+        assert.equal(await evalJs(`document.querySelector("${dialog}").open`), false);
+        assert.equal(await evalJs('document.activeElement.id'), 'analyze-wave-btn');
+        const filter = await evalJs('Object.values(window.waveFileOptions.types[0].accept).flat()');
+        assert.deepEqual(filter.sort(), ['.flac', '.mp3', '.wav']);
+
+        await pick('chunk-boundaries.wav');
+        await click('analyze-wave-btn');
+        await until(() => evalJs(`document.querySelector("${dialog}").open`), 'Analysis dialog did not open');
+        await click('wave-import-cancel');
+        assert.equal(await original(), before);
+        assert.equal(await evalJs(`document.querySelector("${dialog}").open`), false);
+
+        for (const path of ['solo.mp3', 'solo.flac']) {
+            await pick(path);
+            await click('analyze-wave-btn');
+            await review();
+            assert.match(await evalJs('document.querySelector("#wave-import-pitched-label").textContent'), /\([1-9][0-9]*\)/);
+            await click('wave-import-cancel');
+            assert.equal(await original(), before);
+        }
+
+        await pick('solo.wav');
+        await click('analyze-wave-btn');
+        await review();
+        await evalJs(`document.querySelector('#wave-import-bpm').value = '120';
+            document.querySelector('#wave-import-embed').checked = true;`);
+        await click('wave-import-create');
+        await until(() => evalJs('document.querySelector("#song-switch-dialog").open || document.querySelector("#save-btn").textContent === "Download .swa"'),
+            'Candidate song did not validate');
+        const discard = await evalJs('document.querySelector("#song-switch-dialog[open] button[value=discard]")?.id');
+        if (discard) await click(discard);
+        else await evalJs('document.querySelector("#song-switch-dialog[open] button[value=discard]")?.click()');
+        await until(() => evalJs('document.querySelector("#save-btn").textContent === "Download .swa"'), 'Reference archive did not open');
+        await evalJs(`window.showSaveFilePicker = async () => ({ async createWritable() {
+            return { async write(bytes) { window.waveArchive = bytes; }, async close() {} };
+        } });`);
+        await click('save-btn');
+        await until(() => evalJs('window.waveArchive?.byteLength > 8'), 'Reference archive could not be saved');
+        const archive = Buffer.from(await evalJs('Array.from(new Uint8Array(window.waveArchive))'));
+        const manifest = JSON.parse(archive.subarray(8, 8 + archive.readUInt32LE(4)));
+        const wav = await readFile(join(fixtureRoot, 'solo.wav'));
+        assert.equal(manifest.files.find(file => file.path.endsWith('.wav')).sha256, createHash('sha256').update(wav).digest('hex'));
+        await writeFile(join(fixtureRoot, 'studio-reference.swa'), archive);
+        await evalJs('window.checkChoirSignal = true; window.choirPeak = 0');
+        await click('play-btn');
+        await until(() => evalJs('window.choirPeak > 0.025'), 'The Source Audio sampler did not render the embedded recording');
+        await click('stop-btn');
+        console.log('Chrome verified picker filtering, invalid input, cancellation, MP3/FLAC/WAV analysis, review, archive reopen, the original WAV digest and audible source playback.');
+        break browserSuite;
+    }
     if (process.env.SONGWALKER_FORMAT_ONLY === '1') {
         await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?format-source' });
         await until(() => evalJs('window.musicPlayAttached'), 'Formatter fixture did not initialize');

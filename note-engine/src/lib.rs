@@ -3,6 +3,8 @@ use wasm_bindgen::prelude::*;
 
 #[cfg(feature = "transcription")]
 mod melody;
+#[cfg(feature = "wave-import")]
+pub mod wave;
 mod phrase;
 
 const RATE: usize = 22_050;

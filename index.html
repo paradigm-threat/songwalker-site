@@ -624,6 +624,7 @@
         <div class="roll-tools song-file-actions">
             <button id="new-btn" type="button">New song</button>
             <button id="open-btn" type="button">Open song or MIDI</button>
+            <button id="analyze-wave-btn" type="button">Analyze audio file…</button>
             <button id="save-btn" type="button">Export .sw</button>
             <button id="voice-archive-btn" type="button" hidden>Export voice archive</button>
         </div>
@@ -1317,5 +1318,46 @@
 
     <script type="module" src="./src/main.ts"></script>
 
+<dialog id="wave-import" aria-labelledby="wave-import-heading">
+    <form id="wave-import-form" class="note-detection-layout">
+        <h2 id="wave-import-heading" tabindex="-1">Analyze audio file</h2>
+        <p id="wave-import-file"></p>
+        <p id="wave-import-status" role="status"></p>
+        <section id="wave-import-review" aria-labelledby="wave-review-heading" hidden>
+            <h3 id="wave-review-heading">Review grid and parts</h3>
+            <p id="wave-import-summary"></p>
+            <audio id="wave-import-preview" controls preload="none" aria-label="Original audio preview"></audio>
+            <div class="note-detection-row">
+                <label>Tempo (BPM) <input id="wave-import-bpm" type="number" min="20" max="320" step="any" required></label>
+                <label>Beats per bar <input id="wave-import-meter" type="number" min="1" max="16" value="4" required></label>
+                <label>First downbeat (seconds) <input id="wave-import-downbeat" type="number" min="0" step="any" value="0" required></label>
+                <label>Quantize note starts <select id="wave-import-quantize">
+                    <option value="0">Keep detected timing</option>
+                    <option value="1">Quarter notes</option>
+                    <option value="2">Eighth notes</option>
+                    <option value="4">Sixteenth notes</option>
+                </select></label>
+            </div>
+            <p id="wave-import-grid"></p>
+            <p id="wave-import-bars"></p>
+            <fieldset>
+                <legend>Parts to create</legend>
+                <label><input id="wave-import-pitched" type="checkbox"> <span id="wave-import-pitched-label">Pitched notes</span></label>
+                <label><input id="wave-import-percussion" type="checkbox"> <span id="wave-import-percussion-label">Percussion hits</span></label>
+            </fieldset>
+            <label><input id="wave-import-embed" type="checkbox" aria-describedby="wave-import-embed-help"> Embed original audio</label>
+            <p id="wave-import-embed-help"></p>
+            <details id="wave-import-sections">
+                <summary>Analysis by section</summary>
+                <ul id="wave-import-section-list"></ul>
+            </details>
+        </section>
+        <div class="note-detection-row">
+            <button id="wave-import-cancel" type="button" autofocus>Cancel</button>
+            <button id="wave-import-report" type="button" hidden>Download analysis JSON</button>
+            <button id="wave-import-create" type="submit" disabled>Create song</button>
+        </div>
+    </form>
+</dialog>
 </body>
 </html>
