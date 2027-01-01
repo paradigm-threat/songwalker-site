@@ -17,6 +17,6 @@ declare const __SW_EXAMPLE_PATHS__: Readonly<Record<string, string | undefined>>
 
 declare const __SW_SOUND_BANK__: import('./sound-bank').SoundBank | null;
 
-declare const __SW_AUDITION_BANK__: {
-    alias: string; index: string; digest: string; presets: { name: string; tags: string[] }[];
-};
+declare const __SW_AUDITION_BANKS__: Array<{
+    alias: string; index: string; digest: string; presets: { name: string; tags: string[]; previewNote?: number }[];
+}>;

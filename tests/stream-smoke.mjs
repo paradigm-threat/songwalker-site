@@ -1620,6 +1620,41 @@ browserSuite: try {
         console.log(`Chrome played ${title} offline with no separate sample requests.`);
         break browserSuite;
     }
+    if (process.env.SONGWALKER_RETRO_DRUMS_ONLY === '1') {
+        await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?retro-drums' });
+        await until(() => evalJs('window.musicPlayAttached'), 'Retro fixture did not initialize');
+        await click('tab-instruments');
+        await click('song-rack-browse');
+        assert.equal(await evalJs('document.activeElement.type'), 'search');
+        await until(() => evalJs("document.querySelector('[data-preset-status]').textContent.includes('results')"),
+            'Preset list did not settle');
+        for (const name of ['Analog 808', 'Hybrid 909', '808 Live Sub Kick']) {
+            await evalJs(`(() => {
+                const input = document.querySelector('#song-rack-browser input[type=search]');
+                input.value = ${JSON.stringify(name)}; input.dispatchEvent(new Event('input'));
+                [...document.querySelectorAll('#song-rack-browser li button')]
+                    .find(button => button.textContent === ${JSON.stringify(name)}).focus();
+            })()`);
+            await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+            await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+            await until(() => evalJs(`document.querySelector('[data-preset-active]').textContent.includes(${JSON.stringify('Play ' + name)})`),
+                `Keyboard selection did not prepare ${name}`).catch(async error => {
+                    const status = await evalJs(`JSON.stringify({ active: document.querySelector('[data-preset-active]').textContent,
+                        status: document.querySelector('[data-preset-status]').textContent, focus: document.activeElement.outerHTML.slice(0, 240) })`);
+                    throw Error(error.message + ': ' + status + ' ' + pageErrors.join(' | '));
+                });
+            await evalJs('window.checkChoirSignal = true; window.choirPeak = 0');
+            await click('song-preview-midi');
+            await until(() => evalJs('window.choirPeak > 0.01'), `No audible preview for ${name}`);
+            await sleep(500);
+        }
+        await evalJs("document.querySelector('#song-rack-browser input[type=search]').focus()");
+        await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+        assert.equal(await evalJs('document.activeElement.id'), 'song-rack-browse');
+        console.log('Chrome verified keyboard kit selection, audible previews, and focus restoration.');
+        break browserSuite;
+    }
     if (process.env.SONGWALKER_RACK_ONLY === '1') {
         const fixture = 'const bass = Oscillator({type:"sine", gain:0.4});\n' +
             'const alias = bass;\n// Keep this with the pad.\nconst pad = Oscillator({gain:0.3, attack:0.01});\n' +

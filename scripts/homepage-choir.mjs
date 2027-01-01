@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { externalAudio } from './release-sample-catalog.mjs';
+import { drum808, drum909, liveRetroVoices, retroDemoSources } from './retro-drum-machines.mjs';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const json = value => Buffer.from(JSON.stringify(value));
@@ -88,27 +89,28 @@ export function homepageChoir() {
     return { source, assets };
 }
 
-function proceduralDrums(directory, name, indexName, voices) {
+function proceduralDrums(directory, name, indexName, voices, sampleRate = rate, metadata) {
     const assets = new Map();
     const integrity = {};
+    const rateScale = sampleRate / rate;
     const zone = (name, midi, seconds, voice) => {
         let noiseState = 100 + midi;
         let previousNoise = 0;
-        const frames = Math.round(rate * seconds);
+        const frames = Math.round(sampleRate * seconds);
         const wave = pcmWave(frames, frame => {
             noiseState = (Math.imul(1664525, noiseState) + 1013904223) >>> 0;
             const noise = noiseState / 0x80000000 - 1;
             const high = (noise - previousNoise) * 0.5;
             previousNoise = noise;
-            return voice(frame / rate, noise, high) * Math.min(1, frame / 25, (frames - frame) / 140);
-        });
+            return voice(frame / sampleRate, noise, high) * Math.min(1, frame / (25 * rateScale), (frames - frame) / (140 * rateScale));
+        }, sampleRate);
         const path = `${name}.wav`;
         integrity[path] = digest(wave);
         assets.set(`${directory}/${path}`, ['audio/wav', wave]);
         return {
             keyRange: { low: midi, high: midi },
             pitch: { rootNote: midi, fineTuneCents: 0 },
-            sampleRate: rate,
+            sampleRate,
             audio: { type: 'external', path, codec: 'wav', sha256: integrity[path] },
         };
     };
@@ -116,14 +118,15 @@ function proceduralDrums(directory, name, indexName, voices) {
     const kitVoices = voices.map(([alias, id, note, label]) => ({ id, note, label, alias }));
     const preset = json({
         format: 'songwalker-preset', version: 1, name, category: 'sampler', tags: ['drums'],
-        metadata: { license: 'MIT', source: 'Songwalker original procedural drum kit' },
+        metadata: metadata ?? { license: 'MIT', source: 'Songwalker original procedural drum kit' },
         kitVoices,
         node: { type: 'sampler', config: { oneShot: true, zones } },
     });
     integrity['kit.json'] = digest(preset);
     const index = json({
         format: 'songwalker-index', version: 1, name: indexName,
-        entries: [{ type: 'preset', name, path: 'kit.json', category: 'sampler', tags: ['drums'] }],
+        entries: [{ type: 'preset', name, path: 'kit.json', category: 'sampler', tags: ['drums'],
+            ...(metadata && { previewNote: voices[0][2] }) }],
         integrity,
     });
     assets.set(`${directory}/index.json`, ['application/json', index]);
@@ -277,14 +280,14 @@ function auditionBank() {
         0.16, { attack: 1.8, decay: 2.0, sustain: 0.71, release: 3.55 },
         { start: 4400, end: 26400 });
 
-    function oscillator(name, path, tags, config, auditionEffects) {
+    function oscillator(name, path, tags, config, auditionEffects, previewNote) {
         add(path, 'application/json', json({
             format: 'songwalker-preset', version: 1, name, category: 'synth', tags,
             metadata: { license: 'MIT', source: 'Original Songwalker audition bank' },
             node: { type: 'oscillator', config },
             ...(auditionEffects && { auditionEffects }),
         }));
-        entries.push({ type: 'preset', name, path, category: 'synth', tags });
+        entries.push({ type: 'preset', name, path, category: 'synth', tags, previewNote });
     }
 
     oscillator('Warm Pad', 'warm-pad.json', ['audition', 'pad', 'additive'], {
@@ -346,6 +349,10 @@ function auditionBank() {
         { Delay: { seconds: 0.30, feedback: 0.31, mix: 0.19 } },
         { Reverb: { room_size: 0.42, damping: 0.68, mix: 0.04 } },
     ]);
+
+    for (const { name, path, tags, config, previewNote } of liveRetroVoices) {
+        oscillator(name, path, tags, config, undefined, previewNote);
+    }
 
     const index = json({ format: 'songwalker-index', version: 1, name: 'Synth Audition', entries, integrity });
     assets.set(directory + '/index.json', ['application/json', index]);
@@ -456,6 +463,14 @@ export function homepageExamples() {
     const rhythm = proceduralDrums('songwalker-rhythm/v1', 'Rhythm Kit', 'Rhythm drums', [...workshopVoices, ride]);
     const electro = proceduralDrums('songwalker-electro/v1', 'Electro Kit', 'Electro drums', electroVoices);
     const retro = proceduralDrums('snesology-retro/v1', 'Retro Kit', 'SNESology Retro Drums', retroVoices);
+    const retroMetadata = { license: 'CC0-1.0', source: 'Original SongWalker synthesized percussion' };
+    const analog808 = proceduralDrums('songwalker-808/v1', 'Analog 808', 'SongWalker 808', drum808, 44_100, retroMetadata);
+    const hybrid909 = proceduralDrums('songwalker-909/v1', 'Hybrid 909', 'SongWalker 909', drum909, 44_100, retroMetadata);
+    const audition = auditionBank();
+    const retroDemos = retroDemoSources({
+        analog808: analog808.digest, hybrid909: hybrid909.digest,
+        audition: digest(audition.get('songwalker-audition/v1/index.json')[1]),
+    });
     const chiptune = readFileSync(new URL('../src/examples/chiptune-march.sw', import.meta.url), 'utf8')
         .replace('@RETRO_INDEX_SHA256@', retro.digest);
     const synthWaves = readFileSync(new URL('../src/examples/synth-waves.sw', import.meta.url), 'utf8')
@@ -463,7 +478,8 @@ export function homepageExamples() {
     const source = readFileSync(new URL('../src/examples/first-groove.sw', import.meta.url), 'utf8')
         .replace('@DRUM_INDEX_SHA256@', drums.digest);
     const assets = new Map([
-        ...choir.assets, ...phraseExampleAssets(), ...vowelChoirAssets(), ...auditionBank(), ...drums.assets, ...rhythm.assets, ...electro.assets, ...retro.assets,
+        ...choir.assets, ...phraseExampleAssets(), ...vowelChoirAssets(), ...audition, ...drums.assets, ...rhythm.assets, ...electro.assets, ...retro.assets,
+        ...analog808.assets, ...hybrid909.assets, ...retroDemos,
         ['songs/first-groove.sw', ['text/plain; charset=utf-8', Buffer.from(source)]],
         ['songs/synth-waves.sw', ['text/plain; charset=utf-8', Buffer.from(synthWaves)]],
         ['songs/chiptune-march.sw', ['text/plain; charset=utf-8', Buffer.from(chiptune)]],

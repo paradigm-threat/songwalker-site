@@ -58,13 +58,18 @@ try {
 } catch {
     throw Error('Build the Songwalker SDK with the silent-binding Core and set SONGWALKER_JS_DIST to its dist directory.');
 }
-const auditionIndex = examples.assets.get('songwalker-audition/v1/index.json')![1];
-const auditionBank = {
-    alias: 'Audition',
-    index: './songwalker-audition/v1/index.json',
-    digest: createHash('sha256').update(auditionIndex).digest('hex'),
-    presets: JSON.parse(auditionIndex.toString()).entries as Array<{ name: string; tags: string[] }>,
-};
+const auditionBanks = [
+    ['Audition', 'songwalker-audition/v1/index.json'],
+    ['Analog808', 'songwalker-808/v1/index.json'],
+    ['Hybrid909', 'songwalker-909/v1/index.json'],
+].map(([alias, path]) => {
+    const bytes = examples.assets.get(path)![1];
+    return {
+        alias, index: './' + path,
+        digest: createHash('sha256').update(bytes).digest('hex'),
+        presets: JSON.parse(bytes.toString()).entries as Array<{ name: string; tags: string[]; previewNote?: number }>,
+    };
+});
 
 const modern = await addModernEssentials(examples.assets,
     process.env.SONGWALKER_MODERN_CATALOG || process.env.SONGWALKER_EXAMPLE_CATALOG);
@@ -212,7 +217,7 @@ export default defineConfig(async ({ command, mode }) => {
         define: {
             __SW_DEFAULT_EXAMPLE__: JSON.stringify(examples.source),
             __SW_SOUND_BANK__: JSON.stringify(modern),
-            __SW_AUDITION_BANK__: JSON.stringify(auditionBank),
+            __SW_AUDITION_BANKS__: JSON.stringify(auditionBanks),
             __SW_EXAMPLE_PATHS__: JSON.stringify(archivePaths),
             'import.meta.env.VITE_LIBRARY_URL': JSON.stringify(process.env.VITE_LIBRARY_URL ||
                 (isSnesology ? 'https://snesology-daa154.gitlab.io' : 'https://clevertree.github.io/songwalker-library')),

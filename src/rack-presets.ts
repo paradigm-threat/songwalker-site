@@ -10,6 +10,7 @@ export type RackPreset = {
     config?: Instrument;
     library?: SampleLibrary;
     tags?: string[];
+    previewNote?: number;
     collection?: string;
 };
 
