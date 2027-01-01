@@ -23,23 +23,10 @@ track clavinet() {
 
     // Funky clavinet riff
     for (let i = 0; i < 2; i++) {
-        E4
-        .; . E4
-        .; . G4
-        .; . E4
-        .; .
-        . A4
-        .; . G4
-        . E4
-        .; .; .; .
-        E4
-        .; . E4
-        .; . G4
-        .; . A4
-        .; .
-        G4
-        . E4
-        .; .; .; .; .; .; .
+        E4 .; . E4 .; . G4 .; . E4 .; .
+        . A4 .; . G4 . E4 .; .; .; .
+        E4 .; . E4 .; . G4 .; . A4 .; .
+        G4 . E4 .; .; .; .; .; .; .
     }
 }
 
@@ -48,23 +35,10 @@ track slap_bass() {
     track.noteLength = 1/8
 
     for (let i = 0; i < 2; i++) {
-        E2
-        .; .; . E2
-        .; . G2
-        .; .; .
-        A2
-        .; .; . E2
-        .; .; . G2
-        . E2
-        .
-        E2
-        .; .; . E2
-        .; . G2
-        .; .; .
-        A2
-        .; . G2
-        .; . E2
-        .; .; .; .
+        E2 .; .; . E2 .; . G2 .; .; .
+        A2 .; .; . E2 .; .; . G2 . E2 .
+        E2 .; .; . E2 .; . G2 .; .; .
+        A2 .; . G2 .; . E2 .; .; .; .
     }
 }
 
@@ -72,12 +46,6 @@ track groove() {
     track.instrument = drums
     track.noteLength = 1/8
     for (let i = 0; i < 4; i++) {
-        kick
-        . hat
-        .; . hat
-        . snare
-        . hat
-        .; . hat
-        .
+        kick . hat .; . hat . snare . hat .; . hat .
     }
 }

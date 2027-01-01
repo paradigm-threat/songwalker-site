@@ -2773,7 +2773,33 @@ async function main() {
                 .catch(error => showStatusError(String(error)));
         }
     });
+    const formatStyle = document.querySelector<HTMLSelectElement>('#song-format-style')!;
+    formatStyle.value = readWorkspacePreference('format-style') === 'expanded' ? 'expanded' : 'inline';
+    formatStyle.onchange = () => saveWorkspacePreference('format-style', formatStyle.value);
+
     mountSongCommands({
+        formatSource() {
+            if (recorder.isBusy() || workspace.recordingLocked()) return;
+            workspace.focusCode();
+            const status = document.getElementById('song-edit-status')!;
+            const model = editor.getModel()!;
+            const source = model.getValue();
+            try {
+                const project = openedArchive ? archiveRevisions.get(activePins) : undefined;
+                if (openedArchive && !project) throw Error('The open archive is unavailable.');
+                const formatted = SongDocument.format_source(source, formatStyle.value, project);
+                if (formatted === source) {
+                    status.textContent = 'Source already follows the selected format.';
+                    return;
+                }
+                editor.pushUndoStop();
+                editor.executeEdits('songwalker-format', [{ range: model.getFullModelRange(), text: formatted }]);
+                editor.pushUndoStop();
+                status.textContent = 'Source formatted.';
+            } catch (error) {
+                showStatusError('Could not format source. ' + String(error));
+            }
+        },
         samplerAnalysis: openSamplerAnalysis,
         arranging: () => document.querySelector<HTMLSelectElement>('#song-view')?.value === 'arrange',
         recording: recorder.isBusy,

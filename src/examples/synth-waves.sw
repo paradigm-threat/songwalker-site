@@ -47,31 +47,23 @@ leadPhrase();
 track percussion() {
     track.instrument = drums;
     for (let bar = 0; bar < 4; bar++) {
-        kick*103@0.22
-        1/2
-        hat*55@0.1
-        1/2
-        clap*106@0.2
-        1/2
-        hat*43@0.1
-        1/2
-        kick*94@0.22
-        1/2
-        hat*53@0.1
-        1/2
-        clap*106@0.2
-        1/2
-        openhat*43@0.18
-        1/2
+        kick*103@.22 1/2
+        hat*55@.1 1/2
+        clap*106@.2 1/2
+        hat*43@.1 1/2
+        kick*94@.22 1/2
+        hat*53@.1 1/2
+        clap*106@.2 1/2
+        openhat*43@.18 1/2
     }
 }
 
 track bassPulse() {
     track.instrument = bass;
-    C3*75@0.7 2 G2*67@0.65 2
-    F2*75@0.7 2 C3*67@0.65 2
-    G2*75@0.7 2 D3*67@0.65 2
-    C3*73@0.7 2 G2*70@0.65 2
+    C3*75@.7 2 G2*67@.65 2
+    F2*75@.7 2 C3*67@.65 2
+    G2*75@.7 2 D3*67@.65 2
+    C3*73@.7 2 G2*70@.65 2
 }
 
 // Use the same major chord at hand-picked roots in C major.
@@ -92,8 +84,8 @@ track warmChord() {
 track leadPhrase() {
     track.instrument = lead;
     track.effects = [partCompressor, leadEcho, leadRoom];
-    E4*80@0.31 2 G4*72@0.25 2
-    A4*77@0.29 2 C5*66@0.25 2
-    G4*76@0.30 2 D5*74@0.25 2
-    E5*77@0.29 2 C5*70@0.27 0.5
+    E4*80@.31 2 G4*72@.25 2
+    A4*77@.29 2 C5*66@.25 2
+    G4*76@.30 2 D5*74@.25 2
+    E5*77@.29 2 C5*70@.27 0.5
 }

@@ -64,6 +64,22 @@ compares the homepage entry, example list, and app runtime with the built
 artifact without requesting audio assets. For a Developer
 Mode preview of a LAN-hosted build, add `--preview` after the output path. That
 uses the separate SongWalker Preview app ID.
+## Format SongWalker source
+
+Open **Commands → Format SongWalker source** to format the current draft in one
+undo step. **Settings → Editor → Source format style** remembers the selected
+style. Inline waits puts a wait after the preceding note when the compiler can
+preserve playback. It spells positive fractional gates such as `@0.64` as
+`@.64` without rounding. Separate waits puts a note’s step on a new line.
+Both styles preserve comments, references, and symbolic waits such as `.` and
+`..`. Use a current SongWalker version to open files with leading-dot decimals.
+
+The CLI uses the same formatter for `.sw` and `.swa`. Run
+`songwalker_cli format song.sw` to preview, add `--check` to check without saving,
+or use `--write` to apply. Use `--style expanded` for separate waits. Archive
+formatting verifies the assembled score after reopening the project and keeps
+the packed audio assets and external references.
+
 ## Detect Notes and Phrase Sampler
 
 Open **Detect Notes** in the Editor and select up to 30 seconds from a local

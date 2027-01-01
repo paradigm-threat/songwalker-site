@@ -20,23 +20,17 @@ track melody() {
     track.tuningPitch = 432;
 
     // This first note stays dry while the next note plays through both effects.
-    A4@2
-    1
+    A4@2 1
     track.effects = [echo];
     track.effects.push(room);
-    C5@2
-    1
+    C5@2 1
     track.effects = [];
-    G4@1
-    1
+    G4@1 1
 }
 
 track anchor() {
     track.instrument = low;
-    A3@1
-    1
-    E4@1
-    1
-    A3@1
-    1
+    A3@1 1
+    E4@1 1
+    A3@1 1
 }

@@ -5,6 +5,7 @@ type Host = {
     showTab: (id: string, focus?: boolean) => void;
     showView: (id: string, focus?: boolean) => void;
     showCode: () => void;
+    formatSource: () => void;
     browseSongProjects: (playlist: string) => void;
     codeOutline: () => Pick<Command, 'label' | 'run'>[];
 };
@@ -130,6 +131,7 @@ export function mountSongCommands(host: Host) {
         arrange('Set loop end at playhead', 'arrange-set-b', ']'),
         arrange('Toggle loop range', 'arrange-loop', 'L'),
         arrange('Clear loop range', 'arrange-clear-loop'),
+        { label: 'Format SongWalker source', group: 'Edit', run: host.formatSource, enabled: () => !host.recording() },
         control('Edit', 'Undo', 'song-undo', 'Z', 'visual'),
         control('Edit', 'Redo', 'song-redo', 'Y', 'visual'),
         control('Edit', 'Add note', 'song-add'),

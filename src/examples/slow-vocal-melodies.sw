@@ -43,15 +43,15 @@ track newMelody() {
     E5@1.02 0.9
     A5@1.02 0.9
     F#5@1.02 0.9
-    E5@0.9
+    E5@.9
 }
 
 track alternateMelody() {
     track.instrument = hard;
-    C#5@0.9 0.9
-    G#5@0.9 0.9
-    D#5@0.9 0.9
-    B5@0.9
+    C#5@.9 0.9
+    G#5@.9 0.9
+    D#5@.9 0.9
+    B5@.9
 }
 
 track verse() {
@@ -91,22 +91,22 @@ track foundation() {
 track pulse() {
     track.instrument = drums;
     track.gain = 0.48;
-    kick*72@0.22 hat*36@0.13 0.5
-    hat*30@0.12 0.5
-    snare*54@0.19 hat*34@0.12 0.5
-    hat*28@0.12 0.5
-    kick*62@0.21 0.75
-    kick*42@0.16 0.25
-    snare*55@0.20 hat*36@0.12 0.5
-    hat*28@0.12 0.5
+    kick*72@.22 hat*36@.13 0.5
+    hat*30@.12 0.5
+    snare*54@.19 hat*34@.12 0.5
+    hat*28@.12 0.5
+    kick*62@.21 0.75
+    kick*42@.16 0.25
+    snare*55@.20 hat*36@.12 0.5
+    hat*28@.12 0.5
 }
 
 track bassline() {
     track.instrument = bass;
-    C#2*72@1.25 1.5 G#2*47@0.32 0.5
-    A1*68@1.2 1.5 E2*52@0.34 0.5
-    E2*70@1.25 1.5 B2*49@0.32 0.5
-    B1*67@1.15 1.5 F#2*48@0.38 0.5
+    C#2*72@1.25 1.5 G#2*47@.32 0.5
+    A1*68@1.2 1.5 E2*52@.34 0.5
+    E2*70@1.25 1.5 B2*49@.32 0.5
+    B1*67@1.15 1.5 F#2*48@.38 0.5
 }
 
 track chords() {
@@ -122,15 +122,14 @@ track verseLead() {
     track.instrument = natural;
     track.gain = 0.76;
     track.effects = [vocalRoom];
-    E5@1.18 1.0 G#5@0.93 0.75 E5@1.2
+    E5@1.18 1.0 G#5@.93 0.75 E5@1.2
 }
 
 track chorusLead() {
     track.instrument = natural;
     track.gain = 0.77;
     track.effects = [vocalRoom];
-    G#5@1.07 0.92 A5@1.25 1.1 E5@1.48
-    2.0
+    G#5@1.07 0.92 A5@1.25 1.1 E5@1.48 2.0
     verseLead();
 }
 
@@ -138,7 +137,7 @@ track alternateLead() {
     track.instrument = natural;
     track.gain = 0.70;
     track.effects = [vocalRoom];
-    C#5@0.95 0.83 E5@0.95 0.82 G#5@1.42
+    C#5@.95 0.83 E5@.95 0.82 G#5@1.42
 }
 
 track upperLine() {
@@ -159,7 +158,7 @@ track lowerAnswer() {
     track.instrument = lowerVoice;
     track.gain = 0.33;
     track.effects = [vocalRoom];
-    G#4@0.88 0.72 E4@1.35
+    G#4@.88 0.72 E4@1.35
 }
 
 track lowerCounter() {

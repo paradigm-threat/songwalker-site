@@ -16,25 +16,15 @@ track main() {
     track.noteLength = 1/2
 
     // Layered sampled choir and oscillator
-    C4
-    1/1
-    E4
-    1/2  G4
-    1/2
-    A4
-    1/1
-    G4
-    1/2  E4
-    1/2
+    C4 1/1
+    E4 1/2  G4 1/2
+    A4 1/1
+    G4 1/2  E4 1/2
 
-    C4 E4 G4
-    1/2
-    F4 A4 C5
-    1/2
-    G4 B4 D5
-    1/1
-    C4 E4 G4
-    1/2
+    C4 E4 G4 1/2
+    F4 A4 C5 1/2
+    G4 B4 D5 1/1
+    C4 E4 G4 1/2
 }
 
 track counter() {
@@ -43,17 +33,7 @@ track counter() {
 
     // Oscillator countermelody
     1/2
-    G5
-    1/4  E5
-    1/4  C5
-    1/4  D5
-    1/4  E5
+    G5 1/4  E5 1/4  C5 1/4  D5 1/4  E5 1/2
     1/2
-    1/2
-    A5
-    1/4  G5
-    1/4  E5
-    1/4  D5
-    1/4  C5
-    1/2
+    A5 1/4  G5 1/4  E5 1/4  D5 1/4  C5 1/2
 }
