@@ -84,6 +84,8 @@ const exampleList = [
     ...(modern ? modernExamples.map(([slug, name]) => [slug, name]) : []),
 ].filter(([, , needsCatalog]) => !needsCatalog || sampleCatalog) as [string, string, boolean?][];
 
+const exampleCatalog: Record<string, unknown> = {};
+
 async function examplePlugin(build: boolean) {
     const slugs = exampleList.map(([slug]) => slug);
     examples.assets.set('licenses/CMUDICT-LICENSE.txt', [
@@ -95,6 +97,12 @@ async function examplePlugin(build: boolean) {
         const key = `songs/${slug}.sw`;
         if (!examples.assets.has(key)) {
             examples.assets.set(key, ['text/plain; charset=utf-8', readFileSync(resolve(exampleDirectory, slug + '.sw'))]);
+        }
+        const asset = examples.assets.get(key);
+        if (asset && typeof coreBindings.inspect_song_metadata === 'function') {
+            const bytes = typeof asset[1] === 'string' ? Buffer.from(asset[1]) : asset[1];
+            const info = JSON.parse(coreBindings.inspect_song_metadata(bytes));
+            if (info.catalog) exampleCatalog[slug] = info.catalog;
         }
     }
     return homepageExamplesPlugin(examples, sdkDirectory, build, slugs);
@@ -217,6 +225,7 @@ export default defineConfig(async ({ command, mode }) => {
         plugins: [siteBranding(), plugin, ...(mode === 'site-release' ? [verifySiteInstrumentRuntime(archivePaths)] : [])],
         define: {
             __SW_DEFAULT_EXAMPLE__: JSON.stringify(examples.source),
+            __SW_EXAMPLE_CATALOG__: JSON.stringify(exampleCatalog),
             __SW_SOUND_BANK__: JSON.stringify(modern),
             __SW_AUDITION_BANKS__: JSON.stringify(auditionBanks),
             __SW_EXAMPLE_PATHS__: JSON.stringify(archivePaths),
