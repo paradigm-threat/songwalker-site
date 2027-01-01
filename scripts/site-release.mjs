@@ -11,6 +11,7 @@ const runtimeFiles = [
     'shared-music/ct-music.js',
     'shared-music/media-controller.js',
     'shared-music/music-studio.js',
+    'shared-music/music-queue.js',
     'shared-music/music-vgm.js',
     'shared-music/wasm/ct_music_core_bg.wasm',
     'shared-music/wasm/ct_vgm.wasm',

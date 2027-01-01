@@ -8,9 +8,10 @@ actual="$(git -C "$catalog" rev-parse HEAD)"
 music="$catalog/assets/components/music"
 test -r "$music/ct-music.js"
 test -r "$music/music-studio.js"
+test -r "$music/music-queue.js"
 target=public/shared-music
 mkdir -p "$target"
-for name in ct-music.js music-{capabilities,core,channel,library,local,vgm,soulseek,output,studio}.js \
+for name in ct-music.js music-{capabilities,core,queue,channel,library,local,vgm,soulseek,output,studio}.js \
   music-theme.css music-packs.json library-defaults.json fonts icons app-icon wasm archive; do
     if [[ -e "$music/$name" ]]; then
         cp -R "$music/$name" "$target/"

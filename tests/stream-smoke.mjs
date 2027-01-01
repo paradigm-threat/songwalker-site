@@ -1581,7 +1581,7 @@ browserSuite: try {
             assert.ok(archive.length <= 5_000_000 && manifest.files.every(file => 'embedded' in file.storage), slug);
             const previous = archiveRequests.length;
             await send('Page.navigate', { url: 'http://127.0.0.1:' + server.address().port + '/?example=' + slug });
-            await until(() => evalJs(`window.musicPlayAttached &&
+            await until(() => evalJs(`window.musicPlayAttached && document.querySelector('ct-music .ct-music-sheet') &&
                 document.querySelector('#status').hasAttribute('data-example-ready') &&
                 document.querySelector('#save-btn').textContent === 'Download .swa'`), slug + ' did not open from its archive');
             assert.deepEqual(archiveRequests.slice(previous), [archivePath(slug, archive)], slug);
