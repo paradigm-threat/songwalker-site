@@ -8,7 +8,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homepageExamples, homepageExamplesPlugin } from '../scripts/homepage-choir.mjs';
 import { addVocalExamples } from '../scripts/vocal-examples.mjs';
 import { bundledExamples } from '../scripts/example-list.mjs';
-import { addSampleInstrument, changeSampleMappings, changeSampleZones, copySampleInstrument, mappingError, sampleZones } from '../src/archive-samples.ts';
+import { addSampleInstrument, changeSampleMappings, changeSampleZones, copySampleInstrument, mappingError, sampleZones, unusedProjectRecordings, writeArchive } from '../src/archive-samples.ts';
 import { availableSampleRange } from '../src/sample-key-map.ts';
 import { addReleaseSampleCatalog } from '../scripts/release-sample-catalog.mjs';
 import { configurationFoldDelimiters, inlineInstrumentFold, SoundSource } from '../src/sound-edit.ts';
@@ -67,6 +67,74 @@ test('a sampler replacement and removal preserve the recording used by another z
     assert.deepEqual(after.zones[0].sample().bytes, newWave);
     assert.deepEqual(after.zones[1].sample().bytes, oldWave);
     assert.deepEqual(before.zones[1].sample().bytes, oldWave);
+});
+
+test('optional sampler cleanup removes only provably unused project WAV files', async t => {
+    const { assets } = homepageExamples();
+    const sample = { label: 'Recording', bytes: new Uint8Array(assets.get('songwalker-drums/kick.wav')[1]), rate: 22050 };
+    const mapping = { low: 52, high: 52, root: 52, cents: 0, fixedPitch: false };
+    const opened = [];
+    t.after(() => opened.forEach(archive => archive.free()));
+    const open = bytes => {
+        const archive = openSongArchive(bytes);
+        opened.push(archive);
+        return { archive, libraries: inspect_song(archive.playbackSource()).libraries };
+    };
+    const created = await addSampleInstrument('C4 1', undefined, [], sample, mapping);
+    const original = open(created.bytes);
+    const [zone] = sampleZones(original.archive, original.libraries, created.reference);
+    const existingPath = zone.asset;
+    const cleanup = ({ archive, libraries }, source = created.source, edits = []) =>
+        changeSampleZones(source, archive, libraries, created.reference, edits, undefined, true);
+    const contains = (archive, path) => archive.manifest.files.some(file => file.path === path);
+    const defaultEdit = await changeSampleZones(created.source, original.archive, original.libraries, created.reference, []);
+    assert.equal(contains(open(defaultEdit.bytes).archive, existingPath), true);
+    assert.equal(defaultEdit.removedRecordings, undefined);
+    assert.deepEqual(unusedProjectRecordings(created.source, original.archive, original.libraries, created.reference, [])
+        .map(recording => recording.notes), [['E3']]);
+
+    const optIn = await cleanup(original);
+    const cleaned = open(optIn.bytes);
+    assert.equal(optIn.removedRecordings, 1);
+    assert.equal(contains(cleaned.archive, existingPath), false);
+    const index = JSON.parse(new TextDecoder().decode(cleaned.archive.embeddedFile('project-samples/index.json')));
+    assert.equal(existingPath.split('/').at(-1) in index.integrity, false);
+    assert.deepEqual(sampleZones(cleaned.archive, cleaned.libraries, created.reference), []);
+    assert.deepEqual(original.archive.embeddedFile(existingPath), sample.bytes);
+
+    const shared = await changeSampleZones(created.source, original.archive, original.libraries, created.reference, [
+        { original: 0, mapping },
+        { sample, mapping: { ...mapping, low: 53, high: 53 } },
+        { sample, mapping: { ...mapping, low: 54, high: 54 } },
+    ]);
+    const sharedProject = open(shared.bytes);
+    const sharedZones = sampleZones(sharedProject.archive, sharedProject.libraries, created.reference);
+    assert.equal(sharedZones[1].asset, sharedZones[2].asset);
+    const remaining = await cleanup(sharedProject, shared.source, [
+        { original: 0, mapping }, { original: 2, mapping: sharedZones[2].mapping },
+    ]);
+    assert.equal(remaining.removedRecordings, undefined);
+    const reopened = open(remaining.bytes);
+    assert.deepEqual(sampleZones(reopened.archive, reopened.libraries, created.reference)[1].sample().bytes, sample.bytes);
+
+    const encoded = '/' + existingPath.replace(/([a-f])(?=[0-9a-f-]+[.]wav$)/, match => '%' + match.charCodeAt(0).toString(16));
+    const otherUsers = [
+        { path: 'other-voice.json', content: JSON.stringify({ nested: { audio: { url: encoded } } }) },
+        { path: 'included.sw', content: '// Load independently: ' + existingPath },
+        { path: 'opaque.dat', content: 'unrecognized project attachment' },
+    ];
+    for (const { path, content } of otherUsers) {
+        const withReference = open(writeArchive(created.source, original.archive, [
+            { path, reference: './' + path, bytes: new TextEncoder().encode(content) },
+        ]));
+        const result = await cleanup(withReference);
+        assert.equal(result.removedRecordings, undefined, path);
+        assert.equal(contains(open(result.bytes).archive, existingPath), true, path);
+    }
+
+    const remap = await cleanup(original, created.source, [{ original: 0, mapping: { ...mapping, root: 60 } }]);
+    assert.equal(remap.removedRecordings, undefined);
+    assert.equal(contains(open(remap.bytes).archive, existingPath), true);
 });
 
 test('Fill gap honors occupied keys and leaves unrelated velocity layers alone', () => {
