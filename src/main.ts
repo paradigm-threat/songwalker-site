@@ -1398,7 +1398,7 @@ async function main() {
     const auditionVisible = () => noteDetection.open() || !instrumentView.closest('[hidden]');
     const bank = __SW_SOUND_BANK__;
     const factory = bank ? factoryLibrary(bank) : undefined;
-    type PreviewSound = { id: string; name: string; canonical?: string; config?: Instrument; span?: { start: number; end: number }; factory?: boolean; catalog?: boolean; library?: SampleLibrary };
+    type PreviewSound = { id: string; name: string; canonical?: string; config?: Instrument; span?: { start: number; end: number }; factory?: boolean; catalog?: boolean; library?: SampleLibrary; previewNote?: number };
     const sinePreview: PreviewSound = { id: 'fallback:sine', name: 'Sine wave (audition only)', config: { waveform: 'sine' } };
     let previewSounds: PreviewSound[] = [];
     let previewRevision = -1;
@@ -1564,13 +1564,12 @@ async function main() {
     );
 
     function builtinPresets(): RackPreset[] {
-        const auditionBank = __SW_AUDITION_BANK__;
-        const presets: RackPreset[] = auditionBank.presets.map(preset => ({
-            catalog: 'Songwalker', mirrored: 'SNESology', name: preset.name, tags: preset.tags,
+        const presets = __SW_AUDITION_BANKS__.flatMap(auditionBank => auditionBank.presets.map((preset): RackPreset => ({
+            catalog: 'Songwalker', mirrored: 'SNESology', name: preset.name, tags: preset.tags, previewNote: preset.previewNote,
             reference: auditionBank.alias + '/' + preset.name,
             library: { alias: auditionBank.alias, sha256: auditionBank.digest,
                 index: new URL(auditionBank.index, document.baseURI).href },
-        }));
+        })));
         if (bank && factory) presets.push(...bank.presets.map((preset): RackPreset => ({
             catalog: 'Songwalker', name: preset.name, tags: preset.tags, reference: bank.alias + '/' + preset.name,
             library: { ...factory, index: new URL(factory.index, document.baseURI).href },
@@ -1593,7 +1592,7 @@ async function main() {
             async select(preset) {
                 showSounds('instruments');
                 catalogSound = { id: 'catalog:' + preset.reference, name: preset.name, catalog: true,
-                    library: preset.library, config: preset.config ?? { waveform: 'triangle', preset_ref: preset.reference } };
+                    library: preset.library, previewNote: preset.previewNote, config: preset.config ?? { waveform: 'triangle', preset_ref: preset.reference } };
                 selectMidiSound(catalogSound);
                 const signal = auditionRequest.signal;
                 const unlocking = auditionPlayer.unlock().then(() => configureOutput(auditionPlayer));
@@ -1991,7 +1990,9 @@ async function main() {
             }
         }
     }
-    previewButton.onclick = () => { void auditionInstrument(60, 90, true, true, samplePiano()); };
+    previewButton.onclick = () => {
+        void auditionInstrument(catalogSound?.previewNote ?? 60, 90, true, true, samplePiano());
+    };
     document.addEventListener('workspacechange', () => {
         if (auditionVisible()) refreshSelectedEditor();
         else rackPresets.close();

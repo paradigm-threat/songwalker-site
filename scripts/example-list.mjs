@@ -26,4 +26,8 @@ export const bundledExamples = [
     ['composite-demo', 'Composite Demo'],
     ['night-shift', 'Night Shift'],
     ['signal-paths', 'Signal Paths'],
+    ['neon-transit', 'Neon Transit'],
+    ['neon-transit-live', 'Neon Transit (Live 808)'],
+    ['warehouse-relay', 'Warehouse Relay'],
+    ['kick-circuit-comparison', 'Kick Circuit Comparison'],
 ];
