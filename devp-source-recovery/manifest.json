@@ -1,0 +1,48 @@
+{
+  "project": "clevertree/songwalker-web",
+  "snapshots": [
+    {
+      "directory": "songwalker-combined-release.dXGjlilE--web",
+      "original_base": "051a1b22d4941ace8cc047716c053dc799adf307",
+      "files": [
+        {
+          "path": "tests/.live-studio-phrase-network.mjs",
+          "status": "??",
+          "git_blob": "eafc8fd16ede0a74739eb390e8fd0af2cc070c8e"
+        },
+        {
+          "path": "tests/.live-studio-phrase.mjs",
+          "status": "??",
+          "git_blob": "fb1cf4ea139e8d18f79c89744d6efe09e0baa42f"
+        }
+      ]
+    },
+    {
+      "directory": "songwalker-mastering-release.QjoVyo--web",
+      "original_base": "e6643b0d7294b1280732ec3b64fc5c38e8f339c8",
+      "files": [
+        {
+          "path": "tests/.live-demo-loudness.mjs",
+          "status": "??",
+          "git_blob": "9093ddd9dbef65823d1f99851070e936c275a80a"
+        },
+        {
+          "path": "tests/.live-mastering-smoke.mjs",
+          "status": "??",
+          "git_blob": "2b553ac31f7e92e291b08f051bfc0e70e4c390d8"
+        }
+      ]
+    },
+    {
+      "directory": "songwalker-speech-bends.i3cRHVFb--web",
+      "original_base": "89a61a6b80360dccefa8ef35a6c84f3d5cd599f3",
+      "files": [
+        {
+          "path": "tests/.speech-bends-live.mjs",
+          "status": "??",
+          "git_blob": "15316d02a560f287d57b539d461bcc27e37d1d96"
+        }
+      ]
+    }
+  ]
+}
