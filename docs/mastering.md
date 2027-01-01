@@ -43,7 +43,7 @@ FFmpeg measured all 19 bundled stereo WAV exports using their pinned samples and
 | Slow Echo | −16 | −16.0 / −5.8 | −16.0 / −5.8 | −16.1 / −5.8 |
 | Synth Waves | −16 | −16.2 / −1.2 | −16.2 / −1.2 | −16.2 / −1.2 |
 | Tidal Sleep | −20 | −32.3 / −23.1 | −20.0 / −10.8 | −20.0 / −10.9 |
-| Voice Greeting | −16 | −16.0 / −13.6 | −16.0 / −13.6 | −16.2 / −13.7 |
+| Voice Greeting | −16 | −16.0 / −13.6 | −17.5 / −5.6 | −17.5 / −5.6 |
 
 432 Hz Meditation, Ambient Drift, Evening Choir and Tidal Sleep use the quieter −20 LUFS target. Rock Beat stays below its loudness target to preserve its drum transients. The 19-demo release uses the verified sample catalog and Modern Essentials factory bank.
 

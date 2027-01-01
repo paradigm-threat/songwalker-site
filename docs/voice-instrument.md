@@ -25,7 +25,7 @@ A trailing hyphen joins syllables for whole-word pronunciation (such as `"Hel-"`
 
 A bend only connects overlapping sung cues belonging to one instrument binding in one executing track call. Natural speech and consonant tails can overlap independently. The instrument settings editor previews changes before Apply. Edit quoted text and written pitches in Code. The visual views show the cues and can take you to their source.
 
-**Voice Greeting** demonstrates both bend modes. The soft voice glides up a fifth on “hello” with a held attack. The robot voice glides down a fifth on “hear” after retriggering. The bright voice then sings two separate notes at their written pitches.
+**Voice Greeting** speaks a short line, then sings it twice. The soft voice bends up a fifth on “you” without restarting the attack. On the second pass, it bends down a fifth on “you” and starts a fresh attack. Both sung passes use a quiet echo and a small room reverb. The spoken line stays dry. Leave space after words with final consonants when using natural release. Sustain the vowel on a longer note and let the end of the word remain brief.
 
 ## Starter voices and exact playback
 

@@ -188,6 +188,25 @@ browserSuite: try {
           };`,
     });
     await send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+    if (process.env.SONGWALKER_VOICE_ONLY === '1') {
+        await send('Network.enable');
+        const address = 'http://127.0.0.1:' + server.address().port + '/?example=voice-greeting';
+        await send('Page.navigate', { url: address });
+        await until(() => evalJs(`window.musicPlayAttached &&
+            document.querySelector('#status').hasAttribute('data-example-ready') &&
+            document.querySelector('#save-btn').textContent === 'Download .swa'`), 'Voice Greeting archive did not open');
+        assert.equal(archiveRequests.length, 1);
+        assert.match(archiveRequests[0], /^\/songs\/voice-greeting-[a-f0-9]{16}\.swa$/);
+        await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+        await evalJs(`document.querySelector('#play-btn').click()`);
+        await until(() => evalJs('window.audioChunks.length >= 5'), 'Voice Greeting did not render offline');
+        assert.equal(await evalJs(`document.querySelector('#status-errors').textContent`), '');
+        assert.equal(await evalJs(`document.querySelector('#status-warnings').textContent`), '');
+        assert.deepEqual(pageErrors, []);
+        await evalJs(`document.querySelector('#stop-btn').click()`);
+        console.log('Chrome opened the versioned Voice Greeting archive and played it offline.');
+        break browserSuite;
+    }
     if (process.env.SONGWALKER_MASTERING_ONLY === '1') {
         const address = 'http://127.0.0.1:' + server.address().port + '/?mastering-test#song-editor';
         await send('Page.navigate', { url: address });
@@ -636,7 +655,7 @@ browserSuite: try {
                 throw Error(error.message + ' ' + JSON.stringify(state));
             }
         }
-        await openInstrumentPage('example=voice-greeting', 'soft');
+        await openInstrumentPage('example=voice-greeting', 'speaker');
         await until(() => fieldAvailable('formant_scale'), 'The Voice hook did not render formant scaling');
         await openInstrumentPage('example=sleep-choir', 'choir');
         await until(() => evalJs(`document.querySelector('${inspector}').textContent.includes('pinned preset')`),
