@@ -53,7 +53,7 @@ then compare the hosted build with it after the Relay park publication.
 revision="$(git rev-parse HEAD)"
 npm run verify:release -- dist "$revision"
 npm run verify:release -- 'https://songwalker.net/?tv=1' "$revision" dist
-npm run build:webos -- 'https://songwalker.net/' .songwalker-build/webos
+npm run build:webos -- 'https://songwalker.net/' .songwalker-build/webos --expect-revision "$revision"
 ```
 
 For the public build, set `SONGWALKER_EXAMPLE_CATALOG` to the materialized
@@ -61,7 +61,7 @@ local release catalog. Include the Modern Essentials bank in that directory
 or provide it through `SONGWALKER_MODERN_CATALOG`. These inputs preserve the
 complete example library when the default queue is seeded. The verification
 compares the homepage entry, example list, and app runtime with the built
-artifact without requesting audio assets. For a Developer
+artifact without requesting audio assets. With `--expect-revision`, packaging stops before creating an IPK if the hosted TV entry, source revision, or runtime does not match the release manifest. For a Developer
 Mode preview of a LAN-hosted build, add `--preview` after the output path. That
 uses the separate SongWalker Preview app ID.
 ## Format SongWalker source
