@@ -17,6 +17,7 @@ track pad_layer() {
     track.gain = 0.65
     track.noteLength = 2
 
+    track.automation = { expression: [[0, 0.64], [0.75, 0.81], [1.5, 0.73], [3, 0.62]] };
     // Long evolving chords
     A2 E3 A3 1/4
     D3 A3 D4 1/4
@@ -45,6 +46,7 @@ track voices() {
     track.gain = 0.67
     track.noteLength = 1
 
+    track.effects = [Reverb({roomSize: 0.67, damping: 0.76, mix: 0.18})];
     // Sparse choir accents
     1/4
     A4 1/4

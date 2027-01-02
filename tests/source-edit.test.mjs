@@ -1550,7 +1550,8 @@ test('Rock Beat holds a steady sampled 4/4 backbeat at 88 BPM', async () => {
     const times = pitch => hits.filter(event => event.kind.Note.pitch === pitch).map(event => event.time);
     assert.deepEqual(times('C2'), [0, 2, 4, 6, 8, 10, 12, 14]);
     assert.deepEqual(times('D2'), [1, 3, 5, 7, 9, 11, 13, 15]);
-    assert.deepEqual(times('F#2'), Array.from({ length: 32 }, (_, i) => i * 0.5));
+    assert.deepEqual(times('F#2'), Array.from({ length: 16 }, (_, i) => i * 0.5));
+    assert.deepEqual(times('Eb3'), [8, 9, 10, 11, 12, 13, 14, 15]);
 });
 
 test('recording quantization snaps only when enabled and never predates the take', () => {

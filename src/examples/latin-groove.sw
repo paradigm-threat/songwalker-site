@@ -5,6 +5,8 @@ song.peakCeilingDbtp = -1;
 const guitar = loadPreset("FluidR3_GM/Acoustic Guitar (nylon)")
 const flute = loadPreset("FluidR3_GM/Flute")
 const bass = loadPreset("FluidR3_GM/Acoustic Bass")
+const clave = Oscillator({type: "sine", gain: 0.21, attack: 0.001, decay: 0.055, sustain: 0, release: 0.03,
+    pitchEnvelope: {attack: 0, decay: 0.019, sustain: 0, release: 0.025, depth: 440}});
 song.beatsPerMinute = 52
 
 library("Rhythm", "./songwalker-rhythm/v1/index.json", "abd7259e213cccb91aa8619312de687db4b650286a9d6bbb7f034ef75b518a73");
@@ -16,6 +18,7 @@ drums.noteNames = {
 };
 
 percussion();
+claveResponse();
 rhythm_guitar()
 flute_melody()
 bass_line()
@@ -84,4 +87,11 @@ track percussion() {
         hat*40@.1 0.75
         hat*30@.1 0.25
     }
+}
+
+track claveResponse() {
+    track.instrument = clave;
+    4
+    A5*50@0.09 0.75 A5*42@0.08 0.75 A5*52@0.09 1
+    A5*44@0.08 0.5 A5*55@0.09 1
 }
