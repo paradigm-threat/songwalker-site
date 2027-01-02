@@ -315,11 +315,24 @@
     });
   }
 
+  function playlistTitleFromUrl(url) {
+    var name = (url || "").split("/").pop() || "Playlist";
+    try { name = decodeURIComponent(name.replace(/\.m3u8?$/i, "")); } catch (_) {}
+    return name || "Playlist";
+  }
+
+  function nestedPlaylistTitles(base, text) {
+    return new Map(core("m3u.parse", { base: base, text: text }).entries.filter(function (entry) {
+      return entry.kind === "playlist";
+    }).map(function (entry) { return [entry.url, entry.title]; }));
+  }
+
   function parseContainerPlaylist(url, text, parent) {
     return coreReady().then(function () {
+      var nestedTitles = nestedPlaylistTitles(url, text);
       return core("flatten.doc", { url: url, text: text, crossfade_s: parent.crossfade_s | 0 }).flatMap(function (item) {
         if (item.kind === "nested") {
-          var label = item.url.split("/").pop() || "Playlist";
+          var label = nestedTitles.get(item.url) || playlistTitleFromUrl(item.url);
           return [Object.assign(streamTrack(item.url, label), {
             playlist_container: true,
             crossfade_s: item.crossfade_s | 0
@@ -387,14 +400,11 @@
     });
     return Promise.all([doc, coreReady()]).then(function (got) {
       var items = core("flatten.doc", { url: got[0].url, text: got[0].text, crossfade_s: 0 });
-      var nestedTitles = new Map(core("m3u.parse", { base: got[0].url, text: got[0].text }).entries.filter(function (entry) {
-        return entry.kind === "playlist";
-      }).map(function (entry) { return [entry.url, entry.title]; }));
+      var nestedTitles = nestedPlaylistTitles(got[0].url, got[0].text);
       var out = [];
       (items || []).forEach(function (it) {
         if (it.kind === "nested") {
-          var name = nestedTitles.get(it.url) || (it.url || "").split("/").pop() || "Playlist";
-          try { name = decodeURIComponent(name.replace(/\.m3u8?$/i, "")); } catch (_) {}
+          var name = nestedTitles.get(it.url) || playlistTitleFromUrl(it.url);
           out.push(playlistPointer(name, { playlist_src: it.url, crossfade_s: it.crossfade_s | 0 }));
           return;
         }
@@ -998,6 +1008,7 @@
 
       var mc = MC();
       this._unsub = mc ? mc.subscribe(function () { self._sync(); }) : null;
+      this._bindPlayerKeys();
 
       this.musicReady = this._restoreOrSeed().then(function () {
         if (self._sheet) self._sheet.setQueue(self._queue, self._index);
@@ -1071,6 +1082,9 @@
       if (this._rafId) cancelAnimationFrame(this._rafId);
       this._setSpectrumFeed?.(false);
       document.removeEventListener("click", this._closeMore, true);
+      this._unbindPlayerKeys();
+      this._dropSessionKeeper();
+      if (navigator.mediaSession) navigator.mediaSession.playbackState = "none";
       this._closeSheet(true);
       this._built = false;
       var mc = MC();
@@ -1579,9 +1593,16 @@
     }
 
     _updateMediaSession() {
-      if (!navigator.mediaSession) return;
       var t = this._cur();
       var self = this;
+      var mc = MC();
+      var st = mc && mc.getState ? mc.getState() : null;
+      var active = !!(mc && mc.isActiveFor && mc.isActiveFor(this));
+      var playing = !!(active && st && st.playing);
+      var media = mc && mc.getElement ? mc.getElement() : null;
+      var mediaLive = !!(media && typeof HTMLMediaElement !== "undefined" && media instanceof HTMLMediaElement && media.isConnected && !media.paused);
+      this._syncSessionKeeper(playing, mediaLive);
+      if (!navigator.mediaSession) return;
       try {
         if (t && typeof MediaMetadata === "function") {
           navigator.mediaSession.metadata = new MediaMetadata({
@@ -1591,11 +1612,156 @@
             artwork: [{ src: BASE + "app-icon/music-256.png", sizes: "256x256", type: "image/png" }],
           });
         }
+        navigator.mediaSession.playbackState = !active ? "none" : playing ? "playing" : "paused";
+        var durationMs = Number(st && st.durationMs) || Math.round(Number(media && media.duration) * 1000) || 0;
+        var positionMs = Number(st && st.positionMs);
+        if (!isFinite(positionMs)) positionMs = Math.round(Number(media && media.currentTime) * 1000) || 0;
+        if (durationMs > 0 && navigator.mediaSession.setPositionState) {
+          navigator.mediaSession.setPositionState({
+            duration: durationMs / 1000,
+            playbackRate: 1,
+            position: Math.max(0, Math.min(durationMs, positionMs)) / 1000,
+          });
+        }
         navigator.mediaSession.setActionHandler("play", function () { self._onPlayPause(); });
         navigator.mediaSession.setActionHandler("pause", function () { self._onPlayPause(); });
         navigator.mediaSession.setActionHandler("previoustrack", function () { self._prev(); });
         navigator.mediaSession.setActionHandler("nexttrack", function () { self._next(); });
+        navigator.mediaSession.setActionHandler("stop", function () {
+          var host = MC();
+          if (host && host.isActiveFor && host.isActiveFor(self) && host.stop) host.stop();
+          self._sync();
+        });
+        navigator.mediaSession.setActionHandler("seekbackward", function () { self._seekBy(-5); });
+        navigator.mediaSession.setActionHandler("seekforward", function () { self._seekBy(5); });
+        navigator.mediaSession.setActionHandler("seekto", function (details) {
+          var host = MC();
+          if (!host || !host.seek || details == null || details.seekTime == null) return;
+          host.seek(Math.round(Number(details.seekTime) * 1000));
+        });
       } catch (e) {}
+    }
+
+
+    /** A silent in-document element so the browser exposes a media session for Web Audio and detached playback. */
+    _sessionKeeper() {
+      if (this._keeper) return this._keeper;
+      var audio = document.createElement("audio");
+      audio.setAttribute("data-ct-media-session", "");
+      audio.setAttribute("aria-hidden", "true");
+      audio.preload = "auto";
+      audio.loop = true;
+      audio.volume = 0.01;
+      audio.src = "data:audio/wav;base64,UklGRmQGAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YUAGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+      audio.style.cssText = "position:absolute;width:0;height:0;opacity:0;pointer-events:none";
+      (document.body || document.documentElement).appendChild(audio);
+      this._keeper = audio;
+      return audio;
+    }
+
+    _dropSessionKeeper() {
+      var audio = this._keeper;
+      this._keeper = null;
+      if (!audio) return;
+      try { audio.pause(); } catch (e) {}
+      if (audio.parentNode) audio.parentNode.removeChild(audio);
+    }
+
+    _syncSessionKeeper(playing, mediaLive) {
+      if (!playing || mediaLive) {
+        if (this._keeper && !this._keeper.paused) {
+          try { this._keeper.pause(); } catch (e) {}
+        }
+        return;
+      }
+      var audio = this._sessionKeeper();
+      var started = audio.play();
+      if (started && typeof started.catch === "function") started.catch(function () {});
+    }
+
+    _bindPlayerKeys() {
+      if (this._onPlayerKey) return;
+      var self = this;
+      this._onPlayerKey = function (event) { self._handlePlayerKey(event); };
+      document.addEventListener("keydown", this._onPlayerKey);
+    }
+
+    _unbindPlayerKeys() {
+      if (!this._onPlayerKey) return;
+      document.removeEventListener("keydown", this._onPlayerKey);
+      this._onPlayerKey = null;
+    }
+
+    _typingTarget(node) {
+      if (!node || node === document || node === document.body || node === document.documentElement) return false;
+      var tag = String(node.tagName || "").toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select") return true;
+      if (node.isContentEditable) return true;
+      return !!(node.closest && node.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']"));
+    }
+
+    _activatesOnSpace(node) {
+      if (!node || !node.closest) return false;
+      return !!node.closest("button, a[href], summary, [role='button'], [role='menuitem'], [role='tab'], [role='switch'], [role='checkbox']");
+    }
+
+    _ownsPlayerKeys(event) {
+      if (!this.isConnected) return false;
+      var node = event.target;
+      if (node && this.contains && this.contains(node)) return true;
+      var active = document.activeElement;
+      if (active && this.contains && this.contains(active)) return true;
+      return !active || active === document.body || active === document.documentElement;
+    }
+
+    _seekBy(seconds) {
+      var mc = MC();
+      if (!mc || !mc.isActiveFor || !mc.isActiveFor(this)) return;
+      var media = mc.getElement && mc.getElement();
+      var duration = Number(media && media.duration);
+      var position = media && media.currentTime != null ? Number(media.currentTime) : NaN;
+      if (!isFinite(position)) position = (mc.getPositionMs && mc.getPositionMs() || 0) / 1000;
+      var next = Math.max(0, position + seconds);
+      if (isFinite(duration) && duration > 0) next = Math.min(duration, next);
+      if (mc.seek) mc.seek(Math.round(next * 1000));
+    }
+
+    _handlePlayerKey(event) {
+      if (!event || event.defaultPrevented || event.altKey || event.metaKey) return;
+      var key = event.key;
+      var mediaKey = key === "MediaPlayPause" || key === "MediaTrackNext" || key === "MediaTrackPrevious" || key === "MediaStop";
+      if (!mediaKey && !this._ownsPlayerKeys(event)) return;
+      if (this._typingTarget(event.target) && !mediaKey) return;
+      if (key === " " || key === "Spacebar" || key === "MediaPlayPause") {
+        if (key !== "MediaPlayPause" && this._activatesOnSpace(event.target)) return;
+        if (event.repeat) return;
+        event.preventDefault();
+        this._onPlayPause();
+        return;
+      }
+      if (key === "MediaTrackNext" || (event.ctrlKey && key === "ArrowRight")) {
+        event.preventDefault();
+        this._next();
+        return;
+      }
+      if (key === "MediaTrackPrevious" || (event.ctrlKey && key === "ArrowLeft")) {
+        event.preventDefault();
+        this._prev();
+        return;
+      }
+      if (key === "MediaStop") {
+        event.preventDefault();
+        var mc = MC();
+        if (mc && mc.isActiveFor && mc.isActiveFor(this) && mc.stop) mc.stop();
+        this._sync();
+        return;
+      }
+      if (event.ctrlKey) return;
+      if (key !== "ArrowLeft" && key !== "ArrowRight") return;
+      var target = event.target;
+      if (target && target.closest && target.closest("input, textarea, select, [role='tablist'], [role='listbox'], [role='menu'], [role='slider'], .ct-music-seek")) return;
+      event.preventDefault();
+      this._seekBy(key === "ArrowRight" ? 5 : -5);
     }
 
     _sync() {
@@ -1604,7 +1770,7 @@
       var st = mc && mc.getState ? mc.getState() : null;
       var t = st?.following ? st.followedTrack : this._cur();
       var active = mc && mc.isActiveFor && mc.isActiveFor(this);
-      if (!active) this._paintSeek(null);
+      this._paintSeek(active && mc.getElement ? mc.getElement() : null, active ? st : null);
       if (active && st && st.playing) {
         this._btn.innerHTML = icon("pause");
         this._btn.setAttribute("aria-label", "Pause");
@@ -1685,12 +1851,33 @@
             this._seek.setAttribute("aria-valuetext", fmtTime(elapsed) + " of " + fmtTime(el.duration));
           }
         }
-        this._time.textContent = fmtTime(elapsed) + " / " + fmtTime(el.duration);
       } else {
         this._seek.value = "0";
         this._seek.removeAttribute("aria-valuetext");
-        this._time.textContent = !player && this._live ? "Live" : "";
       }
+      this._time.textContent = this._positionLine(el, state);
+    }
+
+    /** Current or selected track, with position, even when playback is stopped. */
+    _positionLine(el, state) {
+      var track = this._cur();
+      if (!track || !this._queue.length) return !this._live ? "" : "Live";
+      var mc = MC();
+      var active = !!(mc && mc.isActiveFor && mc.isActiveFor(this));
+      var positionMs = 0;
+      if (active) {
+        positionMs = Number(state && state.positionMs);
+        if (!isFinite(positionMs) && el && el.currentTime != null) positionMs = Math.round(Number(el.currentTime) * 1000);
+        if (!isFinite(positionMs) || positionMs < 0) positionMs = 0;
+      }
+      var lengthMs = Number(track.duration_ms) || 0;
+      var heard = Number(state && state.durationMs) || Math.round(Number(el && el.duration) * 1000) || 0;
+      if (heard > 0) lengthMs = heard;
+      var place = "Track " + (this._index + 1) + " of " + this._queue.length;
+      if (this._live) return place + " · Live";
+      var position = fmtTime(positionMs / 1000) || "0:00";
+      var length = lengthMs > 0 ? fmtTime(lengthMs / 1000) : "";
+      return place + " · " + position + " / " + (length || "Length unknown");
     }
 
     _tick() {
@@ -1701,8 +1888,8 @@
       this._paintSeek(el, state);
       var active = this._cur();
       var length = Number(state?.durationMs) || Math.round(Number(el?.duration) * 1000);
-      if (active?.container_resolved && !active.duration_ms && Number.isFinite(length) && length > 0 &&
-          state?.url === active.url && !el?.paused) {
+      if (active && !active.duration_ms && Number.isFinite(length) && length > 0 &&
+          (!state?.url || state.url === active.url) && !el?.paused) {
         active.duration_ms = length;
         this._persist();
         this._sheet?.setTrackDuration?.(this._index, active);

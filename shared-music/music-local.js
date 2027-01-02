@@ -261,7 +261,11 @@
         files.filter(function (f) { return f.source !== "soulseek"; }).forEach(function (f) {
           var li = document.createElement("li");
           var label = document.createElement("span");
-          label.textContent = (f.artist ? f.artist + " — " : "") + (f.title || f.id);
+          var localMs = Number(f.duration_ms);
+          var localLen = Number.isFinite(localMs) && localMs > 0
+            ? (Math.floor(Math.round(localMs / 1000) / 60) + ":" + String(Math.round(localMs / 1000) % 60).padStart(2, "0"))
+            : "Length unknown";
+          label.textContent = (f.artist ? f.artist + " — " : "") + (f.title || f.id) + " · " + localLen;
           var play = document.createElement("button");
           play.type = "button";
           play.textContent = "Play";

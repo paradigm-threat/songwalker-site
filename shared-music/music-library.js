@@ -890,6 +890,86 @@
     return describe(t).sub;
   }
 
+  function knownDurationMs(track) {
+    var ms = Number(track && track.duration_ms);
+    return Number.isFinite(ms) && ms > 0 ? ms : 0;
+  }
+
+  /** Visible length. Unknown stays unknown; this never invents a duration. */
+  function formatTrackLength(track) {
+    var ms = knownDurationMs(track);
+    if (!ms) return "Length unknown";
+    var seconds = Math.round(ms / 1000);
+    var minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return String(minutes) + ":" + String(seconds % 60).padStart(2, "0");
+    return Math.floor(minutes / 60) + ":" + String(minutes % 60).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
+  }
+
+  var lengthWait = [];
+  var lengthActive = 0;
+
+  function pumpTrackLengths() {
+    while (lengthActive < 2 && lengthWait.length) {
+      startTrackLength(lengthWait.shift());
+    }
+  }
+
+  function startTrackLength(job) {
+    lengthActive++;
+    Promise.resolve().then(function () { return readTrackLength(job.track); }).then(job.resolve, function () { job.resolve(0); }).then(function () {
+      lengthActive--;
+      pumpTrackLengths();
+    });
+  }
+
+  function probeMediaLength(url) {
+    if (!root.document || !/^https?:\/\//i.test(url || "")) return Promise.resolve(0);
+    return new Promise(function (resolve) {
+      var audio = document.createElement("audio");
+      var done = false;
+      function finish(ms) {
+        if (done) return;
+        done = true;
+        audio.onloadedmetadata = audio.onerror = null;
+        audio.removeAttribute("src");
+        try { audio.load(); } catch (e) {}
+        resolve(ms > 0 ? ms : 0);
+      }
+      audio.preload = "metadata";
+      audio.onloadedmetadata = function () {
+        var seconds = Number(audio.duration);
+        finish(Number.isFinite(seconds) && seconds > 0 && seconds !== Infinity ? Math.round(seconds * 1000) : 0);
+      };
+      audio.onerror = function () { finish(0); };
+      setTimeout(function () { finish(0); }, 8000);
+      audio.src = url;
+    });
+  }
+
+  function readTrackLength(track) {
+    var known = knownDurationMs(track);
+    if (known) return Promise.resolve(known);
+    var url = String((track && (track.url || track.id)) || "");
+    var vgm = root.ClevertreeMusicVgm;
+    if (vgm && typeof vgm.resolveDuration === "function" && vgm.isChipUrl && vgm.isChipUrl(url)) {
+      return Promise.resolve(vgm.resolveDuration(track)).then(function (ms) {
+        ms = Number(ms);
+        return Number.isFinite(ms) && ms > 0 ? ms : 0;
+      });
+    }
+    if (/\.(mp3|ogg|flac|m4a|wav|opus|aac)(?:$|[?#])/i.test(url)) return probeMediaLength(url);
+    return Promise.resolve(0);
+  }
+
+  function resolveTrackLength(track) {
+    var known = knownDurationMs(track);
+    if (known) return Promise.resolve(known);
+    return new Promise(function (resolve) {
+      lengthWait.push({ track: track, resolve: resolve });
+      pumpTrackLengths();
+    });
+  }
+
   function isPlaylist(t) {
     return !!(t && (t.kind === "playlist" || t.content_kind === "playlist"));
   }
@@ -2200,13 +2280,37 @@
     }
 
     function queueDuration(track) {
-      var ms = Number(track.duration_ms);
-      if (!Number.isFinite(ms) || ms <= 0) {
-        return track.container_resolved ? "Length unknown" : "";
-      }
-      var seconds = Math.round(ms / 1000);
-      var minutes = Math.floor(seconds / 60);
-      return String(minutes) + ":" + String(seconds % 60).padStart(2, "0");
+      return formatTrackLength(track);
+    }
+
+    function songSub(track, unavailable) {
+      return [trackSub(track), unavailable ? "Unavailable" : "", formatTrackLength(track)].filter(Boolean).join(" · ");
+    }
+
+    function rememberTrackLength(track, row) {
+      if (!track || knownDurationMs(track) > 0) return;
+      if (row) row.setAttribute("data-length-url", track.url || track.id || "");
+      resolveTrackLength(track).then(function (ms) {
+        if (destroyed || !(ms > 0)) return;
+        track.duration_ms = ms;
+        if (row && row.isConnected) {
+          var sub = row.querySelector(".ct-music-sub");
+          if (sub && row.classList.contains("ct-library-row") === false) {
+            /* library song rows are plain li elements */
+          }
+          if (sub) {
+            var unavailable = row.classList.contains("is-unavailable");
+            if (row.querySelector("[data-role='queue-meta']")) {
+              sub.textContent = [trackSub(track), formatTrackLength(track)].filter(Boolean).join(" · ");
+            } else if (row.querySelector(".ct-music-title") && !row.querySelector(".ct-music-open")) {
+              sub.textContent = songSub(track, unavailable);
+            }
+          }
+        }
+        for (var i = 0; i < queue.length; i++) {
+          if (queue[i] && (queue[i].url || queue[i].id) === (track.url || track.id)) queue[i].duration_ms = ms;
+        }
+      });
     }
 
     /* The queue list. A long queue draws only the rows near the visible part; empty items above and
@@ -2476,6 +2580,7 @@
         (i + 1 < queue.length && !found ? '<button type="button" data-q="down" aria-label="Move ' + esc(trackLabel(t)) + ' down" title="Move down">↓</button>' : "") +
         '<button type="button" data-q="rm" aria-label="Remove ' + esc(trackLabel(t)) + '">Remove</button>' +
         "</span>";
+      if (!isPlaylist(t)) rememberTrackLength(t, li);
       var handle = li.querySelector(".ct-music-drag");
       if (handle) wireDrag(li, handle, i);
       li.querySelector('[data-q="play"]').onclick = function (ev) {
@@ -2920,7 +3025,7 @@
           '<span class="ct-music-meta"><span class="ct-music-title">' +
           esc(trackLabel(t)) +
           '</span><span class="ct-music-sub">' +
-          esc(trackSub(t) + (playableTrack(t) ? "" : " · Unavailable")) +
+          esc(songSub(t, !playableTrack(t))) +
           "</span>" + cacheBadge(t) + "</span>" +
           (function () {
             var tk = core("thumbs.key", { track: t });
@@ -2991,6 +3096,7 @@
         if (isPlayer) makeTrackSheet(t, li, '[data-a="play"]');
         else li.onclick = function () { selected = t; renderDetail(); };
         browserList.appendChild(li);
+        rememberTrackLength(t, li);
       });
       if (sourcePlaylist) {
         var count = sourcePlaylist.radio && !rows.some(isPlaylist)
@@ -3316,7 +3422,7 @@
       li.innerHTML =
         '<div class="ct-music-meta">' +
         '<span class="ct-music-title">' + esc(m.title || m.path || "Untitled movie") + "</span>" +
-        '<span class="ct-music-sub">' + esc(sub || m.path || "") + "</span>" +
+        '<span class="ct-music-sub">' + esc([sub || m.path || "", formatTrackLength(track)].filter(Boolean).join(" · ")) + "</span>" +
         "</div>" +
         '<span class="ct-music-acts">' +
         (httpUrl ? '<button type="button" data-mact="play">Play</button><button type="button" data-mact="queue">Add to queue</button>' : "") +
@@ -3570,7 +3676,7 @@
         li.innerHTML =
           '<button type="button" class="ct-music-open"><div class="ct-music-meta">' +
           '<span class="ct-music-title">' + esc((it.isDir ? "📁 " : vid ? "🎬 " : aud ? "🎵 " : "") + it.name) + "</span>" +
-          '<span class="ct-music-sub">' + esc(it.isDir ? "Folder" : vid ? "Video" : aud ? "Audio" : "File") + "</span>" +
+          '<span class="ct-music-sub">' + esc((it.isDir ? "Folder" : vid ? "Video" : aud ? "Audio" : "File") + (aud || vid ? " · " + formatTrackLength({ duration_ms: it.duration_ms, url: it.url }) : "")) + "</span>" +
           "</div></button>" +
           (!it.isDir ? '<span class="ct-music-acts"><button type="button" data-iact="play">Play</button><button type="button" data-iact="vlc">VLC</button></span>' : "");
         var act = function () {
@@ -4318,6 +4424,12 @@
         queue[i].duration_ms = track.duration_ms;
         var meta = queueRow(i)?.querySelector('[data-role="queue-meta"]');
         if (meta) meta.textContent = [trackSub(queue[i]), queueDuration(queue[i])].filter(Boolean).join(" · ");
+        var url = track.url || "";
+        browserList.querySelectorAll("[data-length-url]").forEach(function (row) {
+          if (row.getAttribute("data-length-url") !== url) return;
+          var sub = row.querySelector(".ct-music-sub");
+          if (sub) sub.textContent = songSub(track, row.classList.contains("is-unavailable"));
+        });
       },
       setIndex: function (idx) {
         // Follow the music unless the user has scrolled somewhere else.
@@ -4343,6 +4455,8 @@
     featured: featuredApi,
     parseSchedule: parseSchedule,
     liveSlot: liveSlot,
+    formatTrackLength: formatTrackLength,
+    resolveTrackLength: resolveTrackLength,
   };
   root.ClevertreeMusicLibrary = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

@@ -1053,6 +1053,22 @@
     return;
   }
 
+
+  /** Length the chip decoder would play, or 0 when that length is not known. */
+  function resolveChipDuration(track) {
+    var url = track && (track.url || track.id);
+    if (!isChipUrl(url) || isArchiveUrl(url)) return Promise.resolve(0);
+    var index = trackIndex(url);
+    var cached = plans.get(planKey(url, index));
+    if (cached && Number(cached.duration) > 0) return Promise.resolve(Number(cached.duration));
+    return fetchBytes(bareUrl(url)).then(function (buf) {
+      return songPlan(url, index, new Uint8Array(buf), index);
+    }).then(function (plan) {
+      var ms = Number(plan && plan.duration);
+      return Number.isFinite(ms) && ms > 0 ? ms : 0;
+    }).catch(function () { return 0; });
+  }
+
   root.ClevertreeMusicVgm = {
     accept: ACCEPT,
     isChipUrl: isChipUrl,
@@ -1065,6 +1081,7 @@
     helperFileUrl: helperFileUrl,
     bindPlayer: bindPlayer,
     loadWasm: loadWasm,
+    resolveDuration: resolveChipDuration,
   };
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
