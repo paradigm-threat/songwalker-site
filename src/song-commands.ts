@@ -221,7 +221,9 @@ export function mountSongCommands(host: Host) {
         opener = undefined;
     }
     function workspaceChanged() {
-        const tab = document.querySelector('.workspace-navigation [aria-selected="true"]');
+        const tab = document.querySelector(
+            '#song-editor[data-workspace-mode="studio"] #panel-studio > [role="tablist"] > [aria-selected="true"]',
+        ) ?? document.querySelector('.workspace-navigation [aria-selected="true"]');
         if (tab === launcher) render();
         else if (tab) previousTab = tab.id.slice('tab-'.length);
     }
