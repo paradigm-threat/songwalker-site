@@ -164,6 +164,7 @@ export function mountSongCommands(host: Host) {
         library('New song', 'new-btn'),
         library('Open song or MIDI', 'open-btn'),
         library('Analyze audio file…', 'analyze-wave-btn'),
+        library('Convert to Songwalker…', 'convert-btn'),
         document.body.dataset.siteWorkspace === 'player'
             ? { label: 'Browse SongWalker Examples', group: 'Songs', run: () => host.browseSongProjects('SongWalker Examples') }
             : library('Choose an example song', 'song-select', focus('song-select')),
