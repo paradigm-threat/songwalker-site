@@ -167,11 +167,11 @@ export function mountWorkspaceTabs() {
         restore() {
             const saved = readWorkspacePreference('tab');
             const query = new URLSearchParams(location.search);
-            if (!query.has('example') && (query.get('mode') === 'player' || query.get('tab') === 'player')) {
+            if (query.get('mode') === 'player' || query.get('tab') === 'player') {
                 activateTab('player');
                 return;
             }
-            if (!query.has('example') && query.get('tab') === 'chat' &&
+            if (query.get('tab') === 'chat' &&
                 !document.getElementById('tab-chat')?.hidden) {
                 activateTab('chat');
                 return;
@@ -181,7 +181,7 @@ export function mountWorkspaceTabs() {
             const prior = saved ?? readWorkspacePreference('studio-tab');
             const priorTab = prior && document.getElementById('tab-' + prior);
             const remembered = prior !== 'chat' && priorTab && !priorTab.hidden && tablist.contains(priorTab) ? prior : null;
-            const initial = query.has('example') || query.get('mode') === 'studio' ? 'editor'
+            const initial = query.get('mode') === 'studio' ? 'editor'
                 : view === 'instruments' && (!remembered || remembered === 'editor') ? 'instruments'
                 : remembered ? remembered
                 : document.body.dataset.siteWorkspace === 'player' ? 'player' : 'editor';

@@ -2432,7 +2432,6 @@ async function main() {
             } else if (!alreadyOpen && kind !== 'current') return false;
             if (!stillCurrent()) return false;
             loadedProject = { url, project };
-            showTab('editor', true);
             await compileAndPlay();
             return player.isPlaying;
         } finally {
@@ -2484,7 +2483,7 @@ async function main() {
     if (linkedExample && examples.some(option => option.value === linkedExample)) {
         const name = examples.find(option => option.value === linkedExample)!.text;
         void confirmSongChange(name).then(allowed => {
-            if (allowed) void loadExampleSong(linkedExample).then(opened => { if (opened) showTab('editor'); });
+            if (allowed) void loadExampleSong(linkedExample);
         });
     } else if (draft === null) {
         void loadExampleSong('first-groove', true);
@@ -2568,7 +2567,6 @@ async function main() {
         if (!await confirmSongChange('a new song')) return;
         shared?.controls.stop();
         replaceSource(DEFAULT_SONG, { name: 'Untitled song' });
-        showTab('editor', true);
     });
     stopBtn.addEventListener('click', () => {
         if (shared?.controls.getState().active) shared.controls.stop();
@@ -2609,7 +2607,6 @@ async function main() {
                 if (!await confirmSongChange(name)) return;
                 shared?.controls.stop();
                 openSource(result.source, name);
-                showTab('editor', true);
                 midiFileStatus.textContent = 'Imported ' + result.notes + ' MIDI notes. ' + result.warnings.join(' ');
             } else if (chipExtension(file.name)) {
                 if (file.size > 4 * 1024 * 1024) throw new Error('Choose a chip file under 4 MiB.');
@@ -2620,7 +2617,6 @@ async function main() {
                 if (project !== leaving || version !== editVersion() || !await confirmSongChange(name)) return;
                 shared?.controls.stop();
                 openArchive(wrapped, name);
-                showTab('editor', true);
                 showStatusWarning('Wrapped ' + file.name + '. Original chip playback is kept. Use Convert to Songwalker to analyze notes.');
             } else {
                 const contents = await readSongFile(file);
@@ -2628,7 +2624,6 @@ async function main() {
                 shared?.controls.stop();
                 if (typeof contents === 'string') openSource(contents, name);
                 else openArchive(contents, name);
-                showTab('editor', true);
             }
         } catch (error) {
             if (importingMidi) {
@@ -2668,7 +2663,7 @@ async function main() {
             else openArchive(draft, name);
             return true;
         },
-        finish: () => showTab('editor', true),
+        finish: () => {},
         analyzeAudio: file => { void waveImport?.analyze(file); },
         async importMidi(file) {
             if (file.size > 4 * 1024 * 1024) throw new Error('Choose a MIDI file under 4 MiB.');
@@ -2677,7 +2672,6 @@ async function main() {
             const name = file.name.replace(/\.[^.]+$/, '') || 'Imported song';
             if (!await confirmSongChange(name)) return;
             openSource(result.source, name);
-            showTab('editor', true);
             midiFileStatus.textContent = 'Imported ' + result.notes + ' MIDI notes. Instruments and samples were not recovered. ' + result.warnings.join(' ');
         },
         status: message => { statusEl.textContent = message; },
@@ -2705,7 +2699,7 @@ async function main() {
             else openArchive(draft, name);
             return true;
         },
-        finish: () => showTab('editor', true),
+        finish: () => {},
     });
 
     exportMidiBtn.addEventListener('click', async () => {
