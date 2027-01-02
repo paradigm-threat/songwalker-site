@@ -1,4 +1,6 @@
 import { mountWaveImport } from './wave-import';
+import { mountSongConvert } from './song-convert';
+import { chipExtension, chipSeconds, wrapChipSong } from './chip-convert';
 import { detectedPhrase } from './song-recording-edit';
 import { mountInstrumentRack, type RackRow } from './instrument-rack';
 import { mountRackPresets, type RackPreset } from './rack-presets';
@@ -75,7 +77,7 @@ async function openFile(): Promise<File | null> {
     if (hasFileSystemAccess()) {
         try {
             const [handle] = await (window as any).showOpenFilePicker({
-                types: [{ description: 'Songwalker files', accept: { 'text/plain': ['.sw', '.txt'], 'application/octet-stream': ['.swa'], 'audio/midi': ['.mid', '.midi'] } }],
+                types: [{ description: 'Songwalker files', accept: { 'text/plain': ['.sw', '.txt'], 'application/octet-stream': ['.swa', '.spc', '.sp2', '.nsf', '.nsfe', '.vgm', '.vgz', '.gbs', '.hes', '.kss', '.sap', '.ay', '.gym'], 'audio/midi': ['.mid', '.midi'] } }],
             });
             return await handle.getFile();
         } catch {
@@ -85,7 +87,7 @@ async function openFile(): Promise<File | null> {
         return new Promise((resolve) => {
             const input = document.createElement('input');
             input.type = 'file';
-            input.accept = '.sw,.swa,.txt,.mid,.midi';
+            input.accept = '.sw,.swa,.txt,.mid,.midi,.spc,.sp2,.nsf,.nsfe,.vgm,.vgz,.gbs,.hes,.kss,.sap,.ay,.gym';
             input.oncancel = () => resolve(null);
             input.onchange = async () => {
                 const file = input.files?.[0];
@@ -2609,6 +2611,17 @@ async function main() {
                 openSource(result.source, name);
                 showTab('editor', true);
                 midiFileStatus.textContent = 'Imported ' + result.notes + ' MIDI notes. ' + result.warnings.join(' ');
+            } else if (chipExtension(file.name)) {
+                if (file.size > 4 * 1024 * 1024) throw new Error('Choose a chip file under 4 MiB.');
+                const bytes = new Uint8Array(await file.arrayBuffer());
+                let seconds = 20;
+                try { seconds = Math.min(600, await chipSeconds(bytes)); } catch { /* Keep a short wrapped playback note if the decoder cannot measure the file. */ }
+                const wrapped = wrapChipSong(bytes, file.name, seconds);
+                if (project !== leaving || version !== editVersion() || !await confirmSongChange(name)) return;
+                shared?.controls.stop();
+                openArchive(wrapped, name);
+                showTab('editor', true);
+                showStatusWarning('Wrapped ' + file.name + '. Original chip playback is kept. Use Convert to Songwalker to analyze notes.');
             } else {
                 const contents = await readSongFile(file);
                 if (project !== leaving || version !== editVersion() || !await confirmSongChange(name)) return;
@@ -2629,7 +2642,48 @@ async function main() {
         }
     });
 
-    mountWaveImport({
+    mountSongConvert({
+        snapshot: () => {
+            const opening = project;
+            const version = editVersion();
+            return () => project === opening && editVersion() === version && !workspace.recordingLocked();
+        },
+        busy: () => workspace.recordingLocked(),
+        currentSong: () => ({
+            name: project.name,
+            source: editor.getValue(),
+            archive: openedArchive ? openedArchive.save(editor.getValue()) : undefined,
+        }),
+        async open(name, draft, current) {
+            const archive = typeof draft === 'string' ? undefined : openSongArchive(draft);
+            try {
+                new SongDocument(typeof draft === 'string' ? draft : archive!.playbackSource()).free();
+            } finally {
+                archive?.free();
+            }
+            if (!current() || !await confirmSongChange(name) || !current()) return false;
+            finishExampleLoad();
+            shared?.controls.stop();
+            if (typeof draft === 'string') openSource(draft, name);
+            else openArchive(draft, name);
+            return true;
+        },
+        finish: () => showTab('editor', true),
+        analyzeAudio: file => { void waveImport?.analyze(file); },
+        async importMidi(file) {
+            if (file.size > 4 * 1024 * 1024) throw new Error('Choose a MIDI file under 4 MiB.');
+            const result = await convertMidiFile({ kind: 'import', bytes: await file.arrayBuffer() });
+            if (result.kind !== 'import') throw new Error('MIDI import did not return an editable song.');
+            const name = file.name.replace(/\.[^.]+$/, '') || 'Imported song';
+            if (!await confirmSongChange(name)) return;
+            openSource(result.source, name);
+            showTab('editor', true);
+            midiFileStatus.textContent = 'Imported ' + result.notes + ' MIDI notes. Instruments and samples were not recovered. ' + result.warnings.join(' ');
+        },
+        status: message => { statusEl.textContent = message; },
+    });
+
+    const waveImport = mountWaveImport({
         snapshot: () => {
             const opening = project;
             const version = editVersion();

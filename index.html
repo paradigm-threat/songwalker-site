@@ -625,6 +625,7 @@
             <button id="new-btn" type="button">New song</button>
             <button id="open-btn" type="button">Open song or MIDI</button>
             <button id="analyze-wave-btn" type="button">Analyze audio file…</button>
+            <button id="convert-btn" type="button">Convert to Songwalker…</button>
             <button id="save-btn" type="button">Export .sw</button>
             <button id="voice-archive-btn" type="button" hidden>Export voice archive</button>
         </div>
@@ -1356,6 +1357,23 @@
             <button id="wave-import-cancel" type="button" autofocus>Cancel</button>
             <button id="wave-import-report" type="button" hidden>Download analysis JSON</button>
             <button id="wave-import-create" type="submit" disabled>Create song</button>
+        </div>
+    </form>
+</dialog>
+<dialog id="song-convert" aria-labelledby="song-convert-heading">
+    <form id="song-convert-form" class="note-detection-layout">
+        <h2 id="song-convert-heading" tabindex="-1">Convert to Songwalker</h2>
+        <p id="song-convert-file"></p>
+        <p id="song-convert-detail"></p>
+        <p id="song-convert-status" role="status"></p>
+        <label id="song-convert-song-label" hidden>Song <select id="song-convert-song"></select></label>
+        <ul id="song-convert-result" hidden></ul>
+        <div class="note-detection-row">
+            <button id="song-convert-choose" type="button">Choose a file</button>
+            <button id="song-convert-keep" type="button">Keep as it is</button>
+            <button id="song-convert-wrap" type="button">Open wrapped song</button>
+            <button id="song-convert-analyze" type="button">Analyze notes</button>
+            <button id="song-convert-cancel" type="button">Close</button>
         </div>
     </form>
 </dialog>
