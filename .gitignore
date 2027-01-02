@@ -9,6 +9,7 @@ dist/
 /note-engine/target/
 /public/_note-engine/
 /public/_phrase-engine/
+/convert-wasm/target/
 
 /.songwalker-build/
 
