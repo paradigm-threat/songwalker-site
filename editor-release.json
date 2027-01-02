@@ -9,7 +9,7 @@
   "modifiedSource": false,
   "editorBundle": "assets/main-DCQhmOwY.js",
   "sharedMusicPlayer": {
-    "revision": "ccec6eaa0d7277f834edcfc6c01db503b0e46ce7"
+    "revision": "319b42e518b6786982e5620f8c843fd5cbc8ea3b"
   },
   "examples": [
     "first-groove",
@@ -112,7 +112,7 @@
     "assets/songwalker_chip-DUcj4hY5.wasm": "69f58841b94a8c212d6538ef0551ed70ce350acd42d7e1968db54e2a5203b26a",
     "assets/songwalker_core_bg-BCqLBGHf.wasm": "802558d9483d2a3f84794a9aa418376c8f188b89b3b1ded0b4c849fed26d7716",
     "assets/wave-import.worker-BAZu7sRk.js": "b6cd4c155860425f5db3c3960c5ee232e106961684156e455e0df100798d6616",
-    "shared-music/ct-music.js": "890d12fc926957e4e5cd2a5df269ca05dbc4d51e937a2613299766398a165677",
+    "shared-music/ct-music.js": "5fb5ef257e68a7001469197760ea3b864e1fdd8cd216e11b5d08f642b40da87f",
     "shared-music/media-controller.js": "d12e5445d6caf438b354d660e22bb87920ced538455ac0ba6c38049b98de8eb3",
     "shared-music/music-capabilities.js": "8cc67549c58c5b3abbfe42211f4b7018cc3b56ad1507d016deeebebf1ce74b16",
     "shared-music/music-channel.js": "dd4e893d0458a469b651aa09398124fd997ab450359ddc7c76525b66b61b5886",
@@ -120,7 +120,7 @@
     "shared-music/music-library.js": "09f8407caf372ca86fadf2332794b5087cf983a106b09d78f98ef5789b9cfb31",
     "shared-music/music-local.js": "188c0d2a4ed7948f2f0a3a31326de4fe3ed773d928b05a79f2da0353ae9ac24c",
     "shared-music/music-output.js": "8ece4fd1bf037c497da70928447928ff7042f9cbc1b55a01355734c999d377e4",
-    "shared-music/music-queue.js": "99fe880277e5d22f2303c46aa26539ec20fdf9b3a361017a37a5fb4813866634",
+    "shared-music/music-queue.js": "4629c0d46236ed63260637573929e2afc8bc7921bf1a91bb86ff2275327bb522",
     "shared-music/music-soulseek.js": "f6109e493cf4535e2631a8c6b852bf8555ffecf2897c0d4175483560b50d5500",
     "shared-music/music-studio.js": "2b6acff15312ad7c014702c4a26db0887b7166c4d64a3b2efe1ac5e273003164",
     "shared-music/music-theme.css": "1b46754523e61719ad2a8e3727486e8fbed9bb5dca2c193d92f039e79653bb93",

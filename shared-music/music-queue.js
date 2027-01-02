@@ -363,6 +363,24 @@
     return placed;
   }
 
+  /** Seeded order of song ids. The current song stays first when it is still in the pool. */
+  function fairOrder(keys, seedValue, current) {
+    var list = (keys || []).slice();
+    var out = list;
+    if (list.length > 1 && root.ClevertreeMusicCore && typeof root.ClevertreeMusicCore.call === "function") {
+      var order = core("shuffle.order", { n: list.length, seed: seedValue >>> 0 });
+      out = order.map(function (i) { return list[i]; });
+    }
+    if (current != null && current !== "") {
+      var at = out.indexOf(current);
+      if (at > 0) {
+        out.splice(at, 1);
+        out.unshift(current);
+      }
+    }
+    return out;
+  }
+
   /** Queue positions in shuffled play order. */
   function order(queue, index, seedValue) {
     var seed = { value: seedValue >>> 0 };
@@ -479,6 +497,7 @@
     playNext: playNext,
     restart: restart,
     order: order,
+    fairOrder: fairOrder,
     playLast: playLast,
     position: position,
     pack: pack,

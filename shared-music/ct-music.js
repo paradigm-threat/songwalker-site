@@ -18,6 +18,8 @@
   var PLAYLISTS_KEY = "clevertree.music.playlists.v1";
   var PINS_KEY = "clevertree.music.pins.v1";
   var SHUFFLE_KEY = "clevertree.music.shuffle.v1";
+  var SHUFFLE_SCOPE_KEY = "clevertree.music.shuffle-scope.v1";
+  var SHUFFLE_REPEAT_KEY = "clevertree.music.shuffle-repeat.v1";
   var XFADE_KEY = "clevertree.music.crossfade.v1";
   var STUDIO_CROSSFADE_KEY = "songwalker.crossfade-source.v1";
   var PREVIEW_KEY = "clevertree.music.preview.v1";
@@ -658,6 +660,9 @@
       this._shuf = readJson(SHUFFLE_KEY, null) || {};
       this._order = null;
       this._playlistAdvance = readJson("clevertree.music.advance.v1", true) !== false;
+      this._shuffleScope = readJson(SHUFFLE_SCOPE_KEY, "songs") === "playlist" ? "playlist" : "songs";
+      this._shuffleRepeat = readJson(SHUFFLE_REPEAT_KEY, false) === true;
+      this._fair = null;
       this._localTracks = this._localTracks || [];
       this._studioGain = 1;
       var studioPanel = document.getElementById(this.getAttribute("studio") || "");
@@ -757,6 +762,8 @@
         '<button type="button" data-ct="settings-mute">Mute</button></div>' +
         '<section data-ct="audio-output" class="ct-player-settings-row" hidden></section>' +
         '<label class="ct-player-settings-row"><input type="checkbox" data-ct="exclude-down"> Exclude thumbs-down from queues</label>' +
+        '<label class="ct-player-settings-row">Shuffle <select data-ct="shuffle-scope"><option value="songs">Every song, across playlists</option><option value="playlist">Finish each playlist first</option></select></label>' +
+        '<label class="ct-player-settings-row"><input type="checkbox" data-ct="shuffle-repeat"> Allow a song again before every queued song has played</label>' +
         '<label class="ct-player-settings-row">Chip sample rate <select data-ct="chip-rate"><option value="32000">32000 Hz</option><option value="44100">44100 Hz</option><option value="48000">48000 Hz</option></select></label>' +
         '<label>Appearance <select data-ct="appearance"><option value="default">Default</option><option value="system">System</option>' +
         '<option value="light">Light</option><option value="dark">Dark</option><option value="contrast-light">High contrast light</option>' +
@@ -1199,6 +1206,8 @@
       var dialog = this.querySelector('[data-ct="settings-dialog"]');
       var appearance = this.querySelector('[data-ct="appearance"]');
       var exclude = this.querySelector('[data-ct="exclude-down"]');
+      var shuffleScope = this.querySelector('[data-ct="shuffle-scope"]');
+      var shuffleRepeat = this.querySelector('[data-ct="shuffle-repeat"]');
       var chipRate = this.querySelector('[data-ct="chip-rate"]');
       if (chipRate) {
         var storedRate = "44100";
@@ -1278,6 +1287,17 @@
       if (this._colorMode && this._colorMode.addEventListener) this._colorMode.addEventListener("change", this._onColorMode);
       this._onColorMode();
       exclude.onchange = function () { writeJson(EXCLUDE_THUMBS_DOWN_KEY, exclude.checked); };
+      if (shuffleScope) shuffleScope.onchange = function () {
+        self._shuffleScope = shuffleScope.value === "playlist" ? "playlist" : "songs";
+        writeJson(SHUFFLE_SCOPE_KEY, self._shuffleScope);
+        self._fair = null;
+        self._order = null;
+        if (self._shuf.on && self._queue.length) self._reshuffle(self._index);
+      };
+      if (shuffleRepeat) shuffleRepeat.onchange = function () {
+        self._shuffleRepeat = !!shuffleRepeat.checked;
+        writeJson(SHUFFLE_REPEAT_KEY, self._shuffleRepeat);
+      };
       appearance.onchange = function () {
         self._appearance = appearance.value;
         writeJson(PLAYER_APPEARANCE_KEY, self._appearance);
@@ -1286,6 +1306,8 @@
       function syncControls() {
         exclude.checked = readJson(EXCLUDE_THUMBS_DOWN_KEY, true) !== false;
         appearance.value = self._appearance || "default";
+        if (shuffleScope) shuffleScope.value = self._shuffleScope === "playlist" ? "playlist" : "songs";
+        if (shuffleRepeat) shuffleRepeat.checked = !!self._shuffleRepeat;
       }
       this._settingsPane = this.querySelector('[data-ct="settings-pane"]');
       if (this._settingsPane) {
@@ -1989,6 +2011,7 @@
       if (this._preview.done || ms < 250) return false;
       this._preview.done = true;
       var self = this;
+      if (this._songShuffle() && !this._fairReady()) { this._ensureFair(); return false; }
       if (this._repeat === "off" && this._peekNext() < 0) this._fadeToStop(ms);
       else if (isVideoTrack(this._queue[this._peekNext()])) this._next({ fromEnd: true });
       else if (this._canMix()) this._next({ fromEnd: true, crossfadeMs: ms });
@@ -2066,8 +2089,197 @@
       this._shuf.seed = newSeed();
       this._shuf.pos = 0;
       this._order = null;
+      this._fair = null;
+      this._fairPlayed = [];
       Q().restart(this._queue, first);
       this._saveShuffle();
+    }
+
+    _songShuffle() {
+      return !!(this._shuf && this._shuf.on && this._shuffleScope !== "playlist");
+    }
+
+    _container(row) {
+      return isPlaylist(row) || !!root.ClevertreeMusicVgm?.canExpand(row);
+    }
+
+    _fairReady() {
+      return !!(this._fair && this._fair.order && this._fair.seed === (this._shuf.seed >>> 0));
+    }
+
+    /** Songs from every queued playlist, including playlists that are still closed. */
+    _collectFair() {
+      var self = this;
+      var pool = [];
+      function homeOf(row) {
+        var around = Q().chain(row);
+        return around.length ? around[around.length - 1].pointer : row;
+      }
+      function walk(rows, home, depth) {
+        var chain = Promise.resolve();
+        (rows || []).forEach(function (row) {
+          chain = chain.then(function () {
+            if (!self._container(row)) {
+              pool.push({ id: pool.length, key: Q().keyOf(row), row: row, home: home });
+              return;
+            }
+            if (depth > 6) return;
+            return self._readList(row).ready.then(function (list) {
+              return walk(list.rows, home, depth + 1);
+            }, function () {
+              self._sheet?.notify?.("Couldn’t open " + (row.title || "a playlist") + ". Its songs stay out of shuffle.");
+            });
+          });
+        });
+        return chain;
+      }
+      var chain = Promise.resolve();
+      this._queue.forEach(function (row) {
+        chain = chain.then(function () {
+          if (!self._container(row)) {
+            pool.push({ id: pool.length, key: Q().keyOf(row), row: row, home: homeOf(row) });
+            return;
+          }
+          return walk([row], row, 0);
+        });
+      });
+      return chain.then(function () { return pool; });
+    }
+
+    _ensureFair() {
+      var self = this;
+      if (this._fairReady()) return Promise.resolve(this._fair);
+      if (this._fairWait) return this._fairWait;
+      if (this._shuf.seed == null) this._reshuffle(this._index);
+      var seed = this._shuf.seed >>> 0;
+      var current = this._cur();
+      var currentId = null;
+      this._fairWait = this._collectFair().then(function (pool) {
+        if (current && !self._container(current)) {
+          var found = pool.find(function (entry) { return entry.row === current; }) ||
+            pool.find(function (entry) { return entry.key === Q().keyOf(current); });
+          if (found) currentId = found.id;
+        }
+        var played = self._fairPlayed || [];
+        var used = {};
+        played.forEach(function (key) { used[key] = (used[key] || 0) + 1; });
+        var ids = [];
+        pool.forEach(function (entry) {
+          if (entry.id === currentId) return;
+          if (used[entry.key]) { used[entry.key] -= 1; return; }
+          ids.push(entry.id);
+        });
+        if (currentId != null) ids.unshift(currentId);
+        if (!ids.length) ids = pool.map(function (entry) { return entry.id; });
+        var order = Q().fairOrder(ids, seed, currentId);
+        self._fair = { seed: seed, pool: pool, order: order, pos: 0, history: order.length ? [order[0]] : [] };
+        self._shuf.pos = 0;
+        self._fairWait = null;
+        return self._fair;
+      }, function (error) {
+        self._fairWait = null;
+        throw error;
+      });
+      return this._fairWait;
+    }
+
+    _fairEntry(id) {
+      return this._fair && this._fair.pool[id];
+    }
+
+    _rowsContain(rows, key) {
+      var self = this;
+      return (rows || []).some(function (row) {
+        if (!self._container(row)) return Q().keyOf(row) === key;
+        var nested = self._lists?.get(row)?.prepared?.rows;
+        return nested ? self._rowsContain(nested, key) : false;
+      });
+    }
+
+    _fairIndex(rows, key) {
+      for (var i = 0; i < rows.length; i++) {
+        var row = rows[i];
+        if (!this._container(row) && Q().keyOf(row) === key) return i;
+        if (this._container(row) && this._rowsContain(this._lists?.get(row)?.prepared?.rows, key)) return i;
+      }
+      return -1;
+    }
+
+    _noteFair(key) {
+      if (!key) return;
+      if (!this._fairPlayed) this._fairPlayed = [];
+      if (this._fairPlayed[this._fairPlayed.length - 1] !== key) this._fairPlayed.push(key);
+    }
+
+    _playFair(id, playOpts) {
+      var entry = this._fairEntry(id);
+      if (!entry) return;
+      this._noteFair(entry.key);
+      var key = entry.key;
+      var at = this._queue.findIndex(function (row) { return row === entry.row; });
+      if (at < 0) {
+        at = this._queue.findIndex(function (row) { return !isPlaylist(row) && Q().keyOf(row) === key; }.bind(this));
+      }
+      if (at >= 0 && !this._container(this._queue[at])) {
+        this._index = at;
+        var played = this._playIndex(at, playOpts);
+        if (this._sheet && this._sheet.setIndex) this._sheet.setIndex(at);
+        return played;
+      }
+      var homeAt = this._queue.indexOf(entry.home);
+      if (homeAt < 0) {
+        homeAt = this._queue.findIndex(function (row) {
+          return this._container(row) && (row === entry.home || this._rowsContain(this._lists?.get(row)?.prepared?.rows, key));
+        }.bind(this));
+      }
+      if (homeAt < 0) return;
+      this._index = homeAt;
+      var opening = this._playIndex(homeAt, Object.assign({}, playOpts, { songKey: key }));
+      if (this._sheet && this._sheet.setIndex) this._sheet.setIndex(homeAt);
+      return opening;
+    }
+
+    _fairAdvance(playOpts, back) {
+      var self = this;
+      if (!this._fairReady()) {
+        if (!playOpts?.fromEnd) this._setNow("Reading playlists…", "status");
+        return this._ensureFair().then(function () {
+          return back ? self._prev(Object.assign({}, playOpts, { fair: true })) : self._next(Object.assign({}, playOpts, { fair: true }));
+        });
+      }
+      var fair = this._fair;
+      if (!back && this._container(this._cur())) {
+        return this._playFair(fair.order[fair.pos] ?? fair.order[0], playOpts);
+      }
+      if (back) {
+        if (fair.history.length > 1) fair.history.pop();
+        var prevId = fair.history[fair.history.length - 1];
+        fair.pos = Math.max(0, fair.order.indexOf(prevId));
+        return this._playFair(prevId, playOpts);
+      }
+      if (this._shuffleRepeat) {
+        var current = fair.history[fair.history.length - 1];
+        var choices = fair.pool.map(function (entry) { return entry.id; }).filter(function (id) { return id !== current || fair.pool.length < 2; });
+        var pick = Q().fairOrder(choices, (fair.seed + fair.history.length) >>> 0, null)[0];
+        fair.history.push(pick);
+        return this._playFair(pick, playOpts);
+      }
+      if (fair.pos + 1 >= fair.order.length) {
+        if (playOpts && playOpts.fromEnd && this._repeat === "off") return;
+        var last = fair.order[fair.pos];
+        var again = Q().fairOrder(fair.pool.map(function (entry) { return entry.id; }), (fair.seed + 1) >>> 0, null);
+        if (again.length > 1 && again[0] === last) {
+          again.push(again.shift());
+        }
+        fair.seed = (fair.seed + 1) >>> 0;
+        fair.order = again;
+        fair.pos = 0;
+        fair.history = [again[0]];
+        return this._playFair(again[0], playOpts);
+      }
+      fair.pos += 1;
+      fair.history.push(fair.order[fair.pos]);
+      return this._playFair(fair.order[fair.pos], playOpts);
     }
 
     _setShuffle(on) {
@@ -2080,12 +2292,14 @@
     /** The queue is new, so shuffle starts again. */
     _queueReplaced() {
       this._order = null;
+      this._fair = null;
       if (this._shuf.on && this._queue.length) this._reshuffle(this._index);
     }
 
     /** The same queue with rows added, removed, moved, opened or closed. The shuffled order carries on. */
     _queueEdited() {
       this._order = null;
+      if (this._songShuffle()) this._fair = null;
     }
 
     _setQueue(next) {
@@ -2096,7 +2310,7 @@
     }
 
     _shuffleOrder() {
-      if (!this._shuf.on || this._queue.length < 2 || !coreIsReady()) return null;
+      if (this._songShuffle() || !this._shuf.on || this._queue.length < 2 || !coreIsReady()) return null;
       if (this._shuf.seed == null) this._reshuffle(this._index);
       if (!this._order) this._order = Q().order(this._queue, this._index, this._shuf.seed);
       if (this._order[this._shuf.pos] !== this._index) {
@@ -2156,6 +2370,12 @@
 
     /** The next song, looking inside a playlist that has already been read. Null while that is unknown. */
     _upcoming() {
+      if (this._songShuffle()) {
+        if (!this._fairReady()) { this._ensureFair(); return null; }
+        var nextId = this._shuffleRepeat ? null : this._fair.order[this._fair.pos + 1];
+        var entry = nextId == null ? null : this._fairEntry(nextId);
+        return entry ? entry.row : null;
+      }
       var row = this._queue[this._peekNext()] || null;
       for (var depth = 0; row && isPlaylist(row); depth++) {
         var rows = this._lists?.get(row)?.prepared?.rows;
@@ -2167,6 +2387,12 @@
 
     /** Reads the next playlist before it is due, so its first song can start or fade in on time. */
     _readAhead() {
+      if (this._songShuffle()) {
+        if (!this._fairReady()) { this._ensureFair(); return; }
+        var entry = this._fairEntry(this._fair.order[this._fair.pos + 1]);
+        if (entry && this._container(entry.home)) this._readList(entry.home);
+        return;
+      }
       var next = this._queue[this._peekNext()];
       if (isPlaylist(next)) this._readList(next);
     }
@@ -2230,6 +2456,7 @@
       if (MC()?.navigateReceiver?.("prev")) return;
       if (!this._queue.length || this._guardTrackChange(() => this._prev())) return;
       if (this._afterFill(playOpts, (opts) => this._prev(opts))) return;
+      if (this._songShuffle()) return this._fairAdvance(playOpts, true);
       var order = this._shuffleOrder();
       if (order) {
         this._shuf.pos = (this._shuf.pos - 1 + order.length) % order.length;
@@ -2244,8 +2471,16 @@
 
     _peekNext() {
       var n = this._queue.length;
-      if (n < 2) return -1;
       if (this._repeat === "one" && !this._previewS) return this._index;
+      if (this._songShuffle()) {
+        if (!this._fairReady()) { this._ensureFair(); return this._index; }
+        if (!this._shuffleRepeat && this._fair.pos + 1 >= this._fair.order.length) return -1;
+        var entry = this._fairEntry(this._shuffleRepeat ? this._fair.order[this._fair.pos] : this._fair.order[this._fair.pos + 1]);
+        if (!entry) return -1;
+        var at = this._queue.findIndex(function (row) { return row === entry.row || row === entry.home; });
+        return at;
+      }
+      if (n < 2) return -1;
       var order = this._shuffleOrder();
       if (!order) {
         if (this._repeat === "off" && this._index + 1 >= n) return -1;
@@ -2264,6 +2499,7 @@
         return;
       }
       if (this._afterFill(playOpts, (opts) => this._next(opts))) return;
+      if (this._songShuffle()) return this._fairAdvance(playOpts, false);
       var order = this._shuffleOrder();
       if (order && this._shuf.pos + 1 >= order.length) {
         if (playOpts && playOpts.fromEnd && this._repeat === "off") return;
@@ -2301,10 +2537,25 @@
       function current() {
         return seq === self._playSeq && self._index === index && self._queue[index] === track;
       }
-      return list.ready.then(function (prepared) {
+      var opened = list.ready.then(function (prepared) {
         if (!current()) return { superseded: true };
+        if (self._songShuffle() && !playOpts?.songKey && !playOpts?.fairStart) {
+          return self._ensureFair().then(function (fair) {
+            if (!current()) return { superseded: true };
+            var pick = fair.pool.find(function (entry) {
+              return fair.order.indexOf(entry.id) >= 0 && (entry.home === track || self._rowsContain(prepared.rows, entry.key));
+            });
+            var ordered = fair.order.map(function (id) { return fair.pool[id]; }).find(function (entry) {
+              return entry && (entry.home === track || self._rowsContain(prepared.rows, entry.key));
+            });
+            pick = ordered || pick;
+            return self._playContainer(index, track, Object.assign({}, playOpts, { songKey: pick && pick.key, fairStart: true }), seq, depth, read);
+          });
+        }
         self._lists.delete(track);
-        var start = index + self._entry(prepared.rows, playOpts?.last);
+        var chosen = playOpts?.songKey ? self._fairIndex(prepared.rows, playOpts.songKey) : -1;
+        var startAt = chosen >= 0 ? chosen : self._entry(prepared.rows, playOpts?.last);
+        var start = index + startAt;
         self._setQueue({ queue: Q().open(self._queue, index, prepared), index: start });
         self._persist();
         return self._playIndex(start, playOpts, seq, depth + 1);
@@ -2314,6 +2565,7 @@
         self._setNow(error.message || "Could not open this source.", "error");
         return { ok: false, error: error.message };
       });
+      return opened;
     }
 
     _playIndex(i, playOpts, seq, depth) {
@@ -2335,6 +2587,7 @@
       this._persist();
       var t = this._cur();
       if (!t) return;
+      if (this._songShuffle() && !this._container(t)) this._noteFair(Q().keyOf(t));
       var vgm = root.ClevertreeMusicVgm;
       if (isPlaylist(t)) {
         return this._playContainer(this._index, t, playOpts, seq, depth, function () {
@@ -2806,7 +3059,10 @@
             onReadQueue: function () { return self._allSongs(); },
             projectTracks: self._localTracks,
             guardPlayback: function (action) { return self._guardTrackChange(action); },
-            onPlayTrack: function (t, idx) { self._playIndex(idx); },
+            onPlayTrack: function (t, idx) {
+              if (t && t.random) self._setShuffle(true);
+              self._playIndex(idx);
+            },
             onClose: function () { self._closeSheet(false); },
             scheduleUrl: self.getAttribute("schedule") || DEFAULT_SCHEDULE,
             layout: self.getAttribute("layout") || "embedded",
