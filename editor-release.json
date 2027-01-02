@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "site": "songwalker",
-  "editor": "eccb2527df8c5df305e60636c8ac5ea809ff9514",
+  "editor": "2ae163c57597fb646c4d75d252f623d0024e6f7d",
   "core": "c4376baa5d961e28d70c197f825f10c4f8158467",
   "sdk": "605c4bdc88643e021acd802fa4e82d4050bb5520",
   "combinedInstruments": true,
   "songMetadata": true,
-  "modifiedSource": false,
-  "editorBundle": "assets/main-DCQhmOwY.js",
+  "modifiedSource": true,
+  "editorBundle": "assets/main-15850890.js",
   "sharedMusicPlayer": {
     "revision": "319b42e518b6786982e5620f8c843fd5cbc8ea3b"
   },
@@ -101,7 +101,7 @@
     "assets/editor.worker-C2_AfrSl.js": "3ea3e4cb732beb6a9418108ceef3bb21d6f612dd54d112639ecd0df0b04a51cd",
     "assets/listening-limiter-BE3958eX.js": "da0e22c538551c531ec1d2a2855f422a5db234dae4d10c48a8e660234efbc995",
     "assets/main-CvrngMyA.css": "8dff95aa5447ae58d7861289caf02b5609c5ca6530b36ebf887b441504168a6a",
-    "assets/main-DCQhmOwY.js": "4050a86f8f9d3d4477e8e85683cb3e527de8791221f83b1afddc4ea96a384e1f",
+    "assets/main-15850890.js": "158508907e9167eb2ed3252ed7b2d79078a9783158764500ceef7a6eef9b0b62",
     "assets/midi-file.worker-JYwifVtY.js": "b09d52d38c76b830dfeefc444a072f58a11b6143c80d5372123d7d87c34c68e6",
     "assets/monaco-editor-cmCfzw9_.js": "e2d860b1904fdb1674f6ff4b43863817de21c0e419eab7fd7244cbb203502f02",
     "assets/monaco-editor-lE0XZrts.css": "3695b622266ceabfa0c332e45a69b321a6c991196f9006b60d5bb83c42a089aa",
