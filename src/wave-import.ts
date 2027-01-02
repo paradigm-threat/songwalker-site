@@ -65,6 +65,7 @@ const textureLabel = { single_line: 'Single line', polyphonic: 'Overlapping pitc
 const percent = (value: number) => Math.round(value * 100) + '%';
 
 export function mountWaveImport(host: Host) {
+    let analyzeFile: ((file: File) => Promise<void>) | undefined;
     const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
     const button = get<HTMLButtonElement>('analyze-wave-btn');
     const dialog = get<HTMLDialogElement>('wave-import');
@@ -123,6 +124,28 @@ export function mountWaveImport(host: Host) {
     }
     for (const field of [bpm, meter, downbeat]) field.addEventListener('input', showBars);
 
+    async function begin(selected: File) {
+        file = selected;
+        get('wave-import-file').textContent = file.name;
+        review.hidden = reportButton.hidden = create.disabled = true;
+        lastAnnounced = -10;
+        cancel.textContent = 'Cancel';
+        status.textContent = 'Opening local audio…';
+        dialog.showModal();
+        worker = new Worker(new URL('./wave-import.worker.ts', import.meta.url), { type: 'module' });
+        worker.onmessage = event => void receive(event.data);
+        worker.onerror = () => fail('The local audio engine could not start.');
+        worker.onmessageerror = () => fail('SongWalker could not read the analysis result.');
+        worker.postMessage({ kind: 'analyze', file, engine: new URL(import.meta.env.BASE_URL + '_note-engine/songwalker_note_engine.js', location.origin).href });
+    }
+
+    analyzeFile = async selected => {
+        if (choosing || worker || host.busy()) return;
+        current = host.snapshot();
+        if (!current()) return;
+        await begin(selected);
+    };
+
     button.addEventListener('click', async () => {
         if (choosing || worker || host.busy()) return;
         choosing = true;
@@ -130,17 +153,7 @@ export function mountWaveImport(host: Host) {
         try {
             file = await pickAudio();
             if (!file || !current()) return;
-            get('wave-import-file').textContent = file.name;
-            review.hidden = reportButton.hidden = create.disabled = true;
-            lastAnnounced = -10;
-            cancel.textContent = 'Cancel';
-            status.textContent = 'Opening local audio…';
-            dialog.showModal();
-            worker = new Worker(new URL('./wave-import.worker.ts', import.meta.url), { type: 'module' });
-            worker.onmessage = event => void receive(event.data);
-            worker.onerror = () => fail('The local audio engine could not start.');
-            worker.onmessageerror = () => fail('SongWalker could not read the analysis result.');
-            worker.postMessage({ kind: 'analyze', file, engine: new URL(import.meta.env.BASE_URL + '_note-engine/songwalker_note_engine.js', location.origin).href });
+            await begin(file);
         } catch (error) {
             if (!dialog.open) dialog.showModal();
             fail(error instanceof Error ? error.message : String(error));
@@ -277,4 +290,8 @@ export function mountWaveImport(host: Host) {
         link.click();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
+
+    return {
+        analyze: (selected: File) => analyzeFile?.(selected) ?? Promise.resolve(),
+    };
 }
